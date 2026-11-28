@@ -32,6 +32,17 @@ The Bulgarian original (Latin letters) is kept in `README.bg-latin.md`.
 10. `m_iconStopped.pixmap()`: null check before `setPixmap`.
 11. `setServiceName("kiko-lite")` matches `kiko-lite.service`.
 
+## Edit models
+
+The menu has "Edit models...": a window with one row per model - an Enabled check box and a Roles drop-down (the
+button shows the selected roles, primary first; a click opens a list of all classes with a check box each, several
+can be ticked; it closes on a click outside, Esc or Enter) - and the buttons Save changes / Cancel / Refresh. Nothing
+is written before Save. The rules and the management-API calls are the shared C core in `../common` (`kt_edit.c`,
+`kt_presenter.c`), built into the applet as `kt_core` (see CMakeLists.txt); `src/kiko_models_panel.*` only draws
+the window. The management token comes from env `KIKO_API_TOKEN`, else the first line of `~/.kiko/api-token`.
+Not compiled yet (written without a TQt3/TDE toolchain). To check by eye: the pop-up list opens under the Roles
+button, a click on the check box ticks it, a click outside closes it (in Qt3 a click on the item text does not tick).
+
 ## Build
 
 ```bash

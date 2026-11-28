@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-// LLM: Nemotron 3 Ultra
+// LLM: Nemotron 3 Ultra, claude-sonnet-5-5
 /*
  * kiko TDE Panel Applet
  */
@@ -20,6 +20,7 @@
 #include "kiko_process.h"
 
 class KikoLogPanel;
+class KikoModelsPanel;
 
 class TDE_EXPORT KikoApplet : public KPanelApplet {
     TQ_OBJECT
@@ -42,6 +43,7 @@ private slots:
     void onRestart();
     void onKill();
     void onShowLogs();
+    void onEditModels();
     void configure();  // Must be slot for menu connection
     void onProcessStateChanged(int state);
     void onProcessOutput(const TQString& line);
@@ -70,6 +72,9 @@ private:
 
     // Log panel (billing/usage table)
     KikoLogPanel* m_logPanel = nullptr;
+
+    // "Edit models" window (the logic is the shared C core in ../common)
+    KikoModelsPanel* m_modelsPanel = nullptr;
 
     // Config
     TQStringList m_logBuffer;

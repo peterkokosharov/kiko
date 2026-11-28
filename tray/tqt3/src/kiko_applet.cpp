@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-// LLM: Nemotron 3 Ultra
+// LLM: Nemotron 3 Ultra, claude-sonnet-5-5
 /*
  * kiko TDE Panel Applet
  */
 
 #include "kiko_applet.h"
 #include "kiko_log_panel.h"
+#include "kiko_models_panel.h"
 #include <tdeconfig.h>
 #include <tdeglobal.h>
 #include <tdelocale.h>
@@ -19,6 +20,8 @@
 #include <kiconloader.h>
 #include <tdeapplication.h>
 #include <kdebug.h>
+#include <tqfile.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 extern "C" {
@@ -115,6 +118,8 @@ KikoApplet::KikoApplet(const TQString& configFile, TQWidget* parent)
 }
 
 KikoApplet::~KikoApplet() {
+    delete m_modelsPanel;   // stops the core's poll thread
+    m_modelsPanel = nullptr;
     if (m_process->state() != KikoProcess::Stopped) {
         m_process->stop();
     }
@@ -146,6 +151,7 @@ void KikoApplet::createMenu() {
     m_menu->insertItem(i18n("Kill"), this, TQ_SLOT(onKill()));
     m_menu->insertSeparator();
     m_menu->insertItem(i18n("Show Logs"), this, TQ_SLOT(onShowLogs()));
+    m_menu->insertItem(i18n("Edit models..."), this, TQ_SLOT(onEditModels()));
     m_menu->insertSeparator();
     m_menu->insertItem(i18n("Configure..."), this, TQ_SLOT(configure()));
     // No "Quit" - applets shouldn't kill the panel
@@ -164,6 +170,26 @@ void KikoApplet::setupConfig() {
         TQString home = getenv("HOME");
         m_configPath = home + "/Documents/config-kiko.yaml";
     }
+}
+
+/* The management token: env KIKO_API_TOKEN, else the first line of ~/.kiko/api-token (never logged or shown). */
+static TQString readApiToken() {
+    const char* env = getenv("KIKO_API_TOKEN");
+    if (env && env[0]) return TQString::fromUtf8(env);
+    const char* home = getenv("HOME");
+    if (!home) return TQString::null;
+    TQFile f(TQString::fromUtf8(home) + "/.kiko/api-token");
+    if (!f.open(IO_ReadOnly)) return TQString::null;
+    TQString line;
+    f.readLine(line, 256);
+    return line.stripWhiteSpace();
+}
+
+void KikoApplet::onEditModels() {
+    if (!m_modelsPanel) {
+        m_modelsPanel = new KikoModelsPanel(m_port, readApiToken(), 0);
+    }
+    m_modelsPanel->openEditor();
 }
 
 void KikoApplet::configure() {

@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Nemotron 3 Ultra
+# LLM: Nemotron 3 Ultra, claude-sonnet-5-5
 # kiko TDE Panel Applet - CMake Build Configuration
 
 cmake_minimum_required(VERSION 3.10)
-project(kiko-tde-applet LANGUAGES CXX)
+project(kiko-tde-applet LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -62,8 +62,22 @@ include_directories(${TQT_COMPAT_INCLUDE_DIRS} ${TQT_INCLUDE_DIRS} ${TDE_INCLUDE
 find_program(TQT_MOC tqmoc NAMES moc PATHS /opt/trinity/bin /usr/lib/tqt3/bin /usr/bin)
 
 # Applet library (loaded by kicker) - with MOC handling
-set(APPLET_HEADERS src/kiko_applet.h src/kiko_process.h src/kiko_log_panel.h)
-set(APPLET_SOURCES src/kiko_applet.cpp src/kiko_process.cpp src/kiko_log_panel.cpp)
+set(APPLET_HEADERS src/kiko_applet.h src/kiko_process.h src/kiko_log_panel.h src/kiko_models_panel.h)
+set(APPLET_SOURCES src/kiko_applet.cpp src/kiko_process.cpp src/kiko_log_panel.cpp src/kiko_models_panel.cpp)
+
+# The shared C core of the native trays (tray/common): the "Edit models" window uses its presenter (management API
+# calls, polling merge, save plan, token handling) - only the TQt3 window is written here.
+set(KT_COMMON "${CMAKE_CURRENT_SOURCE_DIR}/../common")
+set(KT_CJSON  "${KT_COMMON}/third_party/cjson")
+find_package(Threads REQUIRED)
+add_library(kt_core STATIC
+    ${KT_COMMON}/kt_util.c ${KT_COMMON}/kt_json.c ${KT_COMMON}/kt_http.c ${KT_COMMON}/kt_mask.c
+    ${KT_COMMON}/kt_thread.c ${KT_COMMON}/kt_dialog.c ${KT_COMMON}/kt_ini.c ${KT_COMMON}/kt_icon.c
+    ${KT_COMMON}/kt_edit.c ${KT_COMMON}/kt_presenter.c ${KT_CJSON}/cJSON.c)
+set_target_properties(kt_core PROPERTIES POSITION_INDEPENDENT_CODE ON C_STANDARD 11 C_EXTENSIONS ON)
+target_include_directories(kt_core PUBLIC ${KT_COMMON} ${KT_CJSON})
+target_compile_definitions(kt_core PUBLIC KT_VERSION="tqt3")
+target_link_libraries(kt_core PUBLIC Threads::Threads m)
 
 # TDE applets don't use "lib" prefix - set output name explicitly
 set(CMAKE_SHARED_MODULE_PREFIX "")
@@ -89,8 +103,15 @@ if(TQT_MOC)
         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/kiko_log_panel.h
         COMMENT "Running TQt3 moc on kiko_log_panel.h"
     )
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_models_panel.cpp
+        COMMAND ${TQT_MOC} ${CMAKE_CURRENT_SOURCE_DIR}/src/kiko_models_panel.h -o ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_models_panel.cpp
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/kiko_models_panel.h
+        COMMENT "Running TQt3 moc on kiko_models_panel.h"
+    )
     add_library(kiko_applet MODULE
         ${APPLET_SOURCES}
+        ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_models_panel.cpp
         ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_applet.cpp
         ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_process.cpp
         ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_log_panel.cpp
@@ -106,6 +127,7 @@ else()
 endif()
 
 target_link_libraries(kiko_applet
+    kt_core
     ${TQT_LIBRARY}
     ${TDE_TDECORE_LIB}
     ${TDE_TDEUI_LIB}
