@@ -76,7 +76,7 @@ def report(db: Any, env_file: Mapping[str, str] | None = None, *,
             add(entry, "missing_key_ref", "key_ref is not set; the key NAME in api_key_env is used")
         else:
             try:
-                _, ref_name = parse_key_ref(stored)
+                _, _, ref_name = parse_key_ref(stored)
                 if ref_name != r.get("api_key_env"):
                     add(entry, "key_ref_stale", "key_ref names another key than api_key_env; api_key_env is used")
             except ValueError:

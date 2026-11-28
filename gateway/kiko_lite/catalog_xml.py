@@ -354,12 +354,14 @@ def _parse_model(el: ET.Element, classes: Collection[str], custom: Collection[st
             e.toolshim = "on"
     if "key_ref" in kids:
         try:
-            source, ref_name = parse_key_ref(text("key_ref"))
+            source, profile, ref_name = parse_key_ref(text("key_ref"))
         except ValueError as ex:
             errors.append(f"<key_ref>: {ex}")
         else:
             if key and ref_name != key:
                 errors.append("<key_ref> must name the same key as <key>")
+            elif profile:
+                e.key_ref = f"/{profile}/{ref_name}"
             elif source:
                 e.key_ref = f"{source}:{ref_name}"
     human = text("alias")

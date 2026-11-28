@@ -96,7 +96,7 @@ def db(tmp_path):
 
 def test_fresh_db_created_with_all_tables_and_version(tmp_path):
     d = kdb.Database(tmp_path / "sub" / "kiko.db")
-    assert d.path.exists() and d.schema_version() == 12  # the one literal pin: bump it with the schema
+    assert d.path.exists() and d.schema_version() == 13  # the one literal pin: bump it with the schema
     con = sqlite3.connect(d.path)
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"billing", "models", "responses", "aliases", "settings"} <= tables

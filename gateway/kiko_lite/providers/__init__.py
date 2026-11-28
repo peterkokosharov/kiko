@@ -58,6 +58,9 @@ PROVIDERS: dict[str, dict[str, Any]] = {
     # Azure OpenAI v1 API: https://RESOURCE.openai.azure.com/openai/v1 from the model row; the model id is the
     # deployment name; key in the api-key header
     "azure": _p("", ["AZURE_API_KEY"], "azure", "header:api-key"),
+    # OpenRouter (owner 2026-11-28: available again, profile FREE by default, user-editable): one key, many models,
+    # upstream ids keep their own "/" (openrouter/<vendor>/<model>)
+    "openrouter": _p("https://openrouter.ai/api/v1", ["OPENROUTER_API_KEY"], "openrouter"),
     # local servers: the row's api_base, else the server's usual port
     "ollama": _p("http://localhost:11434/v1", ["OLLAMA_API_KEY"], "ollama"),
     "vllm": _p("http://localhost:8000/v1", ["VLLM_API_KEY"], "vllm"),

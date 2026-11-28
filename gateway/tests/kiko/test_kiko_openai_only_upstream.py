@@ -87,7 +87,7 @@ def test_legacy_gemini_kind_entry_is_normalised():
 
 
 def test_new_providers_and_base_rules():
-    assert "openrouter" not in ptable.PROVIDERS  # not offered (owner); a custom endpoint still works
+    assert ptable.PROVIDERS["openrouter"]["base_url"] == "https://openrouter.ai/api/v1"  # v13: available again
     for name in ("deepseek", "xai", "azure", "ollama", "vllm", "llamacpp", "lmstudio"):
         assert name in ptable.PROVIDERS and ptable.PROVIDERS[name]["quirks"] == name
     assert {"azure", "ollama", "vllm", "llamacpp", "lmstudio", "openai"} <= ptable.BASE_OVERRIDABLE
@@ -481,7 +481,7 @@ def test_migration_v12_moves_native_gemini_bases(tmp_path):
     p = tmp_path / "kiko.db"
     _v11_db(p)
     d = kdb.Database(p)
-    assert d.schema_version() == kdb.SCHEMA_VERSION == 12
+    assert d.schema_version() == kdb.SCHEMA_VERSION == 13
     new = "https://generativelanguage.googleapis.com/v1beta/openai"
     assert d.get_provider("gemini")["api_base"] == new and d.get_provider("acme")["api_base"] == new
     rows = {m["alias"]: m for m in d.models()}

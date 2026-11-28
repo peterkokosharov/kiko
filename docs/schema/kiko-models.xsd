@@ -82,7 +82,7 @@
       <xs:element name="key_ref" minOccurs="0">
         <xs:simpleType>
           <xs:restriction base="xs:string">
-            <xs:pattern value="(env|keystore|dotenv):[A-Za-z_][A-Za-z0-9_]{0,63}"/>
+            <xs:pattern value="((env|keystore|dotenv):|(keystore:)?/(work|personal|free)/)[A-Za-z_][A-Za-z0-9_]{0,63}"/>
           </xs:restriction>
         </xs:simpleType>
       </xs:element>

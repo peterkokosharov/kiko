@@ -121,16 +121,19 @@ def test_db_key_ref_and_ping_store(tmp_path):
 # ---- 2. key references ------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("text,want", [
-    ("GEMINI_API_KEY", (None, "GEMINI_API_KEY")),
-    ("env:OPENAI_API_KEY", ("env", "OPENAI_API_KEY")),
-    ("keystore:anthropic_key", ("keystore", "anthropic_key")),
-    (" dotenv:X_KEY ", ("dotenv", "X_KEY")),
+    ("GEMINI_API_KEY", (None, None, "GEMINI_API_KEY")),
+    ("env:OPENAI_API_KEY", ("env", None, "OPENAI_API_KEY")),
+    ("keystore:anthropic_key", ("keystore", None, "anthropic_key")),
+    (" dotenv:X_KEY ", ("dotenv", None, "X_KEY")),
+    ("/free/NVIDIA_API_KEY", ("keystore", "free", "NVIDIA_API_KEY")),  # v13: profile paths (triples)
+    ("keystore:/WORK/OPENAI_API_KEY", ("keystore", "work", "OPENAI_API_KEY")),
 ])
 def test_key_ref_forms(text, want):
     assert keys.parse_key_ref(text) == want
 
 
-@pytest.mark.parametrize("bad", ["", "env:", "vault:X", "kiko/anthropic", "has space", "env:1ABC",
+@pytest.mark.parametrize("bad", ["", "env:", "vault:X", "kiko/anthropic", "has space", "env:1ABC", "/home/X",
+                                 "/free/", "/free/a/b", "env:/free/X", "/free/sk-abcdefghijklmnopqrstuvwxyz123456",
                                  "sk-abcdefghijklmnopqrstuvwxyz123456", "keystore:" + "A" * 65])
 def test_key_ref_refused(bad):
     with pytest.raises(ValueError):
@@ -143,13 +146,13 @@ def test_key_status_honours_the_source_and_gives_only_a_hint(monkeypatch):
     STORE["SHORT_KEY"] = "abc123"
     env_file = {"DOT_KEY": "dot-value-SECRET-0003-LMNO"}
     st = keys.key_status("GEMINI_API_KEY", env_file)
-    assert st == {"present": True, "source": "env", "hint": "WXYZ", "no_answer": False}
+    assert st == {"present": True, "source": "env", "hint": "WXYZ", "no_answer": False, "legacy": False}
     assert keys.key_status("keystore:NVIDIA_API_KEY", env_file)["hint"] == "QRST"
     assert keys.key_status("keystore:GEMINI_API_KEY", env_file)["present"] is False  # it is in env, not the store
     assert keys.key_status("env:NVIDIA_API_KEY", env_file)["present"] is False
     assert keys.key_status("dotenv:DOT_KEY", env_file)["source"] == "dotenv"
     assert keys.key_status("SHORT_KEY", env_file) == {"present": True, "source": "store", "hint": None,
-                                                     "no_answer": False}
+                                                     "no_answer": False, "legacy": False}
     assert keys.key_status("MISSING_KEY", env_file)["present"] is False
 
 

@@ -24,7 +24,7 @@ def row(provider, api_base=None, key="MY_KEY"):
     return {"provider": provider, "api_base": api_base, "api_key_env": key}
 
 
-@pytest.mark.parametrize("provider", ["anthropic/claude-x", "openrouter/some/model", "weird/m", "Mistral2/x"])
+@pytest.mark.parametrize("provider", ["anthropic/claude-x", "weird/m", "Mistral2/x"])  # openrouter: built in (v13)
 @pytest.mark.parametrize("api_base", [None, "", "  "])
 def test_unknown_prefix_without_api_base_is_refused(provider, api_base):
     with pytest.raises(MappingError, match="not supported"):
@@ -130,9 +130,12 @@ def test_mistral_row_goes_to_mistral_with_its_key(wired):
 def test_unknown_prefix_row_sends_nothing_to_openai(wired):
     wired.db.upsert_model("an", "anthropic/claude-x", "MISTRAL_API_KEY", None, "SONNET", 1, status="ok")
     wired.db.upsert_model("or", "openrouter/x/y", "OTHER_KEY", None, "OPUS", 1, status="ok")
-    for model in ("claude-sonnet-4", "claude-opus-4", "an", "or"):
+    for model in ("claude-sonnet-4", "an"):
         assert wired.post(model).status >= 400
     assert wired.fake.calls == []
+    # v13: openrouter/ is a built-in provider again; its row goes to openrouter.ai only, never to OpenAI
+    wired.post("or")
+    assert all(c["url"].startswith("https://openrouter.ai/api/v1/") for c in wired.fake.calls)
 
 
 # ---- bare ids, bad URLs, mistral request quirks ----

@@ -48,6 +48,7 @@ QUIRKS: dict[str, dict[str, Any]] = {
     "custom": {},
     "nvidia": {},  # per-model thinking switch (chat_template_kwargs / "/no_think") stays a model flag
     "dashscope": {},
+    "openrouter": {},  # OpenAI format; reasoning_details round-trips as for the other providers
     # OpenAI: newer models reject max_tokens; unknown message fields are not accepted
     "openai": {"rename": {"max_tokens": "max_completion_tokens"}, "drop_message_fields": list(REASONING_FIELDS)},
     # Groq: 400 on logprobs, logit_bias, top_logprobs, messages[].name; temperature 0 becomes 1e-8

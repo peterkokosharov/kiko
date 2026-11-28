@@ -226,8 +226,8 @@ class ManagementAPI:
             return _err(400, "bad_request", "invalid model name")
         body = req.json()
         try:
-            source, key = key_names.parse_key_ref(body.get("key_ref") if isinstance(body, dict) else None)
-            ref = key_names.format_key_ref(source, key)
+            source, profile, key = key_names.parse_key_ref(body.get("key_ref") if isinstance(body, dict) else None)
+            ref = key_names.format_key_ref(source, key, profile)
             found = self.db.set_key_ref(name, ref)
         except ValueError as e:
             return _err(400, "bad_request", str(e))

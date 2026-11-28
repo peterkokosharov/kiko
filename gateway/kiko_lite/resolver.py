@@ -46,8 +46,8 @@ HIDDEN = "<invalid name, value hidden>"
 # provider-string prefixes (LiteLLM style, plus kiko-lite's own names) -> kiko-lite provider
 # Derived from providers.PROVIDERS + ALIASES: there is no second hand-kept list.
 _PREFIX = ptable.prefix_table()
-# "anthropic/" and "openrouter/" stay unsupported on purpose (Anthropic upstream is not used, OpenRouter is banned):
-# like any unknown prefix they are refused unless the row has its own https api_base (custom endpoint).
+# "anthropic/" stays unsupported on purpose (Anthropic upstream is not used): like any unknown prefix it is refused
+# unless the row has its own https api_base (custom endpoint). "openrouter/" is a built-in provider again (v13).
 _LOCAL = ("localhost", "127.0.0.1", "::1")
 
 
@@ -109,6 +109,11 @@ def check_provider(api_base: str, api_key_env: str) -> None:
 def custom_provider_names(db: Database) -> frozenset[str]:
     """Names in the ``providers`` table that kiko-lite does not know itself (served as custom endpoints)."""
     return frozenset(p["name"] for p in db.list_providers() if p["name"] not in _PREFIX)
+
+
+def custom_names_in(con: Any) -> frozenset[str]:
+    """``custom_provider_names`` inside an open connection (the v13 migration and ``_upsert_in``)."""
+    return frozenset(r[0] for r in con.execute("SELECT name FROM providers") if r[0] not in _PREFIX)
 
 
 def show_name(name: str | None) -> str:
@@ -191,7 +196,7 @@ def map_row(row: Mapping[str, Any], custom: Collection[str] = ()) -> Mapped:
     elif sep and prefix.lower() in custom and api_base:
         canonical, model_id, unknown = "openai", rest, True
     elif sep:
-        # Unknown LiteLLM prefix (anthropic/, openrouter/, ...): NEVER OpenAI, or its key would go to
+        # Unknown LiteLLM prefix (anthropic/, ...): NEVER OpenAI, or its key would go to
         # api.openai.com. Only a row with its own api_base can be served (custom OpenAI-compatible endpoint).
         if not api_base:
             raise MappingError(f"provider prefix '{prefix}/' is not supported and the row has no api_base; "

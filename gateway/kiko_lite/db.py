@@ -58,7 +58,9 @@ from urllib.parse import quote, urlsplit
 from kikolib import config as kconfig
 from kikolib import posix
 
-SCHEMA_VERSION = 12
+from .backends import FIELDS as _BACKEND_FIELDS
+
+SCHEMA_VERSION = 13
 # Per-model "thinking" switch for OpenAI-compatible upstreams (NULL in the column = default = send nothing):
 # on / off use the chat_template_kwargs enable_thinking body field, off-prompt adds a "/no_think" system line.
 THINKING_MODES = ("default", "on", "off", "off-prompt")
@@ -198,6 +200,9 @@ _COLUMNS = (
     ("models", "last_ping_ok", "INTEGER"),
     ("models", "last_ping_ms", "INTEGER"),
     ("models", "last_ping_error", "TEXT"),
+    ("models", "backend", "TEXT"),
+    ("models", "upstream_model", "TEXT"),
+    ("models", "confidential_ok", "INTEGER"),
     ("billing", "attempts", "INTEGER"),
     ("billing", "latency_ms", "INTEGER"),
     ("billing", "upstream_model", "TEXT"),
@@ -249,6 +254,46 @@ BEGIN
 END;
 """
 _V10_TRIGGER_NAMES = {"models_role_follow_class", "models_roles_cleanup"}
+
+_V13 = """
+CREATE TABLE IF NOT EXISTS backends (
+    name            TEXT PRIMARY KEY,
+    kind            TEXT NOT NULL,
+    provider_type   TEXT,
+    base_url        TEXT,
+    quirks          TEXT,
+    managed         INTEGER NOT NULL DEFAULT 0,
+    launcher        TEXT,
+    port            INTEGER,
+    config_dir      TEXT,
+    autostart       INTEGER NOT NULL DEFAULT 0,
+    auth            TEXT NOT NULL DEFAULT 'key_ref',
+    key_ref         TEXT,
+    allow_env_keys  INTEGER NOT NULL DEFAULT 0,
+    confidential_ok INTEGER NOT NULL DEFAULT 1,
+    vendor          TEXT,
+    profile         TEXT,
+    enabled         INTEGER NOT NULL DEFAULT 1,
+    sort            INTEGER NOT NULL DEFAULT 100,
+    note            TEXT,
+    status          TEXT,
+    status_at       TEXT,
+    status_error    TEXT,
+    status_ms       INTEGER
+);
+"""
+_ALIAS = re.compile(r"[A-Za-z0-9._:-]{1,64}\Z")  # v13: a new alias has no "/" (legacy aliases with "/" still route)
+
+
+def ptable_overridable() -> frozenset[str]:
+    from . import providers
+    return providers.BASE_OVERRIDABLE
+
+
+def _default_base(canonical: str) -> str:
+    from . import providers
+    return str(providers.PROVIDERS[canonical].get("base_url") or "").rstrip("/")
+
 
 _V4 = """
 CREATE TABLE IF NOT EXISTS providers (
@@ -412,6 +457,7 @@ class Database:
         con.executescript(_V5)
         con.executescript(_V10)
         con.executescript(_V10_TRIGGERS)
+        con.executescript(_V13)
         for table, column, _ in _COLUMNS:  # never mark a half-migrated DB as migrated
             if column not in Database._columns(con, table):
                 raise sqlite3.OperationalError(f"migration incomplete: {table}.{column} is missing")
@@ -451,6 +497,8 @@ class Database:
                         con.execute("UPDATE models SET key_ref=? WHERE id=?", (name, mid))
             if version < 12:  # upstream = OpenAI chat completions only: native Gemini bases -> the compat base
                 Database._migrate_gemini_v12(con)
+            if version < 13:  # backends (only additions; v12 code ignores the new table and columns)
+                Database._migrate_backends_v13(con, upgrade=version > 0)
             con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             con.commit()
         except BaseException:
@@ -487,6 +535,380 @@ class Database:
         if changed:
             con.execute("INSERT INTO settings(key, value) VALUES('migration.v12.gemini', ?)"
                         " ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(changed),))
+
+    # -- schema v13: backends ----------------------------------------------------------------------------------
+    @staticmethod
+    def _backend_names(con: sqlite3.Connection) -> set[str]:
+        return {r[0] for r in con.execute("SELECT name FROM backends")}
+
+    @staticmethod
+    def _insert_backend(con: sqlite3.Connection, row: Mapping[str, Any]) -> None:
+        cols = ("name",) + tuple(c for c in _BACKEND_FIELDS if c in row)
+        con.execute(f"INSERT INTO backends({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})",
+                    tuple(row[c] for c in cols))
+
+    @staticmethod
+    def _ensure_claude_comp(con: sqlite3.Connection, api_base: str, record: list[dict[str, Any]] | None) -> str:
+        from . import backends as B
+        name = B.CLAUDE_COMP
+        if con.execute("SELECT 1 FROM backends WHERE name=?", (name,)).fetchone() is None:
+            port = B.port_of(api_base, B.CGW_PORT)
+            row = {**B.CATALOGUE[name], "name": name, "base_url": str(api_base).rstrip("/"), "port": port, "quirks": "custom",
+                   "auth": "key_ref", "config_dir": None, "sort": 5}
+            Database._insert_backend(con, row)
+            if record is not None:
+                record.append({"backend": name, "kind": row["kind"], "profile": row["profile"], "from": "cgw rows"})
+        if con.execute("SELECT 1 FROM settings WHERE key=?", (B.ACTIVE_KEY.format(vendor="anthropic"),)
+                       ).fetchone() is None:
+            con.execute("INSERT INTO settings(key, value) VALUES(?, ?)",
+                        (B.ACTIVE_KEY.format(vendor="anthropic"), name))
+        return name
+
+    @staticmethod
+    def _assign_backend(con: sqlite3.Connection, mid: int, record: dict[str, Any] | None = None,
+                        reviewer: bool = False) -> str | None:
+        """Map one model row to a backend the way the v13 migration does (creating ``custom-<host>`` or a missing
+        built-in provider backend when needed); writes ``backend`` + ``upstream_model``. Returns the backend name
+        (None = unmappable, legacy path, doctor ``no_backend``)."""
+        from . import backends as B
+        from .resolver import MappingError, custom_names_in, map_row, valid_key_name
+        row = con.execute("SELECT id, alias, provider, api_base, api_key_env, thinking, toolshim, timeout"
+                          " FROM models WHERE id=?", (mid,)).fetchone()
+        if row is None:
+            return None
+        made: list[dict[str, Any]] = record.setdefault("backends", []) if record is not None else []
+        r = dict(row)
+        try:
+            mapped = map_row(r, custom_names_in(con))
+        except MappingError:
+            con.execute("UPDATE models SET backend=NULL, upstream_model=NULL WHERE id=?", (mid,))
+            if record is not None:
+                record.setdefault("models", []).append({"alias": r["alias"], "backend": None})
+            return None
+        provider, base = str(r["provider"] or ""), str(r["api_base"] or "").strip()
+        key = r["api_key_env"] if valid_key_name(r["api_key_env"]) else None
+        names = Database._backend_names(con)
+        prefix = provider.partition("/")[0].strip().lower() if "/" in provider else ""
+        canonical = B.builtin(prefix) if prefix else None
+        if B.is_cgw_row(provider, base):
+            name = Database._ensure_claude_comp(con, base, made)
+        elif canonical is not None and not (base and canonical in ptable_overridable() and
+                                            base.rstrip("/") != _default_base(canonical)):
+            name = canonical
+            if name not in names:
+                Database._insert_backend(con, {
+                    "kind": "provider", "provider_type": canonical, "name": name,
+                    "base_url": _default_base(canonical) or base, "quirks": B.default_quirks("provider", canonical),
+                    "auth": "key_ref" if key else "none", "key_ref": key, "allow_env_keys": 1,
+                    "profile": "FREE" if canonical in B.FREE_ALLOWLIST else None, "sort": 100})
+                made.append({"backend": name, "kind": "provider", "from": f"model {r['alias']}"})
+        elif base:
+            hit = None
+            for b in con.execute("SELECT name, kind, provider_type, base_url, key_ref FROM backends ORDER BY sort, name"):
+                same_base = str(b["base_url"] or "").rstrip("/") == base.rstrip("/")
+                same_key = (b["key_ref"] or "").rpartition(":")[2].rpartition("/")[2] == (key or "")
+                if same_base and same_key and (canonical is None or b["provider_type"] == canonical):
+                    hit = b["name"]
+                    break
+            if hit is None:
+                host = B.host_of(base)
+                if canonical is not None:  # a base-overridable provider on its own base (azure resource, proxy)
+                    hit = B.slug_name(canonical, host, names)
+                    row_b = {"kind": "provider", "provider_type": canonical, "quirks": B.default_quirks("provider", canonical)}
+                else:
+                    hit = B.slug_name("custom", host, names)
+                    row_b = {"kind": "local_proxy" if B.is_loopback_url(base) else "openai_compat",
+                             "provider_type": None, "quirks": "custom"}
+                Database._insert_backend(con, {**row_b, "name": hit, "base_url": base.rstrip("/"),
+                                               "auth": "key_ref" if key else "none", "key_ref": key,
+                                               "allow_env_keys": 1, "profile": None, "sort": 200})
+                made.append({"backend": hit, "kind": row_b["kind"], "from": f"model {r['alias']}"})
+            name = hit
+        else:  # a bare OpenAI id (map_row allowed it): the built-in openai backend
+            name = "openai"
+            if name not in names:
+                Database._insert_backend(con, {"name": name, "kind": "provider", "provider_type": "openai",
+                                               "base_url": _default_base("openai"), "quirks": "openai",
+                                               "auth": "key_ref" if key else "none", "key_ref": key,
+                                               "allow_env_keys": 1, "profile": None, "sort": 100})
+                made.append({"backend": name, "kind": "provider", "from": f"model {r['alias']}"})
+        upstream = provider.partition("/")[2] if B.is_cgw_row(provider, base) else mapped.model_id
+        con.execute("UPDATE models SET backend=?, upstream_model=? WHERE id=?", (name, upstream, mid))
+        if record is not None:
+            record.setdefault("models", []).append({"alias": r["alias"], "backend": name,
+                                                    "upstream_model": upstream})
+        if reviewer:
+            prof = con.execute("SELECT profile FROM backends WHERE name=?", (name,)).fetchone()
+            if prof is not None and prof[0] == "FREE" and con.execute(
+                    "SELECT 1 FROM model_classes WHERE name='REVIEWER'").fetchone() is not None:
+                con.execute("INSERT OR IGNORE INTO model_roles(model_id, class_name) VALUES(?, 'REVIEWER')", (mid,))
+        return name
+
+    @staticmethod
+    def _migrate_backends_v13(con: sqlite3.Connection, upgrade: bool = True) -> None:
+        """Schema v13 (inside the caller's transaction; only additions): class REVIEWER, one backend per providers
+        row (FREE only for the allowlist), every model row mapped to a backend (cgw rows -> claude-comp, aliases
+        unchanged), the active Anthropic account, and the record in settings ``migration.v13.backends``."""
+        from . import backends as B
+        from .resolver import valid_key_name
+        record: dict[str, Any] = {"backends": [], "models": [], "skipped_providers": []}
+        name, keyword, role = B.REVIEWER
+        have = [(n, k.lower()) for n, k in con.execute("SELECT name, keyword FROM model_classes")]
+        if not any(n == name or k in keyword or keyword in k for n, k in have):
+            top = con.execute("SELECT COALESCE(MAX(sort), 0) FROM model_classes").fetchone()[0]
+            con.execute("INSERT OR IGNORE INTO model_classes(name, keyword, role, sort) VALUES(?,?,?,?)",
+                        (name, keyword, role, int(top) + 10))
+            record["class"] = name
+        names = Database._backend_names(con)
+        for pname, base, key, sort in con.execute("SELECT name, api_base, api_key_env, sort FROM providers"
+                                                  " ORDER BY sort, name").fetchall():
+            if pname in names:
+                continue
+            if pname == "cgw" and B.is_loopback_url(base):
+                record["skipped_providers"].append(pname)  # the Claude CLI gateway: claude-comp (from its rows)
+                continue
+            canonical = B.builtin(pname)
+            if canonical is not None and canonical != pname:
+                record["skipped_providers"].append(pname)  # an alias (google, nvidia_nim): its canonical backend
+                continue
+            if not B.NAME.match(pname):  # e.g. a custom name with "_": its models get custom-<host> backends
+                record["skipped_providers"].append(pname)
+                continue
+            if canonical is not None:
+                row = {"kind": "provider", "provider_type": canonical, "quirks": B.default_quirks("provider", canonical)}
+            else:
+                row = {"kind": "local_proxy" if B.is_loopback_url(base) else "openai_compat", "provider_type": None,
+                       "quirks": "custom"}
+            ok_key = key if valid_key_name(key) else None
+            row.update(name=pname, base_url=str(base or "").rstrip("/"), auth="key_ref" if ok_key else "none",
+                       key_ref=ok_key, allow_env_keys=1, profile="FREE" if pname in B.FREE_ALLOWLIST else None,
+                       sort=int(sort or 100))
+            Database._insert_backend(con, row)
+            names.add(pname)
+            record["backends"].append({"backend": pname, "kind": row["kind"], "profile": row["profile"],
+                                       "from": "providers"})
+        for (mid,) in con.execute("SELECT id FROM models WHERE backend IS NULL ORDER BY id").fetchall():
+            Database._assign_backend(con, int(mid), record, reviewer=True)
+        if not upgrade and not record["models"]:
+            return  # a brand-new file: nothing was migrated, no record
+        con.execute("INSERT INTO settings(key, value) VALUES('migration.v13.backends', ?)"
+                    " ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(record),))
+
+    def list_backends(self) -> list[dict[str, Any]]:
+        """Every backend row plus ``models`` (rows that use it); [] for a DB without the table (read-only v12)."""
+        with self._read() as con:
+            if not self._has_table(con, "backends"):
+                return []
+            rows = [dict(r) for r in con.execute("SELECT * FROM backends ORDER BY sort, name")]
+            counts = dict(con.execute("SELECT backend, COUNT(*) FROM models WHERE backend IS NOT NULL"
+                                      " GROUP BY backend").fetchall())
+        for r in rows:
+            r["models"] = int(counts.get(r["name"], 0))
+        return rows
+
+    def get_backend(self, name: str) -> dict[str, Any] | None:
+        return next((b for b in self.list_backends() if b["name"] == name), None)
+
+    def create_backend(self, name: str, fields: Mapping[str, Any], home: Any = None) -> dict[str, Any]:
+        """Insert a backend (``backends.normalise`` validates; BackendRuleError for a bad value, code
+        ``exists`` when the name is taken)."""
+        from . import backends as B
+        row = B.normalise(name, fields, None, home)
+        with self._write() as con:
+            if con.execute("SELECT 1 FROM backends WHERE name=?", (name,)).fetchone():
+                raise B.BackendRuleError("exists", f"backend {name} already exists")
+            if row.get("sort") is None:
+                row["sort"] = int(con.execute("SELECT COALESCE(MAX(sort), 0) FROM backends").fetchone()[0]) + 10
+            self._insert_backend(con, row)
+        return self.get_backend(name) or row
+
+    def update_backend(self, name: str, fields: Mapping[str, Any], home: Any = None) -> dict[str, Any] | None:
+        """Partial update (rename refused); the legacy columns of its models are rewritten when the base or the
+        provider changes. None when the backend does not exist."""
+        from . import backends as B
+        if "name" in fields and fields["name"] != name:
+            raise B.BackendRuleError("bad_request", "a backend cannot be renamed")
+        fields = {k: v for k, v in fields.items() if k != "name"}
+        with self._write() as con:
+            cur = con.execute("SELECT * FROM backends WHERE name=?", (name,)).fetchone()
+            if cur is None:
+                return None
+            current = {k: cur[k] for k in cur.keys()}
+            row = B.normalise(name, fields, {k: v for k, v in current.items() if k in _BACKEND_FIELDS}, home)
+            sets = [c for c in _BACKEND_FIELDS if c in row and row[c] != current.get(c)]
+            if sets:
+                con.execute(f"UPDATE backends SET {', '.join(c + '=?' for c in sets)} WHERE name=?",
+                            (*[row[c] for c in sets], name))
+            if {"base_url", "provider_type", "kind"} & set(sets):
+                for mid, up in con.execute("SELECT id, upstream_model FROM models WHERE backend=?",
+                                           (name,)).fetchall():
+                    if up:
+                        provider, base = B.legacy_columns(row, up)
+                        con.execute("UPDATE models SET provider=?, api_base=? WHERE id=?", (provider, base, mid))
+        return self.get_backend(name)
+
+    def delete_backend(self, name: str, disable_models: bool = False) -> bool:
+        """Delete a backend. BackendRuleError ``in_use`` (409) while models use it, unless ``disable_models``: then
+        those models are disabled and lose the backend (they keep their legacy columns)."""
+        from . import backends as B
+        with self._write() as con:
+            used = con.execute("SELECT COUNT(*) FROM models WHERE backend=?", (name,)).fetchone()[0]
+            if used and not disable_models:
+                raise B.BackendRuleError("in_use", f"backend {name} is used by {used} model(s)")
+            con.execute("UPDATE models SET enabled=0, backend=NULL WHERE backend=?", (name,))
+            return con.execute("DELETE FROM backends WHERE name=?", (name,)).rowcount > 0
+
+    def set_backend_status(self, name: str, status: str, error: str | None = None, ms: int | None = None,
+                           ts: str | None = None) -> bool:
+        """The last health result of a backend; ``error`` is cut to 200 characters (the caller redacts it)."""
+        with self._write() as con:
+            if not self._has_table(con, "backends"):
+                return False
+            return con.execute("UPDATE backends SET status=?, status_at=?, status_error=?, status_ms=? WHERE name=?",
+                               (status, ts or now_iso(), None if not error else str(error)[:200],
+                                None if ms is None else int(ms), name)).rowcount > 0
+
+    def _check_model_key(self, con: sqlite3.Connection, alias: str, source: str | None, profile: str | None) -> None:
+        """M4 for a model's key reference against its backend (no backend: no rule)."""
+        from . import backends as B
+        from .keys import format_key_ref
+        if not self._has_table(con, "backends"):
+            return
+        row = con.execute("SELECT b.profile, b.allow_env_keys FROM models m JOIN backends b ON b.name = m.backend"
+                          " WHERE m.alias=?", (alias,)).fetchone()
+        if row is not None:
+            B.check_key_for_backend(format_key_ref(source, "X", profile), row[0], row[1])
+
+    def create_model(self, alias: str, backend: str, upstream_model: str, roles: Any = None,
+                     key_ref: str | None = None, confidential_ok: bool | None = None,
+                     context_window: int | None = None, max_output: int | None = None,
+                     priority: int = 100) -> bool:
+        """A new model on a backend, added DISABLED (enabling pings first). The legacy columns are derived from the
+        backend. BackendRuleError / ValueError for a bad value; ``exists`` when the alias is taken."""
+        from . import backends as B
+        self._check_new_alias(alias)
+        with self._write() as con:
+            if con.execute("SELECT 1 FROM models WHERE alias=?", (alias,)).fetchone():
+                raise B.BackendRuleError("exists", f"model {alias} already exists")
+            b = self._backend_for_model(con, backend, upstream_model)
+            provider, base, key_name, ref = self._model_key(b, upstream_model, key_ref)
+            known = [c["name"] for c in self._classes_in(con)]
+            wanted = self._check_roles(known, roles if roles is not None else ["SONNET"])
+            self._upsert_in(con, alias, provider, key_name, base, wanted[0], priority, enabled=False,
+                            context_window=context_window, max_output=max_output, roles=wanted, key_ref=ref,
+                            backend=backend, upstream_model=upstream_model,
+                            confidential_ok=None if confidential_ok is None else bool(confidential_ok))
+            con.execute("UPDATE models SET key_ref=? WHERE alias=?", (ref, alias))  # NULL = the backend's key
+        return True
+
+    def update_model(self, alias: str, fields: Mapping[str, Any]) -> str | None:
+        """Partial update of a model: ``alias`` (rename), ``backend`` / ``upstream_model`` (the model is disabled),
+        ``key_ref``, ``roles``, ``confidential_ok``, ``context_window``, ``max_output``, ``priority``,
+        ``enabled`` (False only; enabling pings first and goes through ``set_enabled``). Returns the (new) alias,
+        None when the model does not exist."""
+        from . import backends as B
+        allowed = {"alias", "backend", "upstream_model", "key_ref", "roles", "confidential_ok", "context_window",
+                   "max_output", "priority", "enabled"}
+        bad = sorted(set(fields) - allowed)
+        if bad:
+            raise B.BackendRuleError("bad_request", f"unknown model field {', '.join(bad)}")
+        new_alias = fields.get("alias", alias)
+        if new_alias != alias:
+            self._check_new_alias(new_alias)
+        with self._write() as con:
+            cur = con.execute("SELECT * FROM models WHERE alias=?", (alias,)).fetchone()
+            if cur is None:
+                return None
+            cur = dict(cur)
+            if new_alias != alias:
+                if con.execute("SELECT 1 FROM models WHERE alias=?", (new_alias,)).fetchone():
+                    raise B.BackendRuleError("exists", f"model {new_alias} already exists")
+                self._check_alias(con, new_alias)
+                con.execute("UPDATE models SET alias=? WHERE id=?", (new_alias, cur["id"]))
+            retarget = any(k in fields and fields[k] != cur.get(k) for k in ("backend", "upstream_model"))
+            backend = fields.get("backend", cur.get("backend"))
+            upstream = fields.get("upstream_model", cur.get("upstream_model"))
+            if retarget or "key_ref" in fields:
+                if not backend or not upstream:
+                    raise B.BackendRuleError("bad_request", "backend and upstream_model are both needed")
+                b = self._backend_for_model(con, backend, upstream)
+                ref_in = fields["key_ref"] if "key_ref" in fields else (
+                    cur.get("key_ref") if not retarget else None)
+                provider, base, key_name, ref = self._model_key(b, upstream, ref_in)
+                con.execute("UPDATE models SET provider=?, api_base=?, api_key_env=?, key_ref=?, backend=?,"
+                            " upstream_model=? WHERE id=?", (provider, base, key_name, ref, backend, upstream,
+                                                             cur["id"]))
+                if retarget:
+                    con.execute("UPDATE models SET enabled=0 WHERE id=?", (cur["id"],))
+            if "confidential_ok" in fields:
+                v = fields["confidential_ok"]
+                if v is not None and not isinstance(v, bool):
+                    raise B.BackendRuleError("bad_request", "confidential_ok must be true, false or null")
+                con.execute("UPDATE models SET confidential_ok=? WHERE id=?",
+                            (None if v is None else int(v), cur["id"]))
+            for f in ("context_window", "max_output"):
+                if f in fields:
+                    v = fields[f]
+                    if v is not None and (isinstance(v, bool) or not isinstance(v, int) or v <= 0):
+                        raise B.BackendRuleError("bad_request", f"{f} must be a positive integer (tokens)")
+                    con.execute(f"UPDATE models SET {f}=? WHERE id=?", (v, cur["id"]))
+            if "priority" in fields:
+                v = fields["priority"]
+                if isinstance(v, bool) or not isinstance(v, int):
+                    raise B.BackendRuleError("bad_request", "priority must be a number")
+                con.execute("UPDATE models SET priority=? WHERE id=?", (v, cur["id"]))
+            if "enabled" in fields:
+                if fields["enabled"] is not False:
+                    raise B.BackendRuleError("bad_request", "enable a model with POST .../enabled (it pings first)")
+                con.execute("UPDATE models SET enabled=0 WHERE id=?", (cur["id"],))
+            if "roles" in fields:
+                known = [c["name"] for c in self._classes_in(con)]
+                wanted = self._check_roles(known, fields["roles"])
+                primary = cur["model_class"] if cur["model_class"] in wanted else wanted[0]
+                wanted = [primary] + [r for r in wanted if r != primary]
+                con.execute("UPDATE models SET model_class=? WHERE id=?", (primary, cur["id"]))
+                self._store_roles(con, int(cur["id"]), wanted)
+        return new_alias
+
+    @staticmethod
+    def _check_new_alias(alias: Any) -> None:
+        from . import backends as B
+        if not isinstance(alias, str) or not _ALIAS.match(alias):
+            raise B.BackendRuleError("bad_name", "alias must be 1 to 64 letters, digits, '.', '_', ':' or '-' "
+                                                 "(no '/')")
+
+    @staticmethod
+    def _backend_for_model(con: sqlite3.Connection, backend: Any, upstream: Any) -> dict[str, Any]:
+        from . import backends as B
+        if not isinstance(upstream, str) or not upstream.strip() or len(upstream) > 200 or any(
+                c.isspace() or ord(c) < 32 for c in upstream):
+            raise B.BackendRuleError("bad_request", "upstream_model must be a model id without spaces")
+        b = con.execute("SELECT * FROM backends WHERE name=?", (backend,)).fetchone() if isinstance(
+            backend, str) else None
+        if b is None:
+            raise B.BackendRuleError("unknown_backend", f"unknown backend {backend}")
+        return dict(b)
+
+    @staticmethod
+    def _model_key(b: Mapping[str, Any], upstream: str, key_ref: Any) -> tuple[str, str | None, str, str | None]:
+        """(provider, api_base, api_key_env, key_ref) for a model on backend ``b``: the legacy columns from the
+        backend, the key NAME from the override ``key_ref`` (M4-checked) or the backend's key."""
+        from . import backends as B
+        from .keys import format_key_ref, parse_key_ref
+        provider, base = B.legacy_columns(b, upstream)
+        ref = None
+        if key_ref not in (None, ""):
+            try:
+                src, prof, name = parse_key_ref(key_ref)
+            except ValueError as e:
+                raise B.BackendRuleError("bad_key_ref", str(e)) from None
+            ref = format_key_ref(src, name, prof)
+            B.check_key_for_backend(ref, b.get("profile"), b.get("allow_env_keys"))
+        elif b.get("key_ref"):
+            name = parse_key_ref(b["key_ref"])[2]
+        else:
+            name = "KIKO_NO_KEY"
+        return provider, base, name, ref
 
     def schema_version(self) -> int:
         with self._read() as con:
@@ -691,7 +1113,9 @@ class Database:
                      enabled: bool | None = None, status: str | None = None,
                      thinking: str | None = None, timeout: float | str | None = None, toolshim: str | None = None,
                      context_window: int | None = None, max_output: int | None = None,
-                     roles: Any = None, display_name: str | None = None, key_ref: str | None = None) -> bool:
+                     roles: Any = None, display_name: str | None = None, key_ref: str | None = None,
+                     backend: str | None = None, upstream_model: str | None = None,
+                     confidential_ok: bool | None = None) -> bool:
         """Insert or update by alias (id, status, enabled and given prices are kept on update). True if new.
 
         ``thinking``: one of ``THINKING_MODES``; None keeps the stored value on update ("default" clears it).
@@ -703,14 +1127,16 @@ class Database:
         them. None keeps the stored roles on update (a changed ``model_class`` replaces the old primary role).
         ``display_name``: human name for the catalog export; None keeps it on update, "" clears it.
         ``key_ref``: where the key lives (``keys.parse_key_ref``; its NAME must be ``api_key_env``); None keeps the
-        stored one on update, a new row gets ``api_key_env`` when that is a valid NAME."""
+        stored one on update, a new row gets ``api_key_env`` when that is a valid NAME.
+        ``backend`` / ``upstream_model`` (v13): the row's backend; when not given, the row is mapped to a backend the
+        way the v13 migration does (old ``--provider/--api-base`` callers keep working and pick or create one)."""
         check_display_name(display_name)
         if key_ref is not None:
             from .keys import parse_key_ref, format_key_ref  # late: keys imports nothing of this module at load
-            source, ref_name = parse_key_ref(key_ref)
+            source, profile, ref_name = parse_key_ref(key_ref)
             if ref_name != api_key_env:
                 raise ValueError("the NAME in key_ref must be the model's API key name")
-            key_ref = format_key_ref(source, ref_name)
+            key_ref = format_key_ref(source, ref_name, profile)
         for name, val in (("context_window", context_window), ("max_output", max_output)):
             if val is not None and (isinstance(val, bool) or not isinstance(val, int) or val <= 0):
                 raise ValueError(f"{name} must be a positive integer (tokens)")
@@ -767,6 +1193,12 @@ class Database:
             from .resolver import valid_key_name  # late: resolver imports this module
             if valid_key_name(api_key_env) and len(api_key_env) <= 64:
                 con.execute("UPDATE models SET key_ref=? WHERE id=?", (api_key_env, mid))
+        if self._has_table(con, "backends"):
+            if backend is not None:
+                con.execute("UPDATE models SET backend=?, upstream_model=?, confidential_ok=? WHERE id=?",
+                            (backend, upstream_model, None if confidential_ok is None else int(confidential_ok), mid))
+            else:
+                self._assign_backend(con, mid)
         return not existed
 
     @staticmethod
@@ -820,14 +1252,16 @@ class Database:
         becomes its NAME, so the gateway uses that key. True if the row exists."""
         from .keys import format_key_ref, parse_key_ref  # late, as above
         from .resolver import valid_key_name  # late: resolver imports this module
-        source, name = parse_key_ref(ref)
+        source, profile, name = parse_key_ref(ref)
         with self._write() as con:
             old = con.execute("SELECT api_key_env FROM models WHERE alias=?", (alias,)).fetchone()
+            if old is not None:
+                self._check_model_key(con, alias, source, profile)
             legacy = old is not None and not valid_key_name(old[0])
             if legacy:  # the old text may be a key VALUE: overwrite it in the file (see set_key_name)
                 con.execute("PRAGMA secure_delete=ON")
             found = con.execute("UPDATE models SET key_ref=?, api_key_env=? WHERE alias=?",
-                                (format_key_ref(source, name), name, alias)).rowcount > 0
+                                (format_key_ref(source, name, profile), name, alias)).rowcount > 0
         if found and legacy:
             self.checkpoint()
         return found
