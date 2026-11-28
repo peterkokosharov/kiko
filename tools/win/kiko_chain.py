@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Claude Sonnet 5.5
+# AI models: claude-sonnet-5-5, claude-opus-5-5
 """Start the Claude chain of the portable kiko install (standard library only).
 
     python -I kiko_chain.py [--detach]   gateway 127.0.0.1:4100, then kiko-lite 127.0.0.1:4000
@@ -48,8 +49,36 @@ def secret(name: str) -> str:
     return p.read_text(encoding="utf-8").strip()
 
 
+# Removed from kiko-lite's env (docs/design/2026-11-28-backends-and-routing.md sec. 3.2): the owner's Claude Code
+# points ANTHROPIC_BASE_URL at kiko, and a login/key variable must never reach the backends kiko-lite starts.
+# Provider keys read by env: references (NVIDIA_API_KEY, ...) stay.
+KIKO_SCRUB = ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN",
+              "CLAUDE_CONFIG_DIR")
+KIKO_SCRUB_PREFIXES = ("CLAUDE_CODE_USE_",)
+# Removed from the Claude CLI gateway's env: the same list kiko_runtime_lib.backend.child_env uses (a test keeps
+# the two equal; this file is stand-alone and imports nothing of kiko).
+GW_SCRUB = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN",
+            "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GH_TOKEN", "GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN",
+            "CLAUDE_CONFIG_DIR")
+GW_SCRUB_PREFIXES = ("OPENAI_", "CLAUDE_CODE_USE_")
+
+
+def scrub(env: dict, names, prefixes) -> dict:
+    """A copy of ``env`` without ``names`` and the names starting with ``prefixes`` (case-insensitive)."""
+    up = {n.upper() for n in names}
+    return {k: v for k, v in env.items() if k.upper() not in up and not k.upper().startswith(prefixes)}
+
+
+def gateway_env() -> dict:
+    """The Claude CLI gateway's env: no kiko secret, no API key or base URL that would beat the CLI login."""
+    env = scrub(dict(os.environ), GW_SCRUB, GW_SCRUB_PREFIXES)
+    return {k: v for k, v in env.items()
+            if not (k.upper() in ("MASTER_KEY", "CGW_TOKEN") or k.upper().endswith("_API_KEY")
+                    or (k.upper().startswith("KIKO_") and ("TOKEN" in k.upper() or k.upper().endswith("_KEY"))))}
+
+
 def kiko_env() -> dict:
-    env = dict(os.environ)
+    env = scrub(dict(os.environ), KIKO_SCRUB, KIKO_SCRUB_PREFIXES)
     env.update(
         PYTHONPATH=os.pathsep.join([str(HERE / "kiko-lite"), str(kikolib_dir())]),
         KIKO_CONFIG_DIR=str(DATA), KIKO_DB_PATH=str(DATA / "kiko.db"),
@@ -230,7 +259,7 @@ def run() -> int:
         signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))  # the finally block then stops the children
         for name, cmd, e in (
             ("gateway", [sys.executable, "-I", str(gw_script), "--port", str(GW_PORT),
-                         "--token-file", str(DATA / "gwtoken")], None),
+                         "--token-file", str(DATA / "gwtoken")], gateway_env()),
             ("kiko-lite", kiko_cmd("serve", "--host", HOST, "--port", str(KIKO_PORT)), env),
         ):
             if name == "kiko-lite":  # it probes the models through the gateway at start

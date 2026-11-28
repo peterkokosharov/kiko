@@ -447,7 +447,9 @@ def test_child_env_drops_secrets_and_keeps_what_claude_needs(data, monkeypatch):
     for gone in ("MASTER_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "KIKO_API_TOKEN", "KIKO_FOO_7_API_KEY",
                  "CGW_TOKEN"):
         assert gone not in {k.upper() for k in env}, gone
-    assert env.get("CLAUDE_CONFIG_DIR") == "/c" and env.get("SOME_PLAIN") == "p"
+    # v13: CLAUDE_CONFIG_DIR is never inherited; kiko sets it from the backend's config_dir
+    assert "CLAUDE_CONFIG_DIR" not in env and env.get("SOME_PLAIN") == "p"
+    assert kbackend.child_env(config_dir="/c")["CLAUDE_CONFIG_DIR"] == "/c"
     assert "PATH" in {k.upper() for k in env}
 
 

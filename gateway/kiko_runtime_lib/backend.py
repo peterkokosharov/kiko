@@ -90,22 +90,38 @@ def read_or_create_token(path: Path, *, memory_ok: bool = False) -> str:
 
 
 _SECRET_NAMES = {"MASTER_KEY", "CGW_TOKEN"}
+# Never inherited by a backend child (docs/design/2026-11-28-backends-and-routing.md sec. 3.2): an API key beats
+# the CLI login, and the owner's Claude Code points ANTHROPIC_BASE_URL at kiko (a child would call kiko again).
+SCRUB_NAMES = frozenset({
+    "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN",
+    "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GH_TOKEN", "GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN",
+    "CLAUDE_CONFIG_DIR",  # set again by kiko from the backend's config_dir (or left out: the CLI's default)
+})
+SCRUB_PREFIXES = ("OPENAI_", "CLAUDE_CODE_USE_")  # OPENAI_API_KEY / OPENAI_BASE_URL / ...; Bedrock, Vertex, Foundry
 
 
 def _is_secret(name: str) -> bool:
     n = name.upper()
+    if n in SCRUB_NAMES or n.startswith(SCRUB_PREFIXES):
+        return True
     if n.startswith("CLAUDE_"):
-        return False  # the Claude CLI's own settings (CLAUDE_CONFIG_DIR, CLAUDE_CODE_*) stay
+        return False  # the Claude CLI's other settings (CLAUDE_CODE_* switches) stay
     return (n in _SECRET_NAMES or n.endswith("_API_KEY")
             or (n.startswith("KIKO_") and ("TOKEN" in n or n.endswith("_KEY"))))
 
 
-def child_env(environ: Mapping[str, str] | None = None) -> dict[str, str]:
-    """The backend's env: this process's env minus kiko's secrets (MASTER_KEY, every ``*_API_KEY`` incl.
-    ANTHROPIC_API_KEY, KIKO_* tokens and keys, CGW_TOKEN). PATH, HOME / USERPROFILE, APPDATA, LOCALAPPDATA,
-    SYSTEMROOT, TEMP and the CLAUDE_* variables the claude CLI needs are kept."""
+def child_env(environ: Mapping[str, str] | None = None, config_dir: str | os.PathLike[str] | None = None
+              ) -> dict[str, str]:
+    """The backend's env: this process's env minus kiko's secrets (MASTER_KEY, every ``*_API_KEY``, KIKO_* tokens
+    and keys, CGW_TOKEN) and minus everything that would replace the CLI login or loop back into kiko
+    (``SCRUB_NAMES``, ``OPENAI_*``, ``CLAUDE_CODE_USE_*``). ``CLAUDE_CONFIG_DIR`` is ``config_dir`` when given,
+    else absent (the CLI's default folder). PATH, HOME / USERPROFILE, APPDATA, LOCALAPPDATA, SYSTEMROOT, TEMP and
+    the other CLAUDE_* settings are kept."""
     src = os.environ if environ is None else environ
-    return {k: v for k, v in src.items() if not _is_secret(k)}
+    env = {k: v for k, v in src.items() if not _is_secret(k)}
+    if config_dir is not None:
+        env["CLAUDE_CONFIG_DIR"] = str(config_dir)
+    return env
 
 
 class BackendProcess:
@@ -113,12 +129,15 @@ class BackendProcess:
 
     def __init__(self, script: Path, port: int, token_file: Path, log_dir: Path, *, python: str | None = None,
                  host: str = "127.0.0.1", cwd: Path | None = None, ready_timeout: float = 60.0,
-                 name: str = "claude-cli-gateway") -> None:
+                 name: str = "claude-cli-gateway", config_dir: str | os.PathLike[str] | None = None,
+                 log_name: str = LOG_NAME) -> None:
         # absolute: the child runs with cwd=<home>, where a relative path would point somewhere else
         self.script, self.port, self.token_file = Path(script).resolve(), int(port), Path(token_file).resolve()
         self.log_dir, self.python, self.host = Path(log_dir).resolve(), python or sys.executable, host
         self.cwd = Path(cwd).resolve() if cwd is not None else None
         self.ready_timeout, self.name = ready_timeout, name
+        self.config_dir = Path(config_dir).resolve() if config_dir is not None else None  # CLAUDE_CONFIG_DIR
+        self.log_name = log_name
         self._proc: subprocess.Popen[bytes] | None = None
         self._log: IO[bytes] | None = None
 
@@ -143,7 +162,7 @@ class BackendProcess:
             raise BackendError(f"{self.name}: cannot write the token file {self.token_file} "
                                f"({type(e).__name__})") from None
         self.log_dir.mkdir(parents=True, exist_ok=True)
-        self._log = open(self.log_dir / LOG_NAME, "ab")
+        self._log = open(self.log_dir / self.log_name, "ab")
         kw: dict[str, Any] = {}
         if sys.platform == "win32":
             kw["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
@@ -152,7 +171,7 @@ class BackendProcess:
         try:
             self._proc = subprocess.Popen(self.command(), stdin=subprocess.DEVNULL, stdout=self._log,
                                           stderr=subprocess.STDOUT, cwd=str(self.cwd or self.log_dir.parent),
-                                          env=child_env(), **kw)
+                                          env=child_env(config_dir=self.config_dir), **kw)
         except OSError as e:
             self._close_log()
             raise BackendError(f"{self.name}: could not start {self.python} ({type(e).__name__}: {e})") from None
@@ -162,7 +181,7 @@ class BackendProcess:
             if code is not None:
                 self._close_log()
                 self._proc = None
-                raise BackendError(f"{self.name} exited at start (code {code}); see {self.log_dir / LOG_NAME}")
+                raise BackendError(f"{self.name} exited at start (code {code}); see {self.log_dir / self.log_name}")
             if port_open(self.host, self.port):
                 logger.info("%s running on %s:%d (pid %d)", self.name, self.host, self.port, self._proc.pid)
                 return
