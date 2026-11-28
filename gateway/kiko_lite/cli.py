@@ -363,7 +363,38 @@ def cmd_import(args: argparse.Namespace) -> int:
 
 # ---- model commands ---------------------------------------------------------------------------------
 
+def _add_model_v13(args: argparse.Namespace) -> int:
+    db = _open(args, create=True)
+    assert db is not None
+    roles = [x.strip().upper() for x in (args.role or "").split(",") if x.strip()] or (
+        [args.model_class] if args.model_class else None)
+    try:
+        if db.get_model(args.alias) is None:
+            db.create_model(args.alias, args.backend, args.upstream, roles=roles, key_ref=args.key_ref,
+                            context_window=args.context_window, max_output=args.max_output, priority=args.priority)
+            db.set_enabled(args.alias, True)  # the CLI never pinged; the API's create leaves it disabled
+            print(f"kiko: added model '{args.alias}' ({args.backend}/{args.upstream}) in {db.path}")
+        else:
+            fields: dict[str, Any] = {"backend": args.backend, "upstream_model": args.upstream}
+            if args.key_ref:
+                fields["key_ref"] = args.key_ref
+            if roles:
+                fields["roles"] = roles
+            db.update_model(args.alias, fields)
+            print(f"kiko: updated model '{args.alias}' ({args.backend}/{args.upstream}); it is disabled until "
+                  f"enable-model")
+    except ValueError as e:
+        return _err(str(e))
+    return 0
+
+
 def cmd_add_model(args: argparse.Namespace) -> int:
+    if args.backend or args.upstream:
+        if not (args.backend and args.upstream) or args.provider:
+            return _err("give --backend and --upstream together (and no --provider)")
+        return _add_model_v13(args)
+    if not args.provider or not args.api_key_env:
+        return _err("give --provider and --api-key-env (or --backend and --upstream)")
     if not valid_key_name(args.api_key_env):
         return _err("--api-key-env must be a NAME such as GEMINI_API_KEY, not a key value")
     path = default_path(args.db)
@@ -423,8 +454,7 @@ def cmd_add_class(args: argparse.Namespace) -> int:
         db.add_class(args.name, args.keyword, args.role)
     except (ValueError, sqlite3.IntegrityError) as e:  # IntegrityError: another process added it first
         return _err(str(e))
-    print(f"kiko: added class {args.name} (keyword '{args.keyword}'); "
-          f"env fallback ANTHROPIC_DEFAULT_{args.name}_MODEL")
+    print(f"kiko: added class {args.name} (keyword '{args.keyword}')")
     return 0
 
 
@@ -818,6 +848,146 @@ def cmd_doctor(args: argparse.Namespace) -> int | None:
     print(f"\n{warnings} warning(s)")
 
 
+# ---- v13: backends, accounts, launchers, key move (docs/design/2026-11-28-backends-and-routing.md) -------------
+
+def _home_of(args: argparse.Namespace) -> Path:
+    """The kiko home for the config_dir rule: the folder of the database (the portable layout keeps both in data/)."""
+    return default_path(args.db).resolve().parent
+
+
+def cmd_backends(args: argparse.Namespace) -> None:
+    db = _open(args, readonly=True)
+    if db is None:
+        return
+    _unmigrated_note(db)
+    print(f"Backends in {db.path}:")
+    print(f"  {'NAME':<18} {'KIND':<14} {'PROFILE':<9} {'MODELS':>6}  {'STATUS':<12} BASE")
+    for b in db.list_backends():
+        flags = ("" if b.get("enabled") else " (disabled)") + ("" if b.get("confidential_ok", 1) else " !c")
+        print(f"  {b['name']:<18} {b['kind']:<14} {b.get('profile') or '-':<9} {b['models']:>6}  "
+              f"{b.get('status') or '-':<12} {b.get('base_url') or ''}{flags}")
+
+
+def cmd_add_backend(args: argparse.Namespace) -> int:
+    from . import backends as B
+    db = _open(args, create=True)
+    assert db is not None
+    try:
+        fields = B.catalogue_fields(args.name) if args.from_catalogue else {}
+        for key in ("kind", "base_url", "key_ref", "profile", "launcher", "port", "config_dir", "vendor", "note"):
+            v = getattr(args, key)
+            if v is not None:
+                fields[key] = v
+        for key in ("confidential_ok", "allow_env_keys", "managed", "autostart", "enabled"):
+            v = getattr(args, key)
+            if v is not None:
+                fields[key] = v == "1"
+        if db.get_backend(args.name) is None:
+            db.create_backend(args.name, fields, home=_home_of(args))
+            print(f"kiko: added backend '{args.name}'")
+        else:
+            db.update_backend(args.name, fields, home=_home_of(args))
+            print(f"kiko: updated backend '{args.name}'")
+    except ValueError as e:
+        return _err(str(e))
+    return 0
+
+
+def _api(args: argparse.Namespace, method: str, path: str, body: Any = None) -> tuple[int, Any]:
+    """One call to the running kiko's management API (loopback, management token)."""
+    import urllib.error
+    import urllib.request
+    token = management.token_for(default_path(args.db))
+    data = json.dumps(body if body is not None else {}).encode() if method == "POST" else None
+    req = urllib.request.Request(f"http://127.0.0.1:{kconfig.proxy_port()}{path}", data=data, method=method,
+                                 headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(req, timeout=90) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read() or b"{}")
+        except ValueError:
+            return e.code, {}
+    except OSError as e:
+        return 0, {"error": {"message": f"kiko is not answering on port {kconfig.proxy_port()} ({type(e).__name__})"}}
+
+
+def _backend_action(args: argparse.Namespace, action: str) -> int:
+    status, body = _api(args, "POST", f"/kiko/v1/backends/{args.name}/{action}")
+    if status != 200:
+        return _err(str((body.get("error") or {}).get("message") or f"HTTP {status}"))
+    print(f"kiko: backend '{args.name}': {'running, pid ' + str(body.get('pid')) if body.get('running') else action}"
+          + (" (adopted: started outside kiko)" if body.get("adopted") else ""))
+    return 0
+
+
+def cmd_account(args: argparse.Namespace) -> int:
+    """Show the active accounts, or switch one by hand (the running kiko sees it within its catalog TTL)."""
+    from . import backends as B
+    db = _open(args, create=bool(args.backend))
+    if db is None:
+        return 1
+    if not args.backend:
+        for vendor in ([args.vendor] if args.vendor else list(B.VENDORS)):
+            if vendor not in B.VENDORS:
+                return _err(f"unknown vendor {vendor}")
+            active = db.settings().get(B.ACTIVE_KEY.format(vendor=vendor)) or "-"
+            others = [b["name"] for b in db.list_backends() if b.get("vendor") == vendor and b["name"] != active]
+            print(f"{vendor}: active {active}; others: {', '.join(others) or '-'}")
+        return 0
+    if args.vendor not in B.VENDORS:
+        return _err(f"unknown vendor {args.vendor}")
+    b = db.get_backend(args.backend)
+    if b is None or b.get("vendor") != args.vendor:
+        return _err(f"{args.backend} is not a {args.vendor} account")
+    if not b.get("enabled"):
+        return _err(f"backend {args.backend} is disabled")
+    key = B.ACTIVE_KEY.format(vendor=args.vendor)
+    old = db.settings().get(key) or "-"
+    db.set_setting(key, args.backend)
+    line = f"account switch {args.vendor}: {old} -> {args.backend} (cli)"
+    logging.getLogger("kiko_lite.management").info(line)
+    print(f"kiko: {line}")
+    return 0
+
+
+def cmd_account_launchers(args: argparse.Namespace) -> int:
+    from . import launchers
+    home = _home_of(args)
+    out = Path(args.dir) if args.dir else launchers.default_dir(home)
+    try:
+        paths = launchers.write_launchers(home, out)
+    except (OSError, ValueError) as e:
+        return _err(str(e))
+    for p in paths:
+        print(f"kiko: wrote {p}")
+    print("kiko: first use: claude-personal auth login")
+    return 0
+
+
+def cmd_move_keys(args: argparse.Namespace) -> int:
+    """Copy keys of path references from the legacy keystore target to their profile folder (local; the value is
+    never shown; the legacy entry is deleted only after a read-back)."""
+    from .keys import move_legacy_key, parse_key_ref
+    db = _open(args, readonly=True)
+    if db is None:
+        return 1
+    refs = {r.get("key_ref") for r in db.models()} | {b.get("key_ref") for b in db.list_backends()}
+    bad = 0
+    for ref in sorted(r for r in refs if isinstance(r, str)):
+        try:
+            _, profile, name = parse_key_ref(ref)
+        except ValueError:
+            continue
+        if profile:
+            res = move_legacy_key(profile, name)
+            bad += res == "failed"
+            print(f"kiko: {ref}: {res}")
+    return 1 if bad else 0
+
+
 # ---- parser -----------------------------------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -851,8 +1021,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--dry-run", action="store_true", help="print the plan, write nothing")
     s = add("add-model", cmd_add_model, "add or update a model")
     s.add_argument("alias")
-    s.add_argument("--provider", required=True, metavar="PROVIDER/ID", help="e.g. gemini/gemini-3.8-flash")
-    s.add_argument("--api-key-env", required=True, metavar="NAME", help="NAME of the API key (not the key)")
+    s.add_argument("--provider", metavar="PROVIDER/ID", help="e.g. gemini/gemini-3.8-flash (old form; or --backend)")
+    s.add_argument("--api-key-env", metavar="NAME", help="NAME of the API key (not the key); with --provider")
+    s.add_argument("--backend", metavar="NAME", help="v13: the backend (see backends); with --upstream")
+    s.add_argument("--upstream", metavar="ID", help="v13: the model id sent to the backend")
+    s.add_argument("--key-ref", dest="key_ref", metavar="REF", help="v13 with --backend: override the backend's key")
     s.add_argument("--api-base", metavar="URL",
                    help=f"own API base (https); refused for {ptable.fixed_base_hint()}, whose base kiko fixes")
     s.add_argument("--class", dest="model_class", type=_class, default=None, metavar="CLASS",
@@ -880,6 +1053,33 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--toolshim", choices=TOOLSHIM_MODES,
                    help="on = turn a tool call the model wrote as text into a real tool call; off = leave answers "
                         "alone (kept when omitted)")
+    s = add("backends", cmd_backends, "list backends (name, kind, profile, models, status, base)")
+    s = add("add-backend", cmd_add_backend, "add or update a backend (a routing prefix <backend>/<model>)")
+    s.add_argument("name")
+    s.add_argument("--from-catalogue", action="store_true", help="start from the catalogue defaults (e.g. "
+                   "claude-personal, opencode, openrouter)")
+    s.add_argument("--kind", choices=("provider", "openai_compat", "local_proxy", "cli_gateway"))
+    s.add_argument("--base-url", dest="base_url", metavar="URL")
+    s.add_argument("--key-ref", dest="key_ref", metavar="REF", help="NAME, env:NAME, keystore:NAME or /<profile>/NAME")
+    s.add_argument("--profile", choices=("WORK", "PERSONAL", "FREE"))
+    s.add_argument("--launcher", choices=("cgw",))
+    s.add_argument("--port", type=int)
+    s.add_argument("--config-dir", dest="config_dir", metavar="sessions",
+                   help="'sessions' = <home>/sessions/<name> (the only allowed folder); empty = the CLI default")
+    s.add_argument("--vendor", choices=("anthropic",))
+    s.add_argument("--note")
+    for flag in ("confidential-ok", "allow-env-keys", "managed", "autostart", "enabled"):
+        s.add_argument(f"--{flag}", dest=flag.replace("-", "_"), choices=("0", "1"))
+    for name, fn in (("start-backend", lambda a: _backend_action(a, "start")),
+                     ("stop-backend", lambda a: _backend_action(a, "stop"))):
+        s = add(name, fn, f"{name.split('-')[0]} a managed backend in the running kiko")
+        s.add_argument("name")
+    s = add("account", cmd_account, "show the active accounts, or switch: account anthropic claude-personal")
+    s.add_argument("vendor", nargs="?")
+    s.add_argument("backend", nargs="?")
+    s = add("account-launchers", cmd_account_launchers, "write the claude-personal launchers (.cmd and sh)")
+    s.add_argument("--dir", metavar="DIR", help="where to write them (default: next to the kiko tools)")
+    add("move-keys", cmd_move_keys, "copy path-referenced keys from the old keystore target to profile folders")
     add("list-providers", cmd_list_providers, "list providers (name, API base, key name, models using it)")
     s = add("add-provider", cmd_add_provider, "add or update a provider offered by the web form")
     s.add_argument("name", help="lower case, e.g. gemini; becomes the PROVIDER/ prefix of a model")
