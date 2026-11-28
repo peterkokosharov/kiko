@@ -69,6 +69,9 @@ Exit code 0 = clean, 1 = something was kept.
   zip is accepted too.
   Needs `apps\kiko` (`--kiko DIR` overrides). Unpacks the exe, LICENSE and README, writes `kiko-tray.ini` and
   creates the Start-menu shortcut `kiko tray` under `Programs\apps`; `--autostart` adds one in `Programs\Startup`.
+  Note: the tray only watches kiko at launch; it does not start the chain by itself. For a working autostart put a
+  `kiko autostart.cmd` in `Programs\Startup` that runs `python -I kiko_chain.py --detach` and then `start "" kiko-tray.exe`
+  (a tray-only shortcut leaves kiko down after a reboot; found 2026-11-28).
   SmartScreen: the exe is unsigned, so a copy downloaded with a browser may show "Windows protected your PC".
   Installing with `install.py` avoids it, because the extracted files carry no download mark. Code signing would
   remove it for good (not planned).
