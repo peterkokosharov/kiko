@@ -76,7 +76,14 @@ static KTMenuTarget *g_target;
 
 /* ---------------------------------------------------------------- kt_view: tray */
 
-static void v_bind(void *ctx, const kt_events *e) { (void)ctx; g_events = e; }
+static void v_bind(void *ctx, const kt_events *e)
+{
+    (void)ctx;
+    g_events = e;
+    mac_edit_set_events(e);
+}
+
+static void v_show_models_edit(void *ctx, const kt_edit *e, int focus) { (void)ctx; mac_edit_show(e, focus); }
 
 static int v_claim_single_instance(void *ctx)
 {
@@ -319,12 +326,15 @@ int mac_view_create(kt_view *out)
     out->post_to_ui = v_post_to_ui;
     out->run = v_run;
     out->quit = v_quit;
+    out->show_models_edit = v_show_models_edit;
     return 0;
 }
 
 void mac_view_destroy(void)
 {
     g_events = NULL;   // the presenter is already freed: no callbacks while closing
+    mac_edit_set_events(NULL);
+    mac_edit_close();
     for (NSString *k in [g_windows allKeys]) [g_windows[k] close];
     if (g_item) { [[NSStatusBar systemStatusBar] removeStatusItem:g_item]; g_item = nil; }
     if (g_lock_fd >= 0) { close(g_lock_fd); g_lock_fd = -1; }
