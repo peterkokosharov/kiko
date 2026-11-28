@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Author: Peter Kokosharov <peter.kokosharov@gmail.com>
- * AI models: unknown (before 2026-11-24)
+ * AI models: unknown (before 2026-11-24), claude-sonnet-5-5
  * fake_view.h - a GUI-free kt_view plus a scriptable fake HTTP backend for the presenter tests.
  * "UI thread" = the test's main thread: posted functions only run when the test calls fv_pump().
  */
@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "kt_http.h"
+#include "kt_edit.h"
 #include "kt_presenter.h"
 #include "kt_thread.h"
 
@@ -145,6 +146,14 @@ typedef struct {
     int               keystore_opened;
     int               bound;
     const kt_events  *events;
+    /* the Edit models panel (enabled by fv_enable_edit) */
+    int               nedit;            /* show_models_edit calls */
+    int               edit_focus;       /* focus argument of the last call */
+    int               edit_rows;
+    int               edit_dirty;
+    int               edit_busy;
+    char              edit_status[300];
+    char              edit_table[2048]; /* "name|enabled|roles_text" per row, newline ended */
 } fake_view;
 
 static void fv_bind(void *c, const kt_events *e) { fake_view *v = (fake_view *)c; v->events = e; v->bound = 1; }
@@ -214,6 +223,28 @@ static void fv_post(void *c, kt_ui_fn fn, void *arg)
     if (v->nq < 256) { v->q[v->nq].fn = fn; v->q[v->nq].arg = arg; v->nq++; }
     kt_mutex_unlock(&v->mu);
 }
+
+static void fv_show_edit(void *c, const kt_edit *e, int focus)
+{
+    fake_view *v = (fake_view *)c;
+    int r;
+    size_t pos = 0;
+    v->nedit++;
+    v->edit_focus = focus;
+    v->edit_rows = kt_edit_nmodels(e);
+    v->edit_dirty = kt_edit_dirty_count(e);
+    v->edit_busy = kt_edit_busy(e);
+    snprintf(v->edit_status, sizeof v->edit_status, "%s", kt_edit_status(e));
+    v->edit_table[0] = '\0';
+    for (r = 0; r < v->edit_rows; r++) {
+        int n = snprintf(v->edit_table + pos, sizeof v->edit_table - pos, "%s|%d|%s\n", kt_edit_model_name(e, r),
+                         kt_edit_enabled(e, r), kt_edit_roles_text(e, r));
+        if (n > 0 && pos + (size_t)n < sizeof v->edit_table) pos += (size_t)n;
+    }
+}
+
+/* Call after fv_init and before kt_presenter_new: the Models item then opens the editor, not the table. */
+static void fv_enable_edit(kt_view *out) { out->show_models_edit = fv_show_edit; }
 
 static void fv_run(void *c) { (void)c; }
 static void fv_quit(void *c) { ((fake_view *)c)->quit_called = 1; }

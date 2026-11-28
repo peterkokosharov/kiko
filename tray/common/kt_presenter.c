@@ -8,12 +8,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "kt_edit.h"
 #include "kt_json.h"
 #include "kt_mask.h"
 #include "kt_thread.h"
 #include "kt_util.h"
 
 #define KT_HTTP_TIMEOUT_MS 3000
+#define KT_ENABLE_TIMEOUT_MS 60000   /* enabling a model pings it first: the server waits up to 40 s */
 
 struct kt_presenter {
     kt_view    view;
@@ -36,12 +38,16 @@ struct kt_presenter {
     kt_cond    poll_wake;
     int        stop;
     uint64_t   starting_until;   /* kt_now_ms deadline; 0 = none */
+    int        edit_polling;     /* the Edit models window is open: polls refresh it (guarded by mu) */
+    unsigned   edit_gen;         /* bumped when a save starts and ends: older loads are stale (guarded by mu) */
 
     /* UI-thread-only state */
     kt_state   state;
     int        have_state;
     int        busy;
     char       tooltip[160];
+    kt_edit   *edit;        /* the Edit models state; created on first use */
+    int        edit_open;   /* the Edit models window is (being) shown */
 };
 
 /* ---------------------------------------------------------------- small helpers */
@@ -142,13 +148,21 @@ static void post_notify(kt_presenter *p, const char *text)
 
 /* ---------------------------------------------------------------- worker: polling */
 
-static int http_call(kt_presenter *p, const char *method, const char *path, const char *body,
-                     kt_http_resp *r)
+static int http_call_t(kt_presenter *p, const char *method, const char *path, const char *body,
+                       kt_http_resp *r, int timeout_ms)
 {
     /* The token goes only to the management API, never to /health. */
     const char *bearer = (p->token && strncmp(path, "/kiko/", 6) == 0) ? p->token : NULL;
-    return p->http(method, p->port, path, bearer, body, KT_HTTP_TIMEOUT_MS, r);
+    return p->http(method, p->port, path, bearer, body, timeout_ms, r);
 }
+
+static int http_call(kt_presenter *p, const char *method, const char *path, const char *body,
+                     kt_http_resp *r)
+{
+    return http_call_t(p, method, path, body, r, KT_HTTP_TIMEOUT_MS);
+}
+
+static void edit_poll_refresh(kt_presenter *p);   /* poll thread: refresh the open Edit models window */
 
 static void poll_and_post(kt_presenter *p)
 {
@@ -186,6 +200,7 @@ static void poll_and_post(kt_presenter *p)
     }
     kt_http_resp_free(&r);
     post(p, ui_apply_state, u);
+    if (rc == 0) edit_poll_refresh(p);
 }
 
 static void poll_job(void *arg) { poll_and_post((kt_presenter *)arg); }
@@ -274,8 +289,8 @@ static void start_action(kt_presenter *p, kt_action a)
 typedef enum { API_OK, API_DOWN, API_UNAVAILABLE, API_UNAUTH, API_ERROR } api_rc;
 
 /* GET path; on API_OK *out is the parsed JSON root (caller frees).  err gets a short reason. */
-static api_rc api_call(kt_presenter *p, const char *method, const char *path, const char *body,
-                       kt_json **out, char *err, size_t errsz)
+static api_rc api_call_t(kt_presenter *p, const char *method, const char *path, const char *body,
+                         kt_json **out, char *err, size_t errsz, int timeout_ms)
 {
     kt_http_resp r;
     kt_json *j;
@@ -284,7 +299,7 @@ static api_rc api_call(kt_presenter *p, const char *method, const char *path, co
     *out = NULL;
     err[0] = '\0';
     memset(&r, 0, sizeof r);
-    rc = http_call(p, method, path, body, &r);
+    rc = http_call_t(p, method, path, body, &r, timeout_ms);
     if (rc == KT_HTTP_ERR_CONNECT) return API_DOWN;
     if (rc != 0) {
         snprintf(err, errsz, "network error %d", rc);
@@ -305,6 +320,12 @@ static api_rc api_call(kt_presenter *p, const char *method, const char *path, co
     if (rc == 401 || rc == 403) return API_UNAUTH;
     if (err[0] == '\0') snprintf(err, errsz, "HTTP %d", rc);
     return API_ERROR;
+}
+
+static api_rc api_call(kt_presenter *p, const char *method, const char *path, const char *body,
+                       kt_json **out, char *err, size_t errsz)
+{
+    return api_call_t(p, method, path, body, out, err, errsz, KT_HTTP_TIMEOUT_MS);
 }
 
 static void problem_text(kt_presenter *p, api_rc rc, const char *err, kt_sb *sb)
@@ -716,6 +737,253 @@ int kt_presenter_set_model_class(kt_presenter *p, const char *model, const char 
     return 0;
 }
 
+/* ---------------------------------------------------------------- Edit models (shared logic: kt_edit.c) */
+
+typedef struct {
+    kt_presenter *p;
+    int           quiet;       /* a poll: no error text, no focus */
+    int           focus;
+    unsigned      gen;         /* edit_gen when the fetch started */
+    api_rc        rc;
+    char          err[160];
+    kt_json      *models;      /* the whole reply objects */
+    kt_json      *classes;
+} ui_edit_load;
+
+static unsigned edit_gen_get(kt_presenter *p)
+{
+    unsigned g;
+    kt_mutex_lock(&p->mu);
+    g = p->edit_gen;
+    kt_mutex_unlock(&p->mu);
+    return g;
+}
+
+static void edit_gen_bump(kt_presenter *p)
+{
+    kt_mutex_lock(&p->mu);
+    p->edit_gen++;
+    kt_mutex_unlock(&p->mu);
+}
+
+static void edit_set_polling(kt_presenter *p, int on)
+{
+    kt_mutex_lock(&p->mu);
+    p->edit_polling = on;
+    kt_mutex_unlock(&p->mu);
+}
+
+static void edit_show(kt_presenter *p, int focus)
+{
+    if (p->edit_open && p->edit && p->view.show_models_edit) p->view.show_models_edit(p->view.ctx, p->edit, focus);
+}
+
+static void ui_edit_loaded(void *arg)
+{
+    ui_edit_load *u = (ui_edit_load *)arg;
+    kt_presenter *p = u->p;
+
+    if (p->edit && p->edit_open) {
+        if (u->gen != edit_gen_get(p)) {
+            /* a save started or ended after this fetch began: the data may predate it; the save's own reload follows */
+        } else if (u->rc == API_OK) {
+            if (!kt_edit_busy(p->edit)) {
+                kt_edit_load(p->edit, kt_json_get(u->models, "models"), kt_json_get(u->classes, "classes"));
+                if (kt_edit_dirty_count(p->edit) == 0 && !u->quiet) kt_edit_set_status(p->edit, "");
+            }
+            edit_show(p, u->focus);
+        } else if (!u->quiet) {
+            kt_sb sb;
+            char *s;
+            kt_sb_init(&sb);
+            problem_text(p, u->rc, u->err, &sb);
+            s = kt_sb_take(&sb);
+            kt_edit_set_status(p->edit, s ? s : "Management API error");
+            free(s);
+            edit_show(p, u->focus);
+        }
+    }
+    kt_json_free(u->models);
+    kt_json_free(u->classes);
+    free(u);
+}
+
+/* Fetches models and classes on the calling (worker or poll) thread and posts the result. */
+static void edit_fetch(kt_presenter *p, int quiet, int focus)
+{
+    ui_edit_load *u = (ui_edit_load *)calloc(1, sizeof *u);
+    char err2[160];
+    if (!u) return;
+    u->p = p;
+    u->quiet = quiet;
+    u->focus = focus;
+    u->gen = edit_gen_get(p);
+    u->rc = api_call(p, "GET", "/kiko/v1/models", NULL, &u->models, u->err, sizeof u->err);
+    if (u->rc == API_OK) {
+        api_rc rc2 = api_call(p, "GET", "/kiko/v1/classes", NULL, &u->classes, err2, sizeof err2);
+        if (rc2 != API_OK) {
+            u->rc = rc2;
+            snprintf(u->err, sizeof u->err, "%s", err2);
+        }
+    }
+    post(p, ui_edit_loaded, u);
+}
+
+static void edit_poll_refresh(kt_presenter *p)
+{
+    int on;
+    kt_mutex_lock(&p->mu);
+    on = p->edit_polling;
+    kt_mutex_unlock(&p->mu);
+    if (on) edit_fetch(p, 1, 0);
+}
+
+typedef struct { kt_presenter *p; int quiet; int focus; } edit_job;
+
+static void edit_load_run(void *arg)
+{
+    edit_job *j = (edit_job *)arg;
+    edit_fetch(j->p, j->quiet, j->focus);
+    free(j);
+}
+
+static void edit_request_load(kt_presenter *p, int quiet, int focus)
+{
+    edit_job *j = (edit_job *)calloc(1, sizeof *j);
+    if (!j) return;
+    j->p = p;
+    j->quiet = quiet;
+    j->focus = focus;
+    if (kt_worker_submit(p->worker, edit_load_run, action_drop, j) != 0) free(j);
+}
+
+static void edit_open_window(kt_presenter *p)
+{
+    if (!p->edit) p->edit = kt_edit_new();
+    if (!p->edit) return;
+    p->edit_open = 1;
+    edit_set_polling(p, 1);
+    edit_request_load(p, 0, 1);
+}
+
+typedef struct { kt_presenter *p; kt_edit_call *calls; int n; } save_job;
+
+static void ui_edit_saved(void *arg)
+{
+    save_job *j = (save_job *)arg;
+    kt_presenter *p = j->p;
+    kt_edit_finish(p->edit, j->calls, j->n);
+    edit_gen_bump(p);
+    edit_show(p, 0);
+    edit_request_load(p, 1, 0);   /* the server's truth: primary, status, anything the save changed */
+    free(j->calls);
+    free(j);
+}
+
+static void save_run(void *arg)
+{
+    save_job *j = (save_job *)arg;
+    int i, stop = 0;
+    char stop_text[200] = "";
+    for (i = 0; i < j->n; i++) {
+        kt_edit_call *c = &j->calls[i];
+        kt_json *out = NULL;
+        api_rc rc;
+        if (stop) {
+            snprintf(c->err, sizeof c->err, "%s", stop_text);
+            continue;
+        }
+        c->attempted = 1;
+        rc = api_call_t(j->p, "POST", c->path, c->body, &out, c->err, sizeof c->err,
+                        c->is_roles ? KT_HTTP_TIMEOUT_MS : KT_ENABLE_TIMEOUT_MS);
+        kt_json_free(out);
+        if (rc == API_OK) {
+            c->ok = 1;
+            c->err[0] = '\0';
+            continue;
+        }
+        {
+            kt_sb sb;
+            char *s;
+            kt_sb_init(&sb);
+            problem_text(j->p, rc, c->err, &sb);
+            s = kt_sb_take(&sb);
+            snprintf(c->err, sizeof c->err, "%s", s ? s : "failed");
+            free(s);
+        }
+        if (rc == API_DOWN || rc == API_UNAUTH) {   /* every further call would fail the same way */
+            stop = 1;
+            snprintf(stop_text, sizeof stop_text, "%s", c->err);
+        }
+    }
+    post(j->p, ui_edit_saved, j);
+}
+
+static void save_drop(void *arg)
+{
+    save_job *j = (save_job *)arg;
+    free(j->calls);
+    free(j);
+}
+
+static void ev_edit_enabled(void *ctx, int row, int on)
+{
+    kt_presenter *p = (kt_presenter *)ctx;
+    if (!p->edit) return;
+    kt_edit_set_enabled(p->edit, row, on);
+    edit_show(p, 0);
+}
+
+static void ev_edit_role(void *ctx, int row, int cls, int on)
+{
+    kt_presenter *p = (kt_presenter *)ctx;
+    if (!p->edit) return;
+    kt_edit_set_role(p->edit, row, cls, on);   /* a refusal sets the status line; the re-show restores the check box */
+    edit_show(p, 0);
+}
+
+static void ev_edit_cancel(void *ctx)
+{
+    kt_presenter *p = (kt_presenter *)ctx;
+    if (!p->edit) return;
+    kt_edit_cancel(p->edit);
+    edit_show(p, 0);
+}
+
+static void ev_edit_closed(void *ctx)
+{
+    kt_presenter *p = (kt_presenter *)ctx;
+    p->edit_open = 0;
+    edit_set_polling(p, 0);
+    if (p->edit) {
+        kt_edit_cancel(p->edit);          /* closing without Save keeps the database unchanged */
+        kt_edit_set_status(p->edit, "");
+    }
+}
+
+static void ev_edit_save(void *ctx)
+{
+    kt_presenter *p = (kt_presenter *)ctx;
+    save_job *j;
+    if (!p->edit) return;
+    j = (save_job *)calloc(1, sizeof *j);
+    if (!j) return;
+    j->p = p;
+    j->calls = kt_edit_plan(p->edit, &j->n);
+    if (!j->calls) { free(j); edit_show(p, 0); return; }   /* nothing to save, or a save is running */
+    edit_gen_bump(p);
+    edit_show(p, 0);   /* "Saving...", controls disabled */
+    if (kt_worker_submit(p->worker, save_run, save_drop, j) != 0) {
+        int i;
+        for (i = 0; i < j->n; i++) snprintf(j->calls[i].err, sizeof j->calls[i].err, "not started");
+        kt_edit_finish(p->edit, j->calls, j->n);
+        edit_gen_bump(p);
+        edit_show(p, 0);
+        free(j->calls);
+        free(j);
+    }
+}
+
 /* ---------------------------------------------------------------- events: view -> presenter */
 
 static void ev_menu_item(void *ctx, const char *id)
@@ -726,6 +994,7 @@ static void ev_menu_item(void *ctx, const char *id)
     else if (strcmp(id, KT_ID_STOP) == 0) start_action(p, KT_ACT_STOP);
     else if (strcmp(id, KT_ID_RESTART) == 0) start_action(p, KT_ACT_RESTART);
     else if (strcmp(id, KT_ID_QUIT) == 0) p->view.quit(p->view.ctx);   /* leaves kiko running */
+    else if (strcmp(id, KT_ID_MODELS) == 0 && p->view.show_models_edit) edit_open_window(p);
     else open_dialog(p, id);   /* unknown ids are ignored by dialog_run */
 }
 
@@ -735,7 +1004,9 @@ static void ev_dialog_button(void *ctx, const char *kind, const char *button_id)
 {
     kt_presenter *p = (kt_presenter *)ctx;
     if (!kind || !button_id) return;
-    if (strcmp(button_id, "refresh") == 0) open_dialog(p, kind);
+    if (strcmp(button_id, "refresh") == 0 && strcmp(kind, KT_ID_MODELS) == 0 && p->view.show_models_edit)
+        edit_request_load(p, 0, 0);
+    else if (strcmp(button_id, "refresh") == 0) open_dialog(p, kind);
     else if (strcmp(button_id, "open_keystore") == 0) p->view.open_key_store(p->view.ctx);
 }
 
@@ -770,6 +1041,11 @@ kt_presenter *kt_presenter_new(const kt_view *view, const kt_host *host, const k
     p->events.on_default_action = ev_default_action;
     p->events.on_dialog_button = ev_dialog_button;
     p->events.on_dialog_closed = ev_dialog_closed;
+    p->events.on_edit_enabled = ev_edit_enabled;
+    p->events.on_edit_role = ev_edit_role;
+    p->events.on_edit_save = ev_edit_save;
+    p->events.on_edit_cancel = ev_edit_cancel;
+    p->events.on_edit_closed = ev_edit_closed;
     kt_mutex_init(&p->mu);
     kt_cond_init(&p->poll_wake);
     kt_net_startup();
@@ -809,6 +1085,7 @@ void kt_presenter_free(kt_presenter *p)
     if (!p) return;
     kt_presenter_stop(p);
     kt_worker_free(p->worker);
+    kt_edit_free(p->edit);
     kt_cond_destroy(&p->poll_wake);
     kt_mutex_destroy(&p->mu);
     if (p->token) kt_secure_zero(p->token, strlen(p->token));

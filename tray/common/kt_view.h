@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Author: Peter Kokosharov <peter.kokosharov@gmail.com>
- * AI models: unknown (before 2026-11-24)
+ * AI models: unknown (before 2026-11-24), claude-sonnet-5-5
  * kt_view.h - the GUI-neutral contract between the common core and a per-OS GUI layer.
  *
  * A GUI layer (native/win32, native/gtk, later TQt in C++) fills in a kt_view (struct of function
@@ -75,12 +75,22 @@ int        kt_dialog_add_button(kt_dialog *d, const char *id, const char *label)
 
 /* ---- events: view -> presenter ---- */
 
+struct kt_edit;   /* kt_edit.h: the state of the "Edit models" panel */
+
 typedef struct kt_events {
     void *ctx;
     void (*on_menu_item)(void *ctx, const char *item_id);
     void (*on_default_action)(void *ctx);                                  /* tray icon double-click */
     void (*on_dialog_button)(void *ctx, const char *kind, const char *button_id);
     void (*on_dialog_closed)(void *ctx, const char *kind);
+    /* "Edit models" panel (only when the view has show_models_edit).  row = model row, cls = class index as
+     * in kt_edit_class_name().  After each event the presenter calls show_models_edit again, so the view
+     * re-reads the state (a refused untick puts the check box back that way). */
+    void (*on_edit_enabled)(void *ctx, int row, int on);
+    void (*on_edit_role)(void *ctx, int row, int cls, int on);
+    void (*on_edit_save)(void *ctx);       /* "Save changes" */
+    void (*on_edit_cancel)(void *ctx);     /* "Cancel": drop every unsaved edit, the window stays */
+    void (*on_edit_closed)(void *ctx);     /* the window is gone (close box, Esc): edits are dropped */
 } kt_events;
 
 /* ---- the view: presenter -> GUI layer ---- */
@@ -101,6 +111,13 @@ typedef struct kt_view {
     void (*post_to_ui)(void *ctx, kt_ui_fn fn, void *arg);    /* ANY thread; fn runs on the UI thread */
     void (*run)(void *ctx);                                   /* event loop; returns after quit() */
     void (*quit)(void *ctx);                                  /* ANY thread; makes run() return */
+    /* OPTIONAL (NULL = the Models menu item shows the read-only table).  Create the "Edit models" window, or
+     * re-sync it (focus = 1: bring it to the front, as a menu click does; 0: a refresh after an edit, a poll or a save
+     * must never steal the focus): per model row an Enabled check box and a Roles drop-down (a compact field with the
+     * selected roles as text; a click opens a list of ALL classes, each with a check box, that stays open while
+     * several are ticked and closes on click outside / Esc / Enter), a status line (kt_edit_status), and the
+     * buttons Save changes / Cancel (disabled while kt_edit_busy).  The kt_edit is valid only during the call. */
+    void (*show_models_edit)(void *ctx, const struct kt_edit *edit, int focus);
 } kt_view;
 
 #ifdef __cplusplus

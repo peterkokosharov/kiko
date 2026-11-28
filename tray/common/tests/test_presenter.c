@@ -6,6 +6,7 @@
 #include "fake_view.h"
 #include "kt_test.h"
 
+static int g_enable_edit;   /* the test view offers the Edit models panel */
 static fake_view V;
 static kt_view   view;
 static kt_presenter *P;
@@ -45,6 +46,7 @@ static void setup(const char *health_body, int health_rc, const char *keystore_l
     fake_reset();
     fake_set("/health", health_rc, 200, health_body);
     fv_init(&V, &view, keystore_label);
+    if (g_enable_edit) fv_enable_edit(&view);
     memset(&cfg, 0, sizeof cfg);
     cfg.port = 4000;
     cfg.api_token = FAKE_TOKEN;
@@ -365,6 +367,143 @@ static void test_set_class_hook(void)
     teardown();
 }
 
+/* ---------------------------------------------------------------- Edit models */
+
+static const char *EM_MODELS =
+    "{\"models\":[{\"name\":\"opus\",\"class\":\"OPUS\",\"roles\":[\"OPUS\",\"CODER\",\"EYES\"],\"enabled\":true,"
+    "\"status\":\"ok\",\"context_window\":1000000,\"max_output\":64000},"
+    "{\"name\":\"haiku\",\"class\":\"HAIKU\",\"roles\":[\"HAIKU\"],\"enabled\":false,\"status\":\"unknown\"}]}";
+static const char *EM_MODELS_SERVER_MOVED =
+    "{\"models\":[{\"name\":\"opus\",\"class\":\"OPUS\",\"roles\":[\"OPUS\",\"CODER\",\"EYES\"],\"enabled\":true,"
+    "\"status\":\"down\"},"
+    "{\"name\":\"haiku\",\"class\":\"HAIKU\",\"roles\":[\"HAIKU\"],\"enabled\":false,\"status\":\"ok\"},"
+    "{\"name\":\"extra\",\"class\":\"EYES\",\"roles\":[\"EYES\"],\"enabled\":true}]}";
+static const char *EM_MODELS_AFTER_SAVE =
+    "{\"models\":[{\"name\":\"opus\",\"class\":\"CODER\",\"roles\":[\"CODER\",\"EYES\"],\"enabled\":true,"
+    "\"status\":\"ok\"},"
+    "{\"name\":\"haiku\",\"class\":\"HAIKU\",\"roles\":[\"HAIKU\"],\"enabled\":false,\"status\":\"unknown\"}]}";
+static const char *EM_CLASSES =
+    "{\"classes\":[{\"name\":\"OPUS\"},{\"name\":\"SONNET\"},{\"name\":\"HAIKU\"},{\"name\":\"CODER\"},{\"name\":\"EYES\"}]}";
+
+static int cls_index(const char *name)
+{
+    static const char *const order[] = { "OPUS", "SONNET", "HAIKU", "CODER", "EYES" };
+    int i;
+    for (i = 0; i < 5; i++)
+        if (strcmp(order[i], name) == 0) return i;
+    return -1;
+}
+
+static void test_edit_models(void)
+{
+    int n0;
+    g_enable_edit = 1;
+    setup("{\"status\":\"ok\"}", 0, NULL);
+    WAIT(V.state == KT_STATE_OK);
+    fake_set("/kiko/v1/models", 0, 200, EM_MODELS);
+    fake_set("/kiko/v1/classes", 0, 200, EM_CLASSES);
+
+    /* the Models item opens the editor (focus), not the read-only table */
+    V.events->on_menu_item(V.events->ctx, KT_ID_MODELS);
+    WAIT(V.nedit > 0);
+    CHECK(V.nedit > 0);
+    CHECK_INT(V.ndlg, 0);
+    CHECK_INT(V.edit_focus, 1);
+    CHECK_INT(V.edit_rows, 2);
+    CHECK_STR(V.edit_table, "opus|1|OPUS, CODER, EYES\nhaiku|0|HAIKU\n");
+
+    /* edits change the state only; nothing is written; the re-show does not steal the focus */
+    n0 = V.nedit;
+    V.events->on_edit_role(V.events->ctx, 0, cls_index("OPUS"), 0);
+    CHECK_INT(V.nedit, n0 + 1);
+    CHECK_INT(V.edit_focus, 0);
+    CHECK_STR(V.edit_table, "opus|1|CODER, EYES\nhaiku|0|HAIKU\n");
+    CHECK_STR(V.edit_status, "1 unsaved change");
+    V.events->on_edit_enabled(V.events->ctx, 1, 1);
+    CHECK_INT(V.edit_dirty, 2);
+    CHECK_STR(g_last_post_path, "");
+
+    /* the last role is refused with a message */
+    V.events->on_edit_role(V.events->ctx, 1, cls_index("HAIKU"), 0);
+    CHECK(strstr(V.edit_status, "at least one role") != NULL);
+    CHECK(strstr(V.edit_table, "haiku|1|HAIKU\n") != NULL);
+
+    /* a poll while edits are pending: the server's new values arrive, the edits stay */
+    fake_set("/kiko/v1/models", 0, 200, EM_MODELS_SERVER_MOVED);
+    n0 = V.nedit;
+    kt_presenter_poll_now(P);
+    WAIT(V.nedit > n0);
+    settle();
+    CHECK_INT(V.edit_rows, 3);
+    CHECK_STR(V.edit_table, "opus|1|CODER, EYES\nhaiku|1|HAIKU\nextra|1|EYES\n");
+    CHECK_INT(V.edit_dirty, 2);
+    CHECK_STR(g_last_post_path, "");
+
+    /* Cancel drops the edits (back to the NEW server values), the window stays */
+    V.events->on_edit_cancel(V.events->ctx);
+    CHECK_STR(V.edit_table, "opus|1|OPUS, CODER, EYES\nhaiku|0|HAIKU\nextra|1|EYES\n");
+    CHECK_STR(V.edit_status, "Changes discarded");
+
+    /* Save with nothing to save */
+    V.events->on_edit_save(V.events->ctx);
+    CHECK_STR(V.edit_status, "No changes");
+
+    /* Save: roles of opus (untick OPUS) + enable haiku; haiku's ping fails -> put back, opus kept */
+    V.events->on_edit_role(V.events->ctx, 0, cls_index("OPUS"), 0);
+    V.events->on_edit_enabled(V.events->ctx, 1, 1);
+    fake_set("/kiko/v1/models/opus/roles", 0, 200, "{\"name\":\"opus\"}");
+    fake_set("/kiko/v1/models/haiku/enabled", 0, 409,
+             "{\"error\":{\"code\":\"ping_failed\",\"message\":\"haiku did not answer, left disabled\"}}");
+    fake_set("/kiko/v1/models", 0, 200, EM_MODELS_AFTER_SAVE);
+    V.events->on_edit_save(V.events->ctx);
+    CHECK_INT(V.edit_busy, 1);
+    CHECK_STR(V.edit_status, "Saving...");
+    V.events->on_edit_enabled(V.events->ctx, 0, 0);          /* ignored while saving */
+    CHECK_INT(V.edit_busy, 1);
+    WAIT(strstr(V.edit_status, "changed") != NULL);
+    CHECK(strstr(V.edit_status, "1 model changed. Failed: haiku enabled:") != NULL);
+    CHECK(strstr(V.edit_status, "left disabled") != NULL);
+    CHECK_INT(V.edit_busy, 0);
+    settle();                                                 /* the reload after the save */
+    CHECK_STR(V.edit_table, "opus|1|CODER, EYES\nhaiku|0|HAIKU\n");
+    CHECK_INT(V.edit_dirty, 0);
+    CHECK_STR(g_last_post_path, "/kiko/v1/models/haiku/enabled");   /* roles first, enabled last */
+    CHECK_STR(g_last_post_body, "{\"enabled\":true}");
+
+    /* a successful enable */
+    V.events->on_edit_enabled(V.events->ctx, 1, 1);
+    fake_set("/kiko/v1/models/haiku/enabled", 0, 200, "{\"name\":\"haiku\",\"enabled\":true}");
+    V.events->on_edit_save(V.events->ctx);
+    WAIT(strstr(V.edit_status, "2 models changed") != NULL || strstr(V.edit_status, "1 model changed") != NULL);
+    CHECK_STR(V.edit_status, "1 model changed");
+
+    /* closing drops edits and stops the poll refresh */
+    V.events->on_edit_enabled(V.events->ctx, 0, 0);
+    V.events->on_edit_closed(V.events->ctx);
+    n0 = V.nedit;
+    kt_presenter_poll_now(P);
+    settle();
+    CHECK_INT(V.nedit, n0);
+
+    /* reopened: fresh state, nothing dirty */
+    V.events->on_menu_item(V.events->ctx, KT_ID_MODELS);
+    WAIT(V.nedit > n0);
+    CHECK_INT(V.edit_dirty, 0);
+    CHECK_STR(V.edit_status, "");
+
+    /* the API is not there: the window shows the reason */
+    fake_set("/kiko/v1/models", 0, 401, "{\"error\":{\"message\":\"bad token\"}}");
+    n0 = V.nedit;
+    V.events->on_dialog_button(V.events->ctx, "models", "refresh");
+    WAIT(V.nedit > n0);
+    CHECK(strstr(V.edit_status, "refused the token") != NULL);
+
+    CHECK_INT(g_api_missing_token, 0);
+    CHECK_INT(g_http_on_ui_thread, 0);
+    teardown();
+    g_enable_edit = 0;
+}
+
 int main(void)
 {
     kt_mutex_init(&g_http_mu);
@@ -373,5 +512,6 @@ int main(void)
     test_quit_and_default_action();
     test_dialogs();
     test_set_class_hook();
+    test_edit_models();
     KT_TEST_DONE();
 }
