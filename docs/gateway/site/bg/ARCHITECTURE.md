@@ -18,7 +18,7 @@ kiko-lite има два Python пакета. **kikolib** е общ набор и
 | kikolib | `tokens.py` | резервна оценка на токени за `count_tokens` |
 | kiko_lite | `app.py` | gateway: автентикация, план, изпращане с повторни опити, stream/non-stream, преобразуване на грешки, маршрути |
 | kiko_lite | `resolver.py` | резолюция на клас/alias, снимка на каталога от базата, писач на фактуриране, портал за месечен лимит |
-| kiko_lite | `providers/` | таблица с доставчици + `gemini.py` (роден преводач) + `openai_compat.py` (преводач на OpenAI chat) |
+| kiko_lite | `providers/` | таблица с доставчици + `openai_compat.py` (преводач на OpenAI chat, единственият upstream формат) + `quirks.py` (правила по доставчик като данни) |
 | kiko_lite | `db.py` | SQLite: models, model_classes, aliases, settings, billing; миграции |
 | kiko_lite | `cli.py` | `python -m kiko_lite <command>` |
 
@@ -38,7 +38,7 @@ flowchart LR
     subgraph kiko_lite
         APP["app: _Gateway"]
         RES["resolver: DBResolver + Catalog"]
-        GEM["providers/gemini (роден преводач)"]
+        GEM["providers/quirks (правила като данни)"]
         OAI["providers/openai_compat"]
         DB[("db: SQLite")]
         CLI["cli"]
@@ -46,14 +46,14 @@ flowchart LR
     SRV --> APP
     APP --> RES
     RES --> DB
-    APP --> GEM
     APP --> OAI
+    OAI --> GEM
     APP --> RETRY
     RETRY --> HTTP
     APP --> KS
     KS --> FAC
     HTTP --> FAC
-    HTTP --> UP["Upstream: Gemini, NVIDIA, Groq, Qwen, OpenAI"]
+    HTTP --> UP["Upstream (OpenAI формат): Gemini, NVIDIA, Groq, Qwen, OpenAI, Mistral, DeepSeek, локални сървъри"]
     APP -->|"ред за фактуриране"| DB
     CLI --> DB
     CLI --> DOT
@@ -142,10 +142,6 @@ classDiagram
         +feed(chunk)
         +finish()
     }
-    class GeminiStreamTranslator {
-        +feed(event)
-        +finish()
-    }
     Server --> App
     App --> _Gateway : routes
     _Gateway --> DBResolver
@@ -155,16 +151,16 @@ classDiagram
     _Gateway --> RequestResult
     _Gateway ..> BillingWriter : on_result
     _Plan --> OpenAIStreamTranslator
-    _Plan --> GeminiStreamTranslator
     DBResolver --> Catalog
     Catalog --> Snapshot
     Catalog --> Database
     BillingWriter --> Database
 ```
 
-И двата преводача се казват `StreamTranslator` в собствения си модул (`providers/openai_compat.py` и
-`providers/gemini.py`); диаграмата им дава различни имена само за да се различават. Таблицата с доставчици са
-обикновени данни (`providers/__init__.py`, по един dict на доставчик), не класове.
+Преводачът е `StreamTranslator` в `providers/openai_compat.py`. kiko говори upstream само във формата OpenAI
+chat-completions (родният преводач за Gemini беше премахнат след 0.3.0; Gemini минава през своята OpenAI-съвместима
+крайна точка). Таблицата с доставчици (`providers/__init__.py`, по един dict на доставчик) и таблицата с quirks
+(`providers/quirks.py`, по един набор правила на доставчик) са обикновени данни, не класове.
 
 ## Една заявка със streaming
 
@@ -182,7 +178,7 @@ sequenceDiagram
     S->>G: messages(req)
     G->>R: resolve(име на модел)
     R-->>G: доставчик и идентификатор на модела при него
-    G->>G: _plan - ключ от keystore, to_openai или to_gemini
+    G->>G: _plan - ключ от keystore, to_openai + quirks на доставчика
     G-->>CC: SSE ping веднага
     G->>W: стартира работник
     loop send_with_retry

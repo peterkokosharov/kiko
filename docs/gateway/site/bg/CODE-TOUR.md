@@ -255,6 +255,7 @@ CREATE TABLE IF NOT EXISTS model_classes (
 ## Какво да се чете нататък
 
 - [kiko_lite/app.py](../../../kiko_lite/app.py): `_Gateway`, `_plan`, `_stream`
-- [kiko_lite/providers/gemini.py](../../../kiko_lite/providers/gemini.py): родният преводач за Gemini
+- [kiko_lite/providers/openai_compat.py](../../../kiko_lite/providers/openai_compat.py): единственият upstream преводач
+- [kiko_lite/providers/quirks.py](../../../kiko_lite/providers/quirks.py): правила по доставчик като данни
 - [kikolib/server.py](../../../kikolib/server.py): многонишковият сървър и изпращането на SSE
 - [tests/kiko/](../../../tests/kiko/): `test_kiko_lite_*.py` показват как се ползва всяка част
