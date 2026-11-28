@@ -15,7 +15,7 @@ import webbrowser
 from tkinter import ttk
 from typing import Any
 
-from . import client, edit, model
+from . import checkdrop, client, edit, model
 
 INTERVAL_MS = 5000
 TREES = {  # tab -> (columns, row builder, widths)
@@ -120,7 +120,7 @@ class App:
     def _worker(self) -> None:
         while not self.stop.is_set():
             self.q.put(poll(self.base, self.key))
-            try:  # all class names for the roles list box (a class without models would not show otherwise)
+            try:  # all class names for the roles drop-down (a class without models would not show otherwise)
                 data = client.get_json(self.base, "/kiko/v1/classes", self.token)
                 self.edit_classes = [c["name"] for c in data.get("classes", []) if isinstance(c, dict) and c.get("name")]
             except (client.Unreachable, client.AuthNeeded, AttributeError):
@@ -170,9 +170,9 @@ class App:
 
     # ---- "Edit models" tab --------------------------------------------------------------------
     def _edit_tab(self, nb: ttk.Notebook) -> None:
-        """Roles as a multi-select list box, Enabled as a check box per model; nothing is written before Save."""
+        """Roles as a drop-down with a check box per class, Enabled as a check box per model; nothing is written before Save."""
         self.edit_state: edit.EditState | None = None
-        self.edit_rows: dict[str, tuple[tk.Listbox, tk.BooleanVar]] = {}
+        self.edit_rows: dict[str, tuple[checkdrop.CheckDrop, tk.BooleanVar]] = {}
         self.edit_msg = tk.StringVar(value="")
         f = ttk.Frame(nb)
         nb.add(f, text="Edit models")
@@ -205,16 +205,20 @@ class App:
             ttk.Label(self.edit_body, text=alias).grid(row=r, column=0, sticky="nw", padx=6, pady=3)
             var = tk.BooleanVar(value=e.enabled)
             ttk.Checkbutton(self.edit_body, text="enabled", variable=var).grid(row=r, column=1, sticky="nw", padx=6)
-            lb = tk.Listbox(self.edit_body, selectmode="multiple", exportselection=False,
-                            height=min(6, max(2, len(self.edit_state.classes))), width=18)
-            for i, c in enumerate(self.edit_state.classes):
-                lb.insert("end", c)
-                if c in e.roles:
-                    lb.selection_set(i)
-                if c == e.primary:
-                    lb.itemconfig(i, foreground="#1d4ed8")  # primary role: blue (and first in the saved list)
+            lb = checkdrop.CheckDrop(self.edit_body, self.edit_state.classes, e.roles, e.primary,
+                                     on_change=lambda a=alias: self._edit_roles_changed(a),
+                                     on_refuse=lambda why, a=alias: self.edit_msg.set(f"{a}: {why}"))
             lb.grid(row=r, column=2, sticky="nw", padx=6, pady=3)
             self.edit_rows[alias] = (lb, var)
+
+    def _edit_roles_changed(self, alias: str) -> None:
+        """A tick in a drop-down: take it into the state and show the primary role the save would send first."""
+        st = self.edit_state
+        if st is None or alias not in self.edit_rows:
+            return
+        lb = self.edit_rows[alias][0]
+        if not st.set_roles(alias, lb.selected()):
+            lb.set_selected(st.entries[alias].roles, st.entries[alias].primary)
 
     def _edit_collect(self) -> bool:
         """Copy the widgets into the edit state; True when something differs from the stored state. An empty role
@@ -223,14 +227,10 @@ class App:
         if st is None:
             return False
         for alias, (lb, var) in self.edit_rows.items():
-            chosen = {st.classes[i] for i in lb.curselection()}
-            why = st.set_roles(alias, chosen)
+            why = st.set_roles(alias, lb.selected())
             if why:
                 self.edit_msg.set(f"{alias}: {why}")
-                lb.selection_clear(0, "end")
-                for i, c in enumerate(st.classes):
-                    if c in st.entries[alias].roles:
-                        lb.selection_set(i)
+            lb.set_selected(st.entries[alias].roles, st.entries[alias].primary)
             st.set_enabled(alias, var.get())
         return st.dirty()
 

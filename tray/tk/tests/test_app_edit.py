@@ -59,6 +59,20 @@ class EditTab(unittest.TestCase):
         self.assertTrue(self.app.edit_rows["fast"][1].get())
         self.assertEqual(self.app.edit_state.dirty_aliases(), ["fast"])
 
+    def test_roles_drop_down_ticks_are_kept_and_the_last_role_is_refused(self):
+        dd = self.app.edit_rows["opus"][0]
+        self.assertEqual(dd.var.get(), "OPUS")
+        dd.model.toggle("HAIKU")
+        dd.on_change()  # as a tick in the popup would
+        self.assertEqual(dd.var.get(), "OPUS, HAIKU")
+        self.app._edit_refresh(STATUS)  # a poll keeps the unsaved tick
+        self.assertEqual(self.app.edit_rows["opus"][0].selected(), {"OPUS", "HAIKU"})
+        self.assertEqual(self.app.edit_state.entries["opus"].roles, {"OPUS", "HAIKU"})
+        dd.model.toggle("HAIKU")
+        dd.on_change()
+        self.assertIn("at least one", dd.model.toggle("OPUS"))
+        self.assertEqual(self.app.edit_state.dirty_aliases(), [])  # nothing written, state back to stored
+
     def test_save_runs_off_the_tk_thread_uses_the_token_and_reports_through_the_queue(self):
         seen = []
         gate = threading.Event()
