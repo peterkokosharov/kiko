@@ -13,13 +13,22 @@ Fixed rules: production code stdlib only; upstream = OpenAI chat completions onl
 secret value is never stored in the DB, returned, logged or exported (keys-ping-exchange design); every
 `/kiko/v1/*` route is loopback + management token.
 
+Owner decisions (2026-11-28, second round), built into this version:
+* **OpenRouter is out.** It is not a backend; `openrouter/` stays refused as `resolver.py` says.
+* Backends `claude-comp` (port 4100, WORK) and `claude-personal` (port 4101, PERSONAL). kiko on **4000 stays the
+  only front door**: clients never talk to 4100/4101/4002 (loopback, per-backend token).
+* API-key free providers (nvidia, groq, gemini; more Google/GPT/NVIDIA later) = profile **FREE**, role
+  **REVIEWER**. No automatic fallback into FREE: FREE models are used explicitly (reviews).
+* The short names `haiku` / `sonnet` / `opus` follow the **active Anthropic account**, switched by hand in an
+  Accounts panel (sec. 2.1). No automatic balancing between accounts.
+
 ## 1. Data model (schema v13)
 
 ### 1.1 `backends` (new table)
 
 | column | meaning |
 |---|---|
-| `name` PK | the routing prefix: `[a-z][a-z0-9-]{0,31}`, e.g. `claude-comp`, `claude-personal`, `opencode`, `openrouter`, `nvidia` |
+| `name` PK | the routing prefix: `[a-z][a-z0-9-]{0,31}`, e.g. `claude-comp`, `claude-personal`, `opencode`, `nvidia`, `groq` |
 | `kind` | `provider` (a built-in entry of `providers.PROVIDERS`: fixed base, own quirks) / `openai_compat` (any https URL, remote) / `local_proxy` (loopback URL) / `cli_gateway` (a cgw instance) |
 | `provider_type` | for `provider`: the built-in name (`nvidia`, `groq` ...); else NULL |
 | `base_url` | OpenAI API root (`.../v1`); fixed for `provider`, https for remote, http only to loopback |
@@ -32,6 +41,8 @@ secret value is never stored in the DB, returned, logged or exported (keys-ping-
 | `health_path` | `/health` (cgw) or `/v1/models`; default `/v1/models` |
 | `auth` | `none` / `key_ref` / `managed_token` (kiko generates a bearer per managed backend, sec. 3) |
 | `key_ref` | when `auth = key_ref`: the key REFERENCE (sec. 1.4), never the value |
+| `vendor` | account vendor of a `cli_gateway`: `anthropic` (cgw) / `openai` (Codex, later) / NULL; the backends of one vendor are its accounts (sec. 2.1) |
+| `last_limit_at`, `last_limit_msg` | last plan-limit reply seen (HTTP 429 or the CLI's usage-limit text), message redacted, max 200 chars |
 | `profile` | `WORK` / `PERSONAL` / `FREE`; NULL = unset (doctor warning; joins no fallback chain of another profile) |
 | `allow_unlisted` | 1 = `<backend>/<anything>` is passed through without a model row (default 0) |
 | `enabled`, `sort`, `note` | |
@@ -44,8 +55,8 @@ secret value is never stored in the DB, returned, logged or exported (keys-ping-
 * Existing: `alias` (the short name), roles (`model_roles`), `context_window`, `max_output`, `enabled`,
   `key_ref` (now an **override** of the backend's key; NULL = the backend's), prices, ping fields.
 * The legacy columns `provider`, `api_base`, `api_key_env` are still **written** on every save, derived from the
-  backend (a valid LiteLLM string where one exists: `nvidia_nim/...` stays `nvidia/...`, OpenRouter
-  `openrouter/...`, everything else `openai/<upstream>` + `api_base`). So kiko v12, kiko-full and the old CLI keep
+  backend (a valid LiteLLM string where one exists: `nvidia_nim/...` stays `nvidia/...`,
+  everything else `openai/<upstream>` + `api_base`). So kiko v12, kiko-full and the old CLI keep
   routing the same rows. When `backend` is set it is the truth for kiko v13.
 
 ### 1.3 Names
@@ -61,7 +72,7 @@ secret value is never stored in the DB, returned, logged or exported (keys-ping-
 
 ### 1.4 Key references with profile paths
 
-The owner writes keys as WCM-style paths: `/personal/OPENROUTER_API_KEY`. Accepted forms (`keys.parse_key_ref`):
+The owner writes keys as WCM-style paths: `/free/NVIDIA_API_KEY`. Accepted forms (`keys.parse_key_ref`):
 
 | form | lookup | WCM target / keychain / libsecret |
 |---|---|---|
@@ -79,13 +90,20 @@ answers for a personal backend); `api_key_env` keeps the bare NAME for old reade
 
 1. Create `backends`; add the two columns.
 2. One backend per `providers` row (same name; `kind provider` when built-in, else `openai_compat` or
-   `local_proxy` by host; `auth key_ref` = its `api_key_env`; profile NULL).
+   `local_proxy` by host; `auth key_ref` = its `api_key_env`). Built-in API-key providers get profile **FREE**
+   and their models gain the role **REVIEWER** (a new class, keyword `kiko-reviewer`, seeded by v13); other
+   backends: profile NULL (doctor `profile_unset`).
 3. Model rows: the cgw rows (`provider cgw/*` with a loopback base, made by `kiko_chain --init`) -> backend
    **`claude-comp`** (`cli_gateway`, managed, launcher `cgw`, port 4100, `config_dir` NULL = the CLI's default
    folder, auth `managed_token` with the existing `data/gwtoken`, profile `WORK`); a built-in prefix -> that
    provider's backend (created if missing); a row with its own base matching a backend's base + key -> that backend;
    another own base -> a new `openai_compat` backend `custom-<host>`; an unmappable row -> backend NULL (still
    served by the legacy path, doctor `no_backend`). `upstream_model` = the model id `map_row` computes today.
+   The cgw rows `haiku` / `sonnet` / `opus` are renamed `haiku-comp` / `sonnet-comp` / `opus-comp`; the short names
+   become **account aliases** (sec. 2.1, table `account_aliases(vendor, alias, upstream)`, seeded
+   `anthropic: haiku, sonnet, opus`) with setting `account.active.anthropic = claude-comp`. v13 also seeds backend
+   `claude-personal` (4101, PERSONAL, `config_dir = <home>/sessions/claude-personal`, disabled until the user has
+   logged in there) with rows `haiku-personal` / `sonnet-personal` / `opus-personal`.
 4. Every created backend and every assignment is written to `settings` key `migration.v13.backends` (JSON).
 Reversible: v12 code sees `user_version >= 12`, does not migrate, ignores the table and columns and serves the rows
 by their legacy columns (still filled). Full undo by hand: drop `backends`, the two columns, the settings key.
@@ -96,15 +114,19 @@ Tested from a real v12 file. The `providers` table stays (frozen; the v13 web/CL
 Resolution of a request's `model` string (`DBResolver`), first hit wins:
 
 1. **Alias** exact, then case-insensitive (unique by rule 1.3).
+1b. **Account alias** (`haiku` / `sonnet` / `opus`): the model row with that upstream on the vendor's **active**
+   account backend (sec. 2.1).
 2. **Full id** `<backend>/<upstream>`: split at the first `/`; backend must exist and be enabled; then a model row
    with that upstream; without a row only when `allow_unlisted = 1` (then the backend's key, quirks, no limits).
 3. **Legacy**: alias globs (`aliases` table), class keywords (`opus`, `claude-sonnet-...` -> class routing),
-   `ANTHROPIC_DEFAULT_*_MODEL`, the static direct `provider/model` form.
+   `ANTHROPIC_DEFAULT_*_MODEL`, the static direct `provider/model` form. Class routing skips the rows of a
+   vendor's **inactive** accounts (else a used-up work plan would silently fall to the personal one - automatic
+   balancing, which is not wanted). Full ids are never filtered by the account switch.
 
 Fallback (gateway failover, `candidates`): only class routing produces more than one candidate. The chain takes
 the profile of the best candidate and keeps only rows of the **same profile**; WORK never falls to PERSONAL or
-FREE, PERSONAL never to WORK; PERSONAL may add FREE rows when setting `fallback.free_for_personal = 1` (default
-off). A backend that is `down` or `crashed` drops its rows to the end of the chain (like status `error` today).
+FREE, PERSONAL never to WORK or FREE. FREE rows join no WORK or PERSONAL chain; they are reached explicitly
+(alias, full id, or the REVIEWER class keyword `kiko-reviewer`). A backend that is `down` or `crashed` drops its rows to the end of the chain (like status `error` today).
 Errors (OpenAI and Anthropic error shapes): `404 model_not_found` (unknown name, or a backend without the
 upstream), `409 backend_disabled`, `503 backend_down` (`status_error` text, redacted), `401/403` from upstream
 mapped to `backend_auth_failed`.
@@ -113,6 +135,40 @@ mapped to `backend_auth_failed`.
 the class keywords that resolve; `owned_by` = backend; extra fields `kiko_backend`, `kiko_upstream`, `kiko_alias`.
 The Anthropic `/v1/messages` front, the chat, responses and Gemini-CLI fronts all call the same resolver; no front
 has its own routing. Per-model flags (thinking, toolshim, timeout) stay on the model row.
+
+### 2.1 Accounts: manual switch of the active vendor account
+
+Use case: the work plan is used up -> one click to the personal account -> Claude Code (which asks kiko on 4000
+for `opus`, `sonnet`, `claude-opus-...`) works again. Per vendor exactly one backend is active (setting
+`account.active.<vendor>`). The switch changes only where the account aliases and the vendor's class routing land;
+it is **manual only** (tray, web, API, CLI `kiko-lite account anthropic claude-personal`). Each switch writes a log
+line (`account switch anthropic: claude-comp -> claude-personal (tray)`) to the kiko log and a row to
+`account_log(ts, vendor, from_backend, to_backend, source)`. Profiles stay as they are: after the switch `opus`
+lands in PERSONAL by the owner's own choice; failover chains still never mix profiles, and other profiles and FREE
+are not touched.
+
+Limit state: the gateway sets a backend's `last_limit_at` / `last_limit_msg` when a reply is a plan limit (429 or
+the CLI's usage-limit text); `claude auth status` gives login state where available. Nothing switches by itself.
+
+```
+Tray menu                                   Accounts panel (tk / Win32 / web)
+  kiko (ok)                                 + Accounts ------------------------------------------------+
+  Anthropic account >  (*) claude-comp      | Vendor     Active           Others          Limit state      |
+                       ( ) claude-personal  | anthropic  claude-comp      claude-personal 429 at 14:02:    |
+  Models...                                 |            (WORK) ok        (PERSONAL) ok   "usage limit..." |
+  Backends...                               |                    [Switch to claude-personal]  [Log...]    |
+  Accounts...                               | openai     - (TODO, Codex)                                  |
+                                            | Last switch: 14:05 claude-comp -> claude-personal (tray)   |
+                                            +-----------------------------------------------------------+
+```
+
+API: `GET /kiko/v1/accounts` -> `{"accounts":[{vendor, active, backends:[{name, profile, status, last_limit_at,
+last_limit_msg}], last_switch}]}`; `POST /kiko/v1/accounts/{vendor}/active` `{"backend":"claude-personal"}`
+(400 when the backend is not of that vendor, 409 when disabled); `GET /kiko/v1/accounts/log?lines=50`.
+
+**TODO - Codex / ChatGPT accounts (later, same pattern).** Vendor `openai`: backends on a Codex CLI gateway (the
+shared CLI-gateway core, sec. 3.1, with a `codex exec` adapter), account aliases chosen then, one row in the
+Accounts panel, the same manual switch and log. Not built until the owner has a plan to use it.
 
 ## 3. Managed local proxies
 
@@ -155,7 +211,7 @@ demand; `starting` until the first answer (max 60 s). External backends (managed
 | Name            Kind         Profile  Base / port              Managed  Status        |
 | claude-comp     cli_gateway  WORK     127.0.0.1:4100           auto     ok  12:04 18ms|
 | claude-personal cli_gateway  PERSONAL 127.0.0.1:4101           auto     down: not logged in |
-| openrouter      openai_compat PERSONAL openrouter.ai/api/v1    -        ok  12:01     |
+| opencode        cli_gateway  FREE     127.0.0.1:4002           auto     ok  12:02     |
 | nvidia          provider     FREE     integrate.api.nvidia.com -        ok  11:58     |
 +---------------------------------------------------------------------------------------+
 Edit backend: Name [claude-personal]  Kind (cli_gateway v)  Profile (PERSONAL v)
@@ -171,7 +227,7 @@ picker of the model dialog.
 
 Columns: Alias | Backend | Upstream model | Roles | Key | Status / last check | Context | Max out. Rules carried
 over: Roles shows static text until it gets focus, then a multi-select list (primary marked, at least one);
-Key shows a glyph (present / missing / profile mismatch) + the key_ref path (`/personal/OPENROUTER_API_KEY`) and
+Key shows a glyph (present / missing / profile mismatch) + the key_ref path (`/free/NVIDIA_API_KEY`) and
 the 4-char hint, never the value; Ping button + last check (time, ms); a red status always shows its reason.
 Add/edit model: alias, backend, upstream name (picker from backend Test, or typed), roles, key override, limits,
 flags. Setting a key: the user types NAME and the value once; the **tray writes the value straight into the OS
@@ -185,9 +241,9 @@ process via `kikolib.keystore`, CSRF form, loopback); only the reference goes to
 + Models ---------------------------------------------------+   +- Model: nemotron-ultra -------------------+
 | Search [nemo___]  Backend (all v)    [Add] [Edit] [Delete]  |   | [General] [Key] [Limits] [Test]           |
 | Alias           Backend      Status                        |   | Alias     [nemotron-ultra]                |
-| nemotron-ultra  openrouter   ok 12:01                      |   | Backend   (openrouter v)                  |
-| opus            claude-comp  ok 12:04                      |   | Upstream  [nvidia/nemotron-3-ultra-55B v] |
-| sonnet-p        claude-pers  down: not logged in           |   | Roles     OPUS, CODER   (list on focus)   |
+| nemotron-ultra  nvidia       ok 12:01                      |   | Backend   (nvidia v)                      |
+| opus-comp       claude-comp  ok 12:04                      |   | Upstream  [nvidia/nemotron-3-ultra-55B v] |
+| opus-personal   claude-pers  down: not logged in           |   | Roles     REVIEWER  (list on focus)       |
 | Enter = Edit   Del = Delete   F5 = Ping                    |   | [x] Enabled            [OK] [Cancel]      |
 +-----------------------------------------------------------+   +-------------------------------------------+
 ```
@@ -199,9 +255,9 @@ process via `kikolib.keystore`, CSRF form, loopback); only the reference goes to
 **B. Master-detail split (no extra dialog)**
 ```
 + Models ------------------------------------------------------------------------------+
-| Search [____]         | Alias [nemotron-ultra]  Backend (openrouter v)                 |
-| > nemotron-ultra  ok  | Upstream [nvidia/nemotron-3-ultra-55B]  Roles OPUS, CODER      |
-|   opus            ok  | Key  * /personal/OPENROUTER_API_KEY ...WXYZ  [Set...]          |
+| Search [____]         | Alias [nemotron-ultra]  Backend (nvidia v)                     |
+| > nemotron-ultra  ok  | Upstream [nvidia/nemotron-3-ultra-55B]  Roles REVIEWER         |
+|   opus-comp       ok  | Key  * /free/NVIDIA_API_KEY ...WXYZ  [Set...]                  |
 |   sonnet-p      down  | Context [1M] Max out [64k]  Last check 12:01 412ms [Ping]      |
 | [Add] [Delete]        | Status: ok                         [Save] [Revert]             |
 +---------------------------------------------------------------------------------------+
@@ -216,10 +272,10 @@ process via `kikolib.keystore`, CSRF form, loopback); only the reference goes to
 + Models and backends -----------------------------------------------------------------+
 | Search [____]                     | (detail of the selected node: backend form or      |
 | v claude-comp  WORK      ok       |  model form, as in B)                              |
-|     opus, sonnet, haiku           |                                                    |
+|     opus-comp, sonnet-comp, ...   |                                                    |
 | v claude-personal PERSONAL down   |  Backend claude-personal: down - not logged in     |
-|     sonnet-p                      |  [Start] [Stop] [Test] [View log]                  |
-| v openrouter   PERSONAL  ok       |                                                    |
+|     opus-personal, ...            |  [Start] [Stop] [Test] [View log]                  |
+| v nvidia       FREE      ok       |                                                    |
 |     nemotron-ultra                |                                                    |
 +---------------------------------------------------------------------------------------+
 ```
@@ -232,8 +288,8 @@ process via `kikolib.keystore`, CSRF form, loopback); only the reference goes to
 ```
 + Models ------------------------------------------------------------------------------+
 | Search [____]  Alias          Backend       Upstream               Roles    Key   St  |
-|                nemotron-ultra openrouter v  nvidia/nemotron-3-...  OPUS     *     ok  |
-|                opus           claude-comp v opus                   OPUS     -     ok  |
+|                nemotron-ultra nvidia v      nvidia/nemotron-3-...  REVIEWER *     ok  |
+|                opus-comp      claude-comp v opus                   OPUS     -     ok  |
 |                                                           [More >] opens a side panel |
 +---------------------------------------------------------------------------------------+
 ```
@@ -262,6 +318,7 @@ for Export/Import) instead of adding a split or tree host per toolkit.
 | `POST /kiko/v1/models` | create `{alias, backend, upstream_model, roles, key_ref?, context_window?, max_output?, ...}`; added disabled, enable pings first (existing rule) |
 | `POST /kiko/v1/models/{name}` | partial update incl. `alias` rename; changing backend/upstream disables the model |
 | `POST /kiko/v1/models/{name}/delete` | |
+| `GET /kiko/v1/accounts`, `POST /kiko/v1/accounts/{vendor}/active`, `GET /kiko/v1/accounts/log` | sec. 2.1 |
 
 `GET /kiko/v1/models` keeps every existing field (`name` = alias, `class`, `roles` ...) and adds `alias`,
 `backend`, `upstream_model`, `full_id`, `profile`, `backend_status`. Old trays ignore unknown fields; `key_ref`
@@ -276,7 +333,7 @@ values may now be paths, which old trays show as text. `POST .../key_ref` accept
   written relative to the kiko home as `${KIKO_HOME}/...`; never a token or value). Version 1 files still import
   (backends derived as in the migration).
 * LiteLLM `config.yaml`: `model_name` = alias; `litellm_params.model` stays a **valid LiteLLM string** so the file
-  runs (`nvidia_nim/...`, `openrouter/<upstream>`, else `openai/<upstream>` + `api_base`); the kiko form
+  runs (`nvidia_nim/...`, else `openai/<upstream>` + `api_base`); the kiko form
   `<backend>/<upstream>` goes into `model_info.kiko_backend` / `kiko_upstream` / `kiko_profile` for a lossless way
   back. `api_key: os.environ/NAME` (a path ref exports its NAME; the header lists it). Managed and cli_gateway
   backends are exported with their loopback `api_base` and a header note that the colleague needs the same proxy
@@ -300,24 +357,23 @@ legacy columns unchanged, settings record); v12 code still opens a v13 file; res
 `allow_unlisted`, legacy), profile-isolated failover; key path parse and profile mismatch; gateway resolves a path
 ref by full path and ignores env; supervisor with a fake proxy script (start, health, crash/backoff, `crashed`,
 stop tree, port taken); API auth on every new route and no value in any reply/log; `/v1/models` lists aliases and
-full ids; export v2 and LiteLLM round trip; tray presenter tests (search, filter, dialog dirty state).
+full ids; account aliases follow the switch, full ids ignore it, class routing skips inactive accounts, every
+switch is logged, nothing switches on a 429; FREE never joins a chain; export v2 and LiteLLM round trip; tray presenter tests (search, filter, dialog dirty state).
 
 **Phases.**
 * **P1**: schema v13 + migration; backends table and API; resolver with alias/full id/profile fallback; key paths;
   models API create/update/delete with alias + upstream; `kiko_chain` runs `claude-comp` through the supervisor
-  (cgw launcher only, no restart extras); tk tray Backends panel + chosen Models variant; CLI.
-* **P2**: native Win32 tray (on `kt_presenter`/`kt_edit`/`kt_exchange`) and the web pages; export v2 + LiteLLM.
+  (cgw launcher only, no restart extras); `claude-personal`; Accounts switch (API, CLI, tk tray menu + panel);
+  tk tray Backends panel + chosen Models variant; CLI.
+* **P2**: native Win32 tray (on `kt_presenter`/`kt_edit`/`kt_exchange`) and the web pages, Accounts included; export v2 + LiteLLM.
 * **P3**: supervisor extras (restart backoff, log rotation/tail, `custom` launcher), the `opencode` launcher on the
   shared CLI-gateway core,
-  per-profile master keys, upstream discovery into the model picker for every backend.
+  Codex accounts (TODO in sec. 2.1), per-profile master keys, upstream discovery into the model picker for every backend.
 
-## 9. Questions for the owner (names and profiles only)
+## 9. Questions for the owner
 
-1. Backend names: `claude-comp` (company account, today's cgw on 4100) and `claude-personal` (4101) - keep?
-2. Profiles of the migrated API-key providers (nvidia, groq, gemini ...): FREE, PERSONAL, or leave unset?
-3. May a PERSONAL request fall back to FREE models (`fallback.free_for_personal`), or same profile only?
-4. Keep the three legacy aliases `haiku` / `sonnet` / `opus` on `claude-comp`, or rename them (e.g. `opus-comp`)?
-5. Which UX variant (sec. 5): A (recommended), B, C or D?
+1. Which UX variant (sec. 5): A (recommended), B, C or D?
+2. Per-account model aliases `opus-comp` / `opus-personal` (the short `opus` follows the switch) - fine?
 
 ## Sources
 
