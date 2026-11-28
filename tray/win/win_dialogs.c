@@ -60,7 +60,7 @@ UINT wd_dpi_for_window(HWND hwnd)
     return dpi ? dpi : 96;
 }
 
-static void make_font(dlg *d)
+HFONT wd_create_message_font(UINT dpi)
 {
     typedef BOOL (WINAPI *spi_dpi_fn)(UINT, UINT, PVOID, UINT, UINT);
     NONCLIENTMETRICSW ncm;
@@ -68,17 +68,18 @@ static void make_font(dlg *d)
     spi_dpi_fn spi = u ? (spi_dpi_fn)(void *)GetProcAddress(u, "SystemParametersInfoForDpi") : NULL;
     BOOL ok;
 
-    if (d->font && d->font_owned) DeleteObject(d->font);
-    d->font = NULL;
-    d->font_owned = 0;
     memset(&ncm, 0, sizeof ncm);
     ncm.cbSize = sizeof ncm;
-    if (spi) ok = spi(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0, d->dpi);
+    if (spi) ok = spi(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0, dpi);
     else ok = SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0);
-    if (ok) {
-        d->font = CreateFontIndirectW(&ncm.lfMessageFont);   /* Segoe UI 9pt on Windows 10/11 */
-        d->font_owned = d->font != NULL;
-    }
+    return ok ? CreateFontIndirectW(&ncm.lfMessageFont) : NULL;   /* Segoe UI 9pt on Windows 10/11 */
+}
+
+static void make_font(dlg *d)
+{
+    if (d->font && d->font_owned) DeleteObject(d->font);
+    d->font = wd_create_message_font(d->dpi);
+    d->font_owned = d->font != NULL;
     if (!d->font) d->font = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
 }
 
@@ -359,6 +360,7 @@ int wd_init(HINSTANCE hinst)
     INITCOMMONCONTROLSEX icc;
 
     g_hinst = hinst;
+    we_init(hinst);
     icc.dwSize = sizeof icc;
     icc.dwICC = ICC_LISTVIEW_CLASSES;
     InitCommonControlsEx(&icc);
@@ -378,7 +380,11 @@ int wd_init(HINSTANCE hinst)
     return 0;
 }
 
-void wd_set_events(const kt_events *events) { g_events = events; }
+void wd_set_events(const kt_events *events)
+{
+    g_events = events;
+    we_set_events(events);
+}
 
 static dlg *find_dialog(const char *kind)
 {
@@ -421,6 +427,7 @@ void wd_show(const kt_dialog *m)
 
 void wd_close_all(void)
 {
+    we_close();
     while (g_list) {
         dlg *d = g_list;
         HWND h = d->hwnd;
@@ -443,5 +450,5 @@ int wd_is_dialog_message(MSG *msg)
     for (d = g_list; d; d = d->next)
         if (d->hwnd && (msg->hwnd == d->hwnd || IsChild(d->hwnd, msg->hwnd)))
             return IsDialogMessageW(d->hwnd, msg) ? 1 : 0;
-    return 0;
+    return we_is_message(msg);
 }

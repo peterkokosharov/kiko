@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Author: Peter Kokosharov <peter.kokosharov@gmail.com>
- * AI models: unknown (before 2026-11-24)
+ * AI models: unknown (before 2026-11-24), claude-sonnet-5-5
  *
  * win_view.c - the Win32 tray: hidden message window, Shell_NotifyIconW icon, popup menu,
  * balloon notifications, in-memory state icons, single-instance mutex, UI-thread post queue.
@@ -379,6 +379,8 @@ static void v_set_menu(void *ctx, const kt_menu_item *items, int n)
 
 static void v_show_dialog(void *ctx, const kt_dialog *d) { (void)ctx; wd_show(d); }
 
+static void v_show_models_edit(void *ctx, const kt_edit *e, int focus) { (void)ctx; we_show(e, focus); }
+
 static void v_notify(void *ctx, const char *text)
 {
     NOTIFYICONDATAW n;
@@ -470,6 +472,7 @@ int win_view_create(HINSTANCE hinst, kt_view *out)
     out->post_to_ui = v_post_to_ui;
     out->run = v_run;
     out->quit = v_quit;
+    out->show_models_edit = v_show_models_edit;
     return 0;
 }
 
