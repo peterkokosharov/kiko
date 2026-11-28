@@ -451,11 +451,14 @@ def test_gateway_gemini_compat_round_trip(env):
 def test_gateway_chat_front_passes_extras_through(env):
     env.fake.add("openai", **oai("ok"))
     r = env.post("/v1/chat/completions", {"model": "fake/model-x", "messages": [{"role": "user", "content": "hi"}],
-                                          "reasoning_effort": "low", "seed": 3, "api_base": "https://evil.test"},
+                                          "reasoning_effort": "low", "seed": 3, "api_base": "https://evil.test",
+                                          "api_key": "sk-evil", "extra_headers": {"x": "y"}, "base_url": "https://e.test"},
                  headers={"authorization": "Bearer " + MASTER})
     assert r.status == 200
     sent = env.fake.requests[-1]["body"]
-    assert sent["reasoning_effort"] == "low" and sent["seed"] == 3 and "api_base" not in sent
+    assert sent["reasoning_effort"] == "low" and sent["seed"] == 3
+    assert not {"api_base", "api_key", "extra_headers", "base_url"} & set(sent)
+    assert env.fake.requests[-1]["headers"].get("x") is None
 
 
 # ---- schema v12: native Gemini rows migrate to the compat endpoint -----------------------------------------
@@ -512,3 +515,27 @@ def test_litellm_export_and_import_of_gemini_stay_valid():
     for name in ("deepseek", "xai", "azure", "ollama", "vllm", "llamacpp", "lmstudio"):
         assert name in exchange.LITELLM_PREFIX
 
+
+
+def test_direct_reference_to_baseless_or_local_provider_is_refused():
+    from kiko_lite import app as lite
+    table = dict(ptable.PROVIDERS)
+    gw = lite.build_app(lite.SimpleResolver(env={}, providers=table), "mk", providers=table,
+                        secret=lambda n: "sk").gateway
+    for model in ("azure/my-deployment", "ollama/qwen3", "vllm/q"):
+        with pytest.raises(lite.HTTPError) as ei:
+            gw._plan({"model": model, "max_tokens": 5, "messages": [{"role": "user", "content": "hi"}]})
+        assert ei.value.status == 404, model
+
+
+def test_late_signature_in_stream_is_logged_not_carried(caplog):
+    t = oc.StreamTranslator("flash")
+    ev = t.feed(chunk({"tool_calls": [{"index": 0, "id": "fc1", "type": "function",
+                                       "function": {"name": "f", "arguments": ""}}]}))
+    caplog.set_level("WARNING", logger="kiko_lite.openai_compat")
+    ev += t.feed(chunk({"tool_calls": [{"index": 0, "function": {"arguments": "{}"},
+                                        "extra_content": {"google": {"thought_signature": GEMINI_SIG}}}]}))
+    ev += t.feed(chunk({}, finish="tool_calls")) + t.finish()
+    start = [d for n, d in ev if n == "content_block_start"][0]["content_block"]
+    assert oc.tool_signature(start["id"]) is None
+    assert any("after its tool call started" in r.getMessage() for r in caplog.records)

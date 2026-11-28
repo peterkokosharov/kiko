@@ -634,6 +634,11 @@ class _Gateway:
         if hit is None:
             raise HTTPError(404, "not_found_error", f"model: {model[:100]}")
         pname, entry = hit[0], ptable.normalize_entry(hit[1])  # an old kind "gemini" entry: the compat endpoint
+        if not str(entry.get("base_url") or "").strip():  # azure without a model row: there is nowhere to send it
+            raise HTTPError(404, "not_found_error", f"model: provider {pname} needs an api_base (add a model row)")
+        if pname in ptable.BASE_OVERRIDABLE - {"openai"} and hit[1] is ptable.PROVIDERS.get(pname):
+            # a bare "ollama/x" from a client: local servers and azure are reached only through a model row
+            raise HTTPError(404, "not_found_error", f"model: provider {pname} needs a model row")
         upstream = target[1]
         if not valid_model_id(upstream, str(entry.get("kind", "openai"))):
             raise HTTPError(400, "invalid_request_error", "model: invalid upstream model id")

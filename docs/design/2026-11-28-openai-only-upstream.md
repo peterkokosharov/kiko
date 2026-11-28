@@ -142,3 +142,7 @@ tests that exercised the native wire. The id-suffix helpers (`SIG_SEP`, dummy si
 5. Quirks marked [memory] (xai model rules, Azure legacy api-version) are not verified against live endpoints.
 6. A user-added provider named like a new built-in (`deepseek`, `xai`) now gets the built-in fixed
    base (its key goes to the real provider; an own proxy base is no longer used for that name).
+7. In a stream the `redacted_thinking` block with `reasoning_details` comes last (the details are complete only at
+   the end); non-stream puts it before the text. Order does not matter for the round trip.
+8. Azure and the local servers are reached only through a model row: a bare `azure/x` or `ollama/x` from a client is
+   a 404 (no empty base URL, no localhost reach without a configured model).
