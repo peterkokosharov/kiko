@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
-"""kiko_lite must stay stdlib + kikolib + kiko_lite only (never litellm) and parse on Python 3.11."""
+# AI models: claude-opus-5-5
+"""kiko_lite and kiko_runtime_lib (kiko-lite serve is assembled from it) must stay stdlib + kikolib + kiko_lite +
+kiko_runtime_lib only (never litellm) and parse on Python 3.11."""
 import ast
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2] / "kiko_lite"
-FILES = sorted(ROOT.rglob("*.py"))
+GW = Path(__file__).resolve().parents[2]
+ROOT = GW / "kiko_lite"
+# kiko_runtime_lib is missing in an old unpacked zip; then only kiko_lite is checked
+FILES = sorted(ROOT.rglob("*.py")) + sorted((GW / "kiko_runtime_lib").rglob("*.py"))
 
 
 def test_files_exist():
@@ -20,7 +24,7 @@ def test_parse_py311():
 
 
 def test_imports_allowed():
-    allowed = set(sys.stdlib_module_names) | {"kikolib", "kiko_lite"}
+    allowed = set(sys.stdlib_module_names) | {"kikolib", "kiko_lite", "kiko_runtime_lib"}
     for f in FILES:
         for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
             mods = []
