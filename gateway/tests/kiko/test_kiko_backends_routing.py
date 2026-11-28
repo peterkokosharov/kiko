@@ -274,3 +274,13 @@ def test_e2e_models_listing_fields(wired):
     assert by_id["claude-personal/opus"]["kiko_upstream"] == "opus"
     assert by_id["opus"]["kiko_alias"] == "opus" and by_id["opus"]["kiko_backend"] == "claude-comp"
     assert all(v not in json.dumps(body) for v in SECRETS.values())
+
+
+def test_alias_equal_to_a_keyword_keeps_class_routing_unless_it_is_an_account_alias(tmp_path, store):
+    db = kdb.Database(tmp_path / "k.db")
+    db.upsert_model("sonnet", "nvidia/slow", "NVIDIA_API_KEY", None, "SONNET", 100, status="ok")
+    db.upsert_model("better", "nvidia/fast", "NVIDIA_API_KEY", None, "SONNET", 10, status="ok")
+    db.upsert_model("kimi-sonnet", "nvidia/kimi", "NVIDIA_API_KEY", None, "SONNET", 200, status="ok")
+    res = DBResolver(Catalog(db, 0.0), {})
+    assert res("sonnet") == ("db/better", "fast")  # v12: the class wins for a keyword alias
+    assert res("kimi-sonnet") == ("db/kimi-sonnet", "kimi")  # contains a keyword: the alias (rule 1)

@@ -486,6 +486,17 @@ class DBResolver:
                 return [hit]
         raise _err(404, "model_not_found", f"{model[:100]} (backend {b['name']} has no enabled model {upstream[:80]})")
 
+    @staticmethod
+    def _keyword_alias(snap: Snapshot, info: ModelInfo, model: str) -> bool:
+        """True for an alias that IS a class keyword (``opus``) on a row that is not an account alias of a vendor
+        backend: it keeps v12's class routing ("as today"), so a catalog whose ``opus`` row has a worse priority
+        than another OPUS model routes exactly as before. Account aliases (``opus`` on claude-comp) are rule 1."""
+        ml = model.strip().lower()
+        if not any(kw == ml for _, kw in snap.classes):
+            return False
+        vendor = (info.backend or {}).get("vendor")
+        return not (vendor and ml in B.ACCOUNT_ALIASES.get(vendor, ()))
+
     def _named(self, snap: Snapshot, name: str) -> list[tuple[str, str]]:
         """An alias glob's target: an alias (rules of step 1), else the direct ``provider/model`` form."""
         info = snap.by_alias.get(name) or snap.by_lower.get(name.strip().lower())
@@ -494,12 +505,13 @@ class DBResolver:
         hit = lite.split_target(name)
         return [hit] if hit else []
 
-    def resolve(self, model: str) -> list[tuple[str, str]]:
+    def resolve(self, model: str, single: bool = False) -> list[tuple[str, str]]:
         """Ordered targets for ``model`` (failover order for a class), [] = unknown; ``HTTPError`` for a known
-        backend that cannot serve it (404 / 409)."""
+        backend that cannot serve it (404 / 409). ``single``: the one target ``__call__`` gives (for a class the
+        best ok / unknown row, never an error row; none: the direct name), as before v13."""
         snap = self.catalog.snapshot()
         info = snap.by_alias.get(model) or snap.by_lower.get(model.strip().lower())
-        if info is not None:
+        if info is not None and not self._keyword_alias(snap, info, model):
             return self._alias(snap, info)
         prefix, sep, rest = model.partition("/")
         if sep and prefix in snap.backends:
@@ -511,6 +523,11 @@ class DBResolver:
         for name, kw in snap.classes:
             if kw in ml:
                 rows = snap.ranked(name)
+                if single:
+                    best = next((m for m in rows if m.row["status"] in ("ok", "unknown")), None)
+                    if best is not None:
+                        return [self._target(best)]
+                    break
                 if rows:
                     ranked = [self._target(m) for m in rows]
                     if all(m.row["status"] == "error" for m in rows):
@@ -523,7 +540,7 @@ class DBResolver:
         return [hit] if hit else []
 
     def __call__(self, model: str) -> tuple[str, str] | None:
-        hits = self.resolve(model)
+        hits = self.resolve(model, single=True)
         return hits[0] if hits else None
 
     def candidates(self, model: str) -> list[tuple[str, str]]:

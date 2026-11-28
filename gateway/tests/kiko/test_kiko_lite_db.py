@@ -412,7 +412,7 @@ def test_resolver_order_alias_then_class_then_env_then_name(db):
     r, prov, _ = make(db, {"ANTHROPIC_DEFAULT_FABLE_MODEL": "nim", "ANTHROPIC_DEFAULT_OPUS_MODEL": "tiny"})
     assert r("claude-sonnet-4") == ("db/tiny", "t")
     assert r("claude-opus-4") == ("db/nim", "m")  # class beats env
-    assert r("claude-fable-1") == ("db/nim", "m")  # no FABLE model: env
+    assert r("claude-fable-1") is None  # no FABLE model: v13 no longer reads ANTHROPIC_DEFAULT_<CLASS>_MODEL
     assert r("gem") == ("db/gem", "gemini-3.8-flash")  # direct alias name
     assert r("groq/direct-id") == ("groq", "direct-id")  # direct provider/model form
     assert r("nonexistent") is None

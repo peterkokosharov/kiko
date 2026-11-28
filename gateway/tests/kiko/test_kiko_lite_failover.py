@@ -536,11 +536,10 @@ def test_class_fallback_when_all_class_models_are_error(world):
     pn = [(f"db/{x}", f"acme/{x}-model") for x in "abcd"]
     assert DBResolver(cat, {}).candidates("claude-haiku-9") == pn  # nothing else to offer
     r = DBResolver(cat, {"ANTHROPIC_DEFAULT_HAIKU_MODEL": "openai/gpt-x"})
-    assert r("claude-haiku-9") == ("openai", "gpt-x")
-    assert r.candidates("claude-haiku-9") == [("openai", "gpt-x")] + pn  # before the error rows
+    assert r("claude-haiku-9") is None  # v13: the env rule is gone (doctor env_default_ignored)
+    assert r.candidates("claude-haiku-9") == pn  # the error rows only, no env target in front
     world.db.set_status("c", "ok")  # one usable class model: the normal ranking
     assert r.candidates("claude-haiku-9")[0] == ("db/c", "acme/c-model")
-    assert ("openai", "gpt-x") not in r.candidates("claude-haiku-9")
     world.db.set_status("c", "error")
     r2 = DBResolver(cat, {"ANTHROPIC_DEFAULT_HAIKU_MODEL": "a"})  # env names a class model: no duplicate
     assert r2.candidates("claude-haiku-9") == pn

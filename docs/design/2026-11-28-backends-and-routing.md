@@ -484,6 +484,13 @@ left a choice open, this is what was done and why:
    gets the full backend scrub (it is a backend child too).
 10. **Launchers.** `kiko-lite account-launchers [--dir DIR]` writes them (default: the app folder of a portable
     install, else `<home>/bin`). Hooking it into the installer / uninstaller is left for the next install change.
+12. **Alias equal to a class keyword.** Sec. 1.3 says such an alias "wins over class routing, as today", but in
+    v12 the class won (`opus` went to the best OPUS model, not the `opus` row). Implemented: an alias that *is* a
+    class keyword keeps v12's class routing, except an account alias on a vendor backend (`opus` on
+    `claude-comp`), which is rule 1 and follows the account switch. An alias that only *contains* a keyword
+    (`kimi-sonnet`) is rule 1. This keeps today's catalogs routing as before (tested with the 2026-11-26 shape).
+13. **`__call__` vs `candidates`.** The single target (used for model limits and `/v1/models`) is, for a class,
+    the best ok / unknown row as in v12; `candidates` (the request path) gives the whole profile-pure chain.
 11. **Not verified live (needs the owner's machine or network):** OpenCode Zen streaming and tool calls; the
     real cgw under the supervisor with `CLAUDE_CONFIG_DIR`; `claude-personal auth login` through the launcher.
 
