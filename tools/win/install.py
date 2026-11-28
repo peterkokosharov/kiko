@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Claude Sonnet 5.5
+# LLM: Claude Sonnet 5.5, claude-opus-5-5
 """Portable installer.
 
     python -I tools/win/install.py kikolib [--dest DIR]
@@ -90,7 +90,10 @@ def install_kiko(dest: Path, rex_src: Path | None = None, kikolib: Path | None =
         raise SystemExit(f"kikolib is not installed ({kikolib}); run: install.py kikolib")
     rex = Path(rex_src or Path.home() / "rex")
     gateway = rex_show(rex, "scripts/claude_cli_gateway.py")
-    procutil = rex_show(rex, "runtimelib/procutil.py")
+    try:  # rex moved it to ai_runtime_rex/core/ (2026-11); older rex commits have runtimelib/
+        procutil = rex_show(rex, "ai_runtime_rex/core/procutil.py")
+    except SystemExit:
+        procutil = rex_show(rex, "runtimelib/procutil.py")
     commit = git("rev-parse", "HEAD").decode().strip()
     sys.path.insert(0, str(REPO / "gateway" / "tools"))
     import kiko_lite_bundle  # noqa: E402

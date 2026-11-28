@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Claude Sonnet 5.5
+# LLM: Claude Sonnet 5.5, claude-opus-5-5
 """Run: python -I -m unittest discover -s tools/win/tests -t tools/win  (or run this file directly)."""
 import contextlib
 import io
@@ -209,6 +209,18 @@ class InstallKiko(unittest.TestCase):
         self.install()
         self.assertEqual(self.run_py(d / "uninstall.py", "--purge").returncode, 0)
         self.assertFalse(d.exists())
+
+    def test_procutil_from_the_new_rex_layout(self):
+        """rex moved procutil to ai_runtime_rex/core/; the install keeps it at gateway/runtimelib/procutil.py."""
+        g = ["git", "-C", str(self.rex), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        (self.rex / "ai_runtime_rex" / "core").mkdir(parents=True)
+        subprocess.run([*g, "mv", "runtimelib/procutil.py", "ai_runtime_rex/core/procutil.py"], check=True)
+        (self.rex / "ai_runtime_rex" / "core" / "procutil.py").write_text("# new layout procutil\n")
+        subprocess.run([*g, "commit", "-q", "-am", "move"], check=True)
+        self.install_kikolib()
+        self.install()
+        got = (self.dest / "gateway" / "runtimelib" / "procutil.py").read_text()
+        self.assertEqual(got, "# new layout procutil\n")
 
     def test_missing_rex_file_fails_clean(self):
         self.install_kikolib()
