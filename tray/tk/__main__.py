@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Sonnet
+# AI models: claude-sonnet-5-5, claude-opus-5-5
 """``python -m kiko_tk [--url http://127.0.0.1:4001] [--key CLIENT_KEY]``"""
 from __future__ import annotations
 
@@ -41,17 +42,19 @@ def main(argv: list[str] | None = None) -> int:
     a = p.parse_args(argv)
     core = core_module()
     chain, key, url = None, a.key, a.url
+    token = os.environ.get("KIKO_API_TOKEN", "").strip()  # management token (/kiko/v1/*), not the client key
     if core is not None:
         cfg = core.load_config(Path(a.app_dir) if a.app_dir else None)
         if not cfg.port:
             cfg.port = DEFAULT_PORT
         url = url or cfg.base
-        key = key or core.read_token(cfg)
+        token = core.read_token(cfg)  # env KIKO_API_TOKEN, else the token file
+        key = key or token
         if cfg.python and cfg.chain:
             chain = core.ChainOwner(cfg)
     url = url or f"http://127.0.0.1:{DEFAULT_PORT}"
     root = tk.Tk()
-    app = App(root, url, key, chain)
+    app = App(root, url, key, chain, token=token)
     if a.hidden and app.has_tray:
         root.withdraw()
     root.mainloop()

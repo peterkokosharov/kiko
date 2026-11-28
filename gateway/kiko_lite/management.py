@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """Loopback management API of kiko-lite: ``/kiko/v1/*`` for the native tray (docs/API-CONTRACT.md).
 
 The tray's icon and colours come from ``GET /health``; every dialog comes from here. The data is the
@@ -31,6 +32,9 @@ API_VERSION = 1
 _NAME = re.compile(r"[A-Za-z0-9._:-]+\Z")
 _CLASS = re.compile(r"[A-Z0-9_]+\Z")
 _KEY_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}\Z")
+# Enabling a model waits for its test answer at most this long; below the tk tray's 60 s POST timeout, so the tray
+# never gives up (and shows a failure) while the server may still enable the model.
+ENABLE_PING_TIMEOUT = 40.0
 # Common secret shapes, cut down before anything is sent to the tray (which redacts again).
 _SECRET = re.compile(r"\b(?:sk-|rk-|gh[pousr]_|AIza|xox[baprs]-|nvidia_api_)[A-Za-z0-9_\-]{8,}")
 
@@ -132,7 +136,9 @@ class ManagementAPI:
         self.db, self.db_path, self.port = db, Path(db_path), port
         self.token, self.env_file, self.page = token, env_file, page
         self.started = time.time()
-        self.pinger: Callable[[str], tuple[bool, str]] = catalog_xml.ping_model  # tests replace it
+        # Enabling pings first; ``install`` wires the gateway's direct probe, tests may replace it.
+        self.pinger: Callable[[str], tuple[bool, str]] = lambda _alias: (False, "no gateway in this process")
+        self.on_change: Callable[[], None] = lambda: None  # ``install``: drop the gateway's cached catalog
 
     @_guarded
     def status(self, req: Request) -> JsonResponse:
@@ -227,6 +233,7 @@ class ManagementAPI:
             if not ok:
                 return _err(409, "ping_failed", f"{name} did not answer a test request ({note}); left disabled")
         self.db.set_enabled(name, want)
+        self.on_change()  # routing sees the change now, not after the catalog TTL
         return JsonResponse({"name": name, "enabled": want})
 
     @_guarded
@@ -302,10 +309,33 @@ class ManagementAPI:
         return JsonResponse({"lines": [_redact(line) for line in out]})
 
 
+def gateway_pinger(app: Any) -> tuple[Callable[[str], tuple[bool, str]], Callable[[], None]]:
+    """(pinger, invalidate) for ``set_enabled``. The pinger sends one minimal request to the model's OWN upstream
+    through the gateway's ``probe`` (no routing): ``/v1/messages`` does not serve a disabled model, and a name that
+    contains a class keyword would be routed to another model of that class. No HTTP request to this same server."""
+    gateway = getattr(app, "gateway", None)
+    catalog = getattr(getattr(app, "health", None), "catalog", None)
+    if gateway is None or catalog is None or not callable(getattr(gateway, "probe", None)):
+        return (lambda _alias: (False, "no gateway in this process")), (lambda: None)
+
+    def ping(alias: str) -> tuple[bool, str]:
+        catalog.invalidate()  # the row as it is now (key / target may have been edited a moment ago)
+        info = catalog.snapshot().by_alias.get(alias)
+        if info is None or info.mapped is None:
+            return False, f"cannot be mapped: {info.error if info is not None else 'unknown model'}"
+        verdict = gateway.probe(info.pname, info.mapped.model_id, timeout=ENABLE_PING_TIMEOUT)
+        if verdict is True:
+            return True, "answered"
+        return False, ("no answer" if verdict is False else "no clear answer (rate limited or an odd reply)")
+
+    return ping, catalog.invalidate
+
+
 def install(app: Any, db: Any, db_path: Path, port: int,
             env_file: Any | None = None, page: Any | None = None, token: str | None = None) -> ManagementAPI:
     """Add the contract routes to ``app``. Returns the handler object (it holds the token)."""
     api = ManagementAPI(db, db_path, port, token or token_for(Path(db_path)), env_file, page)
+    api.pinger, api.on_change = gateway_pinger(app)
     app.route("GET", "/kiko/v1/status")(api.status)
     app.route("GET", "/kiko/v1/models")(api.models)
     app.route("GET", "/kiko/v1/models.xml")(api.models_xml)

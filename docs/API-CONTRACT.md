@@ -67,9 +67,11 @@ still listed, else the first role). Roles: a non-empty list of up to 64 class na
 
 ### POST /kiko/v1/models/{name}/enabled
 Request `{"enabled":true}` (a JSON boolean). Reply `200` `{"name":"haiku-3","enabled":true}`; `404` unknown model; `400`
-not a boolean. Disabling is immediate. Enabling a disabled model first sends one tiny test request to it through kiko
-(same as `enable-model` after an import) and answers `409` `{"error":{"code":"ping_failed","message":"... left disabled"}}`
-when it does not answer; the model then stays disabled. Used by the tk tray "Edit models" tab.
+not a boolean or not JSON. Disabling is immediate. Enabling a disabled model first sends one minimal request
+(`max_tokens` 1) straight to that model's own upstream through the gateway's probe (no routing, so the model's own
+target is tested even while it is disabled; at most 40 s; shown in billing with route `probe`) and answers `409`
+`{"error":{"code":"ping_failed","message":"... left disabled"}}` when it does not answer 200 (also on 429 or an odd
+reply); the model then stays disabled. Used by the tk tray "Edit models" tab (its POST timeout is 60 s).
 
 ### GET /kiko/v1/keys
 Names and presence only:

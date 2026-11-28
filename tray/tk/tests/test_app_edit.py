@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
+# AI models: claude-opus-5-5
+"""The "Edit models" tab inside the real Tk window: polls keep unsaved edits, Save runs off the Tk thread and
+reports through the queue, a second Save / Cancel while saving is refused, management calls use the token.
+
+Skipped where Tk cannot open a window. Run from the repo root: python -I -m unittest discover -s tray/tk/tests -t tray
+"""
+import sys
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tk import app as tkapp  # noqa: E402
+from tk import client  # noqa: E402
+
+try:
+    import tkinter as tk
+    _root = tk.Tk()
+    _root.destroy()
+    HAVE_TK = True
+except Exception:  # no display / no Tk
+    HAVE_TK = False
+
+STATUS = {"models": [
+    {"alias": "opus", "class": "OPUS", "roles": ["OPUS"], "enabled": True},
+    {"alias": "fast", "class": "HAIKU", "roles": ["HAIKU"], "enabled": False},
+]}
+
+
+@unittest.skipUnless(HAVE_TK, "Tk cannot open a window here")
+class EditTab(unittest.TestCase):
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.withdraw()
+        with mock.patch.object(tkapp.threading, "Thread"):  # no poll worker: the test feeds the status itself
+            self.app = tkapp.App(self.root, "http://127.0.0.1:9", key="client-key", token="mgmt-token")
+        self.app.has_tray = False
+        self.app._edit_refresh(STATUS)
+
+    def tearDown(self):
+        self.app.stop.set()
+        for job in self.root.tk.splitlist(self.root.tk.call("after", "info")):
+            self.root.after_cancel(job)  # the pending _drain
+        self.root.destroy()
+
+    def pump(self, until, limit=5.0):
+        end = time.monotonic() + limit
+        while time.monotonic() < end and not until():
+            self.root.update()
+            time.sleep(0.02)
+
+    def test_a_poll_does_not_overwrite_an_unsaved_edit(self):
+        self.app.edit_rows["fast"][1].set(True)
+        self.app._edit_refresh(STATUS)  # the next poll still says disabled
+        self.assertTrue(self.app.edit_rows["fast"][1].get())
+        self.assertEqual(self.app.edit_state.dirty_aliases(), ["fast"])
+
+    def test_save_runs_off_the_tk_thread_uses_the_token_and_reports_through_the_queue(self):
+        seen = []
+        gate = threading.Event()
+
+        def post(base, path, body, key="", timeout=60.0):
+            seen.append((threading.current_thread() is threading.main_thread(), path, body, key))
+            gate.wait(5)
+            return {}
+
+        self.app.edit_rows["fast"][1].set(True)
+        with mock.patch.object(client, "post_json", post):
+            self.app.edit_save()
+            self.assertTrue(self.app.edit_busy)
+            self.app.edit_save()  # a second click while the first save runs: refused, no second save
+            self.app.edit_cancel()  # Cancel while saving: refused (it would claim nothing was written)
+            self.assertIn("saving", self.app.edit_msg.get())
+            gate.set()
+            self.pump(lambda: not self.app.edit_busy)
+        self.assertFalse(self.app.edit_busy)
+        self.assertEqual(seen, [(False, "/kiko/v1/models/fast/enabled", {"enabled": True}, "mgmt-token")])
+        self.assertEqual(self.app.edit_msg.get(), "1 model changed")
+
+    def test_a_refused_enable_is_reported(self):
+        def post(base, path, body, key="", timeout=60.0):
+            raise client.Unreachable("fast did not answer a test request (no answer); left disabled")
+
+        self.app.edit_rows["fast"][1].set(True)
+        with mock.patch.object(client, "post_json", post):
+            self.app.edit_save()
+            self.pump(lambda: not self.app.edit_busy)
+        self.assertIn("0 models changed; fast: fast did not answer", self.app.edit_msg.get())
+
+
+if __name__ == "__main__":
+    unittest.main()

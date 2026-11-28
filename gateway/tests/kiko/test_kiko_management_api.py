@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """The tray's /kiko/v1/* contract: token, exact reply shapes, names-only keys, redacted logs."""
 import http.client
 import json
@@ -168,3 +169,34 @@ def test_set_enabled_disable_needs_no_ping_and_bad_input_is_refused(srv):
     assert _get(s, "/kiko/v1/models/nope/enabled", method="POST", body=json.dumps({"enabled": False}))[0] == 404
     assert _get(s, "/kiko/v1/models/fast/enabled", method="POST", body=json.dumps({"enabled": True}),
                 headers={"Content-Type": "application/json"})[0] == 401
+
+
+def test_enable_probes_the_exact_model_directly_even_while_it_is_disabled(tmp_path):
+    """Review fix: /v1/messages does not serve a disabled model (404), and a name with a class keyword would be
+    routed to ANOTHER model of the class; so the default pinger must probe the row's own upstream directly."""
+    db = Database(tmp_path / "kiko.db")
+    db.upsert_model("slow", "nvidia/mistral-large-4-1t-a52b", "NVIDIA_API_KEY",
+                    model_class="SONNET", status="error", enabled=False)
+    db.upsert_model("fast", "gemini/gemini-flash-lite-latest", "GEMINI_API_KEY", model_class="HAIKU", status="ok")
+    db.upsert_model("my-haiku", "nvidia/some-small-model", "NVIDIA_API_KEY", model_class="HAIKU", enabled=False)
+    app = build_db_app(db, None, secret=lambda n: None, auth=False)
+    calls, verdicts = [], [False, None, True, True]
+    app.gateway.probe = lambda pname, upstream, timeout=None: (calls.append((upstream, timeout)), verdicts.pop(0))[1]
+    management.install(app, db, tmp_path / "kiko.db", 4000, token=TOKEN)
+    s = server.Server(app, port=0).start()
+    try:
+        url, on = "/kiko/v1/models/slow/enabled", json.dumps({"enabled": True})
+        for _ in range(2):  # False = broken, None = no verdict (429 / odd answer): both refused
+            status, body = _get(s, url, method="POST", body=on)
+            assert status == 409 and body["error"]["code"] == "ping_failed", body
+            assert not db.get_model("slow")["enabled"]
+        status, body = _get(s, url, method="POST", body=on)
+        assert status == 200 and db.get_model("slow")["enabled"], body
+        assert calls[0] == ("mistral-large-4-1t-a52b", management.ENABLE_PING_TIMEOUT), calls
+        assert _get(s, "/kiko/v1/models/my-haiku/enabled", method="POST", body=on)[0] == 200
+        assert calls[-1][0] == "some-small-model", calls  # not the class's best model (gemini)
+        assert len(calls) == 4
+        assert _get(s, url, method="POST", body="not json")[0] == 400
+    finally:
+        s.stop()
+

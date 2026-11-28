@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Sonnet
+# AI models: claude-sonnet-5-5, claude-opus-5-5
 """The tkinter window (ttk.Notebook, one tab per kiko web-UI panel) and the optional Tk 9 tray icon.
 
 Network calls run in ONE worker thread; results reach the Tk loop through a queue drained with ``after``.
@@ -60,9 +61,12 @@ def make_icon(root: tk.Misc, color: str, size: int = 16) -> tk.PhotoImage:
 
 
 class App:
-    def __init__(self, root: tk.Tk, base: str, key: str = "", chain: Any = None) -> None:
-        """chain: optional kiko_tray_core.ChainOwner; None = no Start/Stop."""
+    def __init__(self, root: tk.Tk, base: str, key: str = "", chain: Any = None, token: str = "") -> None:
+        """chain: optional kiko_tray_core.ChainOwner; None = no Start/Stop. key: client key (panels);
+        token: management token (/kiko/v1/*: classes, Edit models); "" = use the key."""
         self.root, self.base, self.key = root, base.rstrip("/"), key
+        self.token = token or key
+        self.edit_done: queue.Queue[str] = queue.Queue()  # result line of a finished Save (from its thread)
         self.chain = chain
         self.q: queue.Queue[tuple[dict[str, Any] | None, str]] = queue.Queue()
         self.notes: queue.Queue[str] = queue.Queue()  # one-line results of Start/Stop
@@ -117,7 +121,7 @@ class App:
         while not self.stop.is_set():
             self.q.put(poll(self.base, self.key))
             try:  # all class names for the roles list box (a class without models would not show otherwise)
-                data = client.get_json(self.base, "/kiko/v1/classes", self.key)
+                data = client.get_json(self.base, "/kiko/v1/classes", self.token)
                 self.edit_classes = [c["name"] for c in data.get("classes", []) if isinstance(c, dict) and c.get("name")]
             except (client.Unreachable, client.AuthNeeded, AttributeError):
                 pass
@@ -132,6 +136,11 @@ class App:
                     latest = self.q.get_nowait()
                 except queue.Empty:
                     break
+            try:
+                self._edit_saved(self.edit_done.get_nowait())
+                latest = None  # a poll queued during the save may predate it; the save woke a fresh one
+            except queue.Empty:
+                pass
             if latest is not None:
                 self.show(*latest)
             try:
@@ -226,6 +235,8 @@ class App:
         return st.dirty()
 
     def edit_cancel(self) -> None:
+        if self.edit_busy:
+            return  # a save is running; its result line follows
         if self.edit_state is not None:
             self.edit_state.reset()
         self.edit_state = None  # the next poll rebuilds the panel from the DB
@@ -233,17 +244,20 @@ class App:
         self.wake.set()
 
     def edit_save(self) -> None:
+        if self.edit_busy:
+            return  # one save at a time; the running one owns the edit state
         if self.edit_state is None or not self._edit_collect():
             self.edit_msg.set("nothing changed")
             return
-        state, base, key = self.edit_state, self.base, self.key
+        state, base, key = self.edit_state, self.base, self.token
         self.edit_busy = True
         self.edit_msg.set("saving ... (enabling a model pings it first)")
 
         def work() -> None:
             n, errs = state.save(lambda path, body: client.post_json(base, path, body, key))
             text = f"{n} model{'s' if n != 1 else ''} changed" + (f"; {' | '.join(errs)}" if errs else "")
-            self.root.after(0, lambda: self._edit_saved(text))
+            self.edit_done.put(text)  # Tk is only touched from the Tk thread (_drain)
+            self.wake.set()
 
         threading.Thread(target=work, daemon=True).start()
 
