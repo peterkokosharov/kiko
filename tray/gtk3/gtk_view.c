@@ -102,7 +102,12 @@ static void create_tray_icon(void)
 
 /* ---------------------------------------------------------------- kt_view: state, menu, notify */
 
-static void v_bind(void *ctx, const kt_events *e) { (void)ctx; g_events = e; }
+static void v_bind(void *ctx, const kt_events *e)
+{
+    (void)ctx;
+    g_events = e;
+    gtk_edit_set_events(e);
+}
 
 static int v_claim_single_instance(void *ctx)
 {
@@ -173,6 +178,8 @@ static void spawn_quiet(char **argv)
                        NULL, &err))
         g_clear_error(&err);
 }
+
+static void v_show_models_edit(void *ctx, const kt_edit *e, int focus) { (void)ctx; gtk_edit_show(e, focus); }
 
 static void v_notify(void *ctx, const char *text)
 {
@@ -369,6 +376,7 @@ int gtk_view_create(kt_view *out)
     out->post_to_ui = v_post_to_ui;
     out->run = v_run;
     out->quit = v_quit;
+    out->show_models_edit = v_show_models_edit;
     return 0;
 }
 
@@ -376,6 +384,8 @@ void gtk_view_destroy(void)
 {
     int i;
     g_events = NULL;   /* the presenter is already freed: no callbacks while closing */
+    gtk_edit_set_events(NULL);
+    gtk_edit_close();
     while (g_dialogs) gtk_widget_destroy(g_dialogs->win);   /* the destroy handler unlinks it */
 #ifdef KT_HAVE_XAPP
     if (g_xicon) { xapp_status_icon_set_visible(g_xicon, FALSE); g_object_unref(g_xicon); g_xicon = NULL; }
