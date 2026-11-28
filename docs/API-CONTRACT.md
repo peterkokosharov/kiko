@@ -154,6 +154,30 @@ Names are environment-variable names (`[A-Za-z_][A-Za-z0-9_]*`, max 64). Any oth
 {"lines":["2026-10-30 10:00:01 started","2026-10-30 10:00:02 request ok"]}
 ```
 
+### Schema v13: backends, models, accounts (docs/design/2026-11-28-backends-and-routing.md)
+
+Same rules (loopback + management token). Errors: `{"error": {"code", "message"}}`; codes include `bad_name`,
+`bad_url`, `bad_kind`, `bad_launcher`, `bad_port`, `bad_profile`, `bad_key_ref`, `key_profile_mismatch`,
+`key_source_not_allowed`, `not_confidential`, `config_dir_not_allowed` (400), `exists`, `in_use`,
+`backend_disabled`, `not_managed`, `no_supervisor`, `not_running`, `not_started_by_kiko` (409), `not_found` (404).
+
+| route | body / reply |
+|---|---|
+| `GET /kiko/v1/backends` | `{"backends":[{name, kind, provider_type, base_url, quirks, managed, launcher, port, config_dir, autostart, auth, key_ref, key_present, key_legacy, allow_env_keys, confidential_ok, vendor, profile, enabled, status, status_at, status_error, status_ms, pid, models, note, sort}]}` |
+| `POST /kiko/v1/backends` | `{name, ...fields}` or `{name, "from_catalogue": true, ...overrides}`; 201 + the backend |
+| `POST /kiko/v1/backends/{name}` | partial update; a rename is refused |
+| `POST /kiko/v1/backends/{name}/delete` | `{}` (409 `in_use` while models use it) or `{"models": "disable"}` |
+| `POST /kiko/v1/backends/{name}/test` | `{name, ok, ms, status, error, upstream_models:[...]}` (one `GET <base>/models`) |
+| `POST /kiko/v1/backends/{name}/start` / `stop` | managed backends only: `{name, pid, running, adopted}` |
+| `POST /kiko/v1/models` | `{alias, backend, upstream_model, roles, key_ref?, confidential_ok?, context_window?, max_output?}`; added **disabled** (enable pings first) |
+| `POST /kiko/v1/models/{name}` | partial: alias (rename), backend / upstream_model (the model is disabled), key_ref, roles, confidential_ok, context_window, max_output, priority |
+| `POST /kiko/v1/models/{name}/delete` | `{name, deleted}` |
+| `GET /kiko/v1/accounts` | `{"accounts":[{vendor, active, aliases, backends:[{name, profile, status, enabled}]}]}` |
+| `POST /kiko/v1/accounts/{vendor}/active` | `{"backend": "claude-personal", "source": "tray"?}`; 400 wrong vendor, 409 disabled; logged |
+
+`GET /kiko/v1/models` keeps every field above and adds `alias`, `backend`, `upstream_model`, `full_id`,
+`profile`, `confidential_ok`, `backend_status`, `key_legacy`. `POST .../key_ref` accepts `/<profile>/NAME`.
+
 ## Tray behaviour that depends on the contract
 
 | Situation | What the user sees |

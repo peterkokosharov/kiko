@@ -9,6 +9,27 @@ Release tags so far exist only for the libraries (`kikolib-v0.2.1`, `pkgkit-v0.1
 
 ## Unreleased (next version, planned 0.4.0)
 
+### Added: backends and routing (schema v13, phase 1)
+
+- Schema v13: `backends` table; models gain `backend`, `upstream_model`, `confidential_ok`. The migration from
+  v12 only adds: one backend per provider (FREE only for nvidia, groq, gemini, openrouter), the Claude CLI gateway
+  rows become `claude-comp` (aliases unchanged), class REVIEWER, record in `settings` `migration.v13.backends`.
+  v12 kiko still opens a v13 file.
+- Routing: alias -> full id `<backend>/<upstream>` (never falls through) -> globs / classes / direct.
+  `haiku` / `sonnet` / `opus` follow the active Anthropic account (`account.active.anthropic`, manual switch).
+  Chains keep one profile; FREE and `confidential_ok = 0` never join a WORK chain.
+- Key references `/<profile>/NAME` (keystore `KIKO/<PROFILE>/NAME`, legacy fallback, `kiko-lite move-keys`).
+- Management API for backends, v13 models and accounts; BackendSupervisor (cgw launcher, config folder only
+  `<home>/sessions/<backend>`); CLI `backends`, `add-backend`, `start-backend`, `stop-backend`, `account`,
+  `account-launchers`, `move-keys`, `add-model --backend/--upstream`; tk tray: Model list, Backends, Accounts.
+- Backend children and `kiko_chain.py` no longer pass `ANTHROPIC_*`, `CLAUDE_CODE_OAUTH_TOKEN`,
+  `CLAUDE_CODE_USE_*`, `OPENAI_*`, Codex/Gemini/Google keys, GitHub tokens or `CLAUDE_CONFIG_DIR` on.
+- OpenRouter is a built-in provider again.
+
+### Removed (v13)
+
+- The `ANTHROPIC_DEFAULT_<CLASS>_MODEL` routing fallback of the DB resolver (doctor `env_default_ignored`).
+
 ### Policy: upstream = OpenAI chat-completions format only
 
 kiko talks **only the OpenAI chat-completions format** to upstream providers (owner decision 2026-11-28). The

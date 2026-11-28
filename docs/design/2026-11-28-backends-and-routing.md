@@ -4,7 +4,7 @@
 
 # kiko backends and routing (LiteLLM style) - design
 
-Status: design only, 2026-11-28, revised after an independent review the same day. No code changed. Owner decision:
+Status: design 2026-11-28, revised after an independent review the same day; phase 1 implemented the same day (sec. 10). Owner decision:
 instead of "session auth" (docs/design/2026-11-28-session-auth.md, now parked), kiko lets the user **register
 backends** - local CLI gateways, remote OpenAI-compatible endpoints, API-key providers - and **routes** to them.
 Every model is addressable as `<backend>/<upstream>` and by a short alias, like LiteLLM's `model_name` ->
@@ -441,6 +441,51 @@ design does not change that answer.
 ## 9. Questions for the owner
 
 None open: front-door profile = one master key (sec. 2.3); UX = variant A (sec. 5).
+
+## 10. Implementation notes (P1, 2026-11-28)
+
+Phase 1 is built (commits after 057875a, branch main). Where the code differs from the text above, or the text
+left a choice open, this is what was done and why:
+
+1. **FREE in class routing.** Taken literally, "the chain takes the profile of the best candidate" lets a WORK
+   class request fall into FREE as soon as the WORK rows report `error` (status ranks before priority, as in v12).
+   That contradicts "no automatic fallback into FREE". Implemented: FREE rows are class candidates only for
+   REVIEWER, or when no other profile has a candidate (a pure FREE home setup keeps working); the best candidate
+   of that pool sets the chain's profile. Rows of other profiles (WORK vs PERSONAL vs NULL) still compete by
+   status and priority as in v12.
+2. **Full id on a built-in provider backend.** `nvidia/<unlisted id>` kept working before v13 (static
+   `provider/model` form). Kept: a `kind = provider` backend whose name is its provider type answers an unlisted
+   upstream with its own static entry (same provider, so no fall-through elsewhere); every other backend
+   (`claude-personal/unknown`) is 404 `model_not_found`. 503 `backend_down` is not raised in P1: a `down`
+   backend's rows go to the end of a chain, a single target is still tried (it may have recovered).
+3. **claude-comp autostart vs kiko_chain.** `kiko_chain.py` still starts the gateway on 4100 itself. The
+   supervisor finds the port answering and *adopts* it (checks it, never stops it). Autostart and the 30 s health
+   loop run only in `serve_forever` (the app), not in an embedded `Server.start()`, unless
+   `Config(backends_autostart=True)`. External backends are tested only on request (no traffic to remote
+   providers every 30 s).
+4. **kikolib unchanged.** kikolib is pinned at 0.2.1 (copied by other projects with SHA256SUMS). The profile
+   keystore targets (`KIKO/<PROFILE>/NAME`, keychain service `KIKO/<PROFILE>`, libsecret attribute `profile`;
+   kwallet/dcop and other stores: entry `<PROFILE>/<NAME>`) live in `kiko_lite/keys.py` on top of kikolib's
+   store objects, until a kikolib release takes them over.
+5. **Key move.** "Move keys to profile folders" is the CLI `kiko-lite move-keys` (local, read-back before the
+   legacy entry is deleted), not a tray button yet (P2 with the other trays).
+6. **Migration details.** The `cgw` providers row becomes no backend of its own (its rows make `claude-comp`);
+   provider aliases (`google`, `nvidia_nim`) map to their canonical backend; a custom provider name with `_`
+   (not a valid backend name) gets no backend, its rows get `custom-<host>`. `account.active.anthropic` is set
+   only when `claude-comp` exists. The record `migration.v13.backends` is written for upgrades (not for a brand-new
+   empty file). REVIEWER joins the default class list (`DEFAULT_CLASSES`). A model created through the v13 API
+   keeps `key_ref` NULL (= the backend's key); migrated rows keep their v11 `key_ref`.
+7. **Legacy columns of new rows.** Non-provider backends write `openai/<upstream>` + the backend base (valid for
+   LiteLLM and v12 kiko); built-in providers write `<provider>/<upstream>`.
+8. **Config folder on Windows.** The sessions folder is made private with `icacls /inheritance:r /grant:r
+   <USERNAME>:(OI)(CI)F`, best effort and only when kiko creates it; the token-path rule refuses a home outside
+   `%USERPROFILE%` / `%LOCALAPPDATA%` / `%APPDATA%`.
+9. **kiko_chain gateway env.** Besides kiko-lite's env, the gateway child that `kiko_chain.py` starts itself
+   gets the full backend scrub (it is a backend child too).
+10. **Launchers.** `kiko-lite account-launchers [--dir DIR]` writes them (default: the app folder of a portable
+    install, else `<home>/bin`). Hooking it into the installer / uninstaller is left for the next install change.
+11. **Not verified live (needs the owner's machine or network):** OpenCode Zen streaming and tool calls; the
+    real cgw under the supervisor with `CLAUDE_CONFIG_DIR`; `claude-personal auth login` through the launcher.
 
 ## Sources
 

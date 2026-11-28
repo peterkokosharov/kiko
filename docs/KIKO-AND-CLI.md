@@ -203,6 +203,24 @@ Layka is a Turbo Vision TUI, so it needs a real terminal (it was started success
 - **Codex CLI** — plain `codex` uses its own OpenAI models; use `codex-in-kiko` for kiko.
 - **OpenCode** — keeps its configured default model; `kiko/...` is available when selected.
 
+## Two Claude accounts: claude and claude-personal
+
+`claude` stays the company account (the CLI's default folder, the one the `claude-comp` backend uses).
+`kiko-lite account-launchers` writes `claude-personal.cmd` and `claude-personal` (sh) next to the kiko tools
+(`--dir DIR` to choose). They set `CLAUDE_CONFIG_DIR = <kiko home>/sessions/claude-personal` (the folder of the
+`claude-personal` backend), remove `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`,
+`CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CODE_USE_*`, and run the real `claude` with all arguments.
+
+```
+claude-personal auth login          # once
+kiko-lite add-backend claude-personal --from-catalogue --enabled 1
+kiko-lite account anthropic claude-personal    # haiku / sonnet / opus now go to the personal account
+kiko-lite account anthropic claude-comp        # and back
+```
+
+The switch is manual only (tray menu "Anthropic account", the API, or the command above); nothing switches on a
+429. Full ids such as `claude-personal/opus` or `claude-comp/opus` always go to that account.
+
 ## kiko itself
 
 ```bash
