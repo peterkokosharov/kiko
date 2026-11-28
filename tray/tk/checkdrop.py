@@ -1,20 +1,63 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-sonnet-5-5
+# AI models: claude-sonnet-5-5, claude-opus-5-5
 """A drop-down multi-select: a compact field showing the ticked items as text; a click opens a list under it with a
 check box per item. ``CheckModel`` is the Tk-free logic (selection, text, refusal of an empty selection);
-``CheckDrop`` is the widget (Toplevel without a frame, positioned under the field, kept inside the screen).
+``CheckDrop`` is the widget (Toplevel without a frame, positioned under the field, kept inside the work area of the
+monitor the field is on).
 
 Closing: click outside, Esc, Enter, focus loss, or a click on the field again. Keys: Up/Down move, Space toggles.
 """
 from __future__ import annotations
 
+import sys
 import tkinter as tk
 from tkinter import ttk
 from typing import Callable
 
 MAX_ROWS = 8  # more items than this: the list scrolls
 NOT_EMPTY = "a model keeps at least one role"
+
+
+def place(x: int, top: int, bottom: int, w: int, h: int, area: tuple[int, int, int, int]) -> tuple[int, int]:
+    """Where a w x h list goes for a field whose left edge is x and whose top/bottom edges are top/bottom: below the
+    field, else above it, else as high as fits; always inside ``area`` (left, top, right, bottom)."""
+    left, atop, right, abottom = area
+    if bottom + h <= abottom:
+        y = bottom
+    elif top - h >= atop:
+        y = top - h
+    else:
+        y = max(atop, abottom - h)
+    return max(left, min(x, right - w)), y
+
+
+def work_area(widget: tk.Misc, x: int, y: int) -> tuple[int, int, int, int]:
+    """Work area (without the taskbar) of the monitor that holds point x, y. Windows asks the OS (several monitors,
+    any layout); elsewhere the Tk screen size (on X11 the whole virtual screen)."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class MonitorInfo(ctypes.Structure):
+                _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                            ("dwFlags", wintypes.DWORD)]
+
+            user32 = ctypes.WinDLL("user32")
+            user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+            user32.MonitorFromPoint.restype = wintypes.HANDLE
+            user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(MonitorInfo)]
+            user32.GetMonitorInfoW.restype = wintypes.BOOL
+            mon = user32.MonitorFromPoint(wintypes.POINT(x, y), 2)  # MONITOR_DEFAULTTONEAREST
+            info = MonitorInfo()
+            info.cbSize = ctypes.sizeof(info)
+            if mon and user32.GetMonitorInfoW(mon, ctypes.byref(info)):
+                r = info.rcWork
+                return r.left, r.top, r.right, r.bottom
+        except (OSError, AttributeError, ValueError):
+            pass
+    return 0, 0, widget.winfo_screenwidth(), widget.winfo_screenheight()
 
 
 class CheckModel:
@@ -57,11 +100,17 @@ class CheckDrop(ttk.Frame):
         self.button = ttk.Button(self, textvariable=self.var, width=width, command=self.toggle_popup)
         self.button.pack(fill="x")
         self.button.bind("<Down>", lambda _e: self.open())
+        # A mouse click on the field first activates the main window, so FocusOut may close the list before the
+        # button command runs on release; the state at press time decides (else the click would reopen it).
+        self.button.bind("<ButtonPress-1>", lambda _e: self._pressed(), add="+")
+        self.button.bind("<ButtonRelease-1>", lambda _e: self.after_idle(self._released), add="+")
+        self._press_open: bool | None = None
         self.popup: tk.Toplevel | None = None
         self.rows: list[tk.Checkbutton] = []
         self.vars: list[tk.BooleanVar] = []
         self.cursor = 0
         self._canvas: tk.Canvas | None = None
+        self._scrollbar: ttk.Scrollbar | None = None
         self._bind_id = ""
         self.bind("<Destroy>", lambda e: self.close() if e.widget is self else None)
 
@@ -91,8 +140,15 @@ class CheckDrop(ttk.Frame):
             self.on_change()
 
     # ---- popup ----------------------------------------------------------------------------------
+    def _pressed(self) -> None:
+        self._press_open = self.popup is not None
+
+    def _released(self) -> None:
+        self._press_open = None
+
     def toggle_popup(self) -> None:
-        self.close() if self.popup else self.open()
+        was_open, self._press_open = (self.popup is not None if self._press_open is None else self._press_open), None
+        self.close() if was_open else self.open()
 
     def open(self) -> None:
         if self.popup or not self.model.items:
@@ -105,10 +161,10 @@ class CheckDrop(ttk.Frame):
         outer.pack(fill="both", expand=True)
         body = outer
         n = len(self.model.items)
-        self._canvas = None
+        self._canvas = self._scrollbar = None
         if n > MAX_ROWS:
             canvas = self._canvas = tk.Canvas(outer, highlightthickness=0, background="white")
-            sb = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+            sb = self._scrollbar = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
             canvas.configure(yscrollcommand=sb.set)
             sb.pack(side="right", fill="y")
             canvas.pack(side="left", fill="both", expand=True)
@@ -121,20 +177,19 @@ class CheckDrop(ttk.Frame):
                                 activebackground="#dbeafe", command=lambda i=i: self._toggle_item(i))
             cb.pack(fill="x")
             cb.bind("<Enter>", lambda _e, i=i: self._move_to(i))
-            cb.bind("<MouseWheel>", self._wheel)
+            for wheel in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                cb.bind(wheel, self._wheel)
             self.rows.append(cb)
             self.vars.append(v)
         top.update_idletasks()
         rh = self.rows[0].winfo_reqheight()
-        w = max(body.winfo_reqwidth(), self.button.winfo_width()) + (18 if self._canvas else 0)
+        sbw = self._scrollbar.winfo_reqwidth() if self._scrollbar is not None else 0  # grows with the DPI scale
+        w = max(body.winfo_reqwidth() + sbw, self.button.winfo_width()) + 2
         h = rh * min(n, MAX_ROWS) + 2
         if self._canvas is not None:
             self._canvas.configure(scrollregion=(0, 0, body.winfo_reqwidth(), rh * n))
-        x, y = self.button.winfo_rootx(), self.button.winfo_rooty() + self.button.winfo_height()
-        sw, sh = top.winfo_screenwidth(), top.winfo_screenheight()
-        if y + h > sh:  # no room below: open above the field
-            y = max(0, self.button.winfo_rooty() - h)
-        x = max(0, min(x, sw - w))
+        bx, btop = self.button.winfo_rootx(), self.button.winfo_rooty()
+        x, y = place(bx, btop, btop + self.button.winfo_height(), w, h, work_area(top, bx, btop))
         top.geometry(f"{w}x{h}+{x}+{y}")
         top.deiconify()
         top.focus_force()
@@ -145,12 +200,14 @@ class CheckDrop(ttk.Frame):
                         ("<space>", lambda: self._toggle_item(self.cursor))):
             top.bind(key, lambda _e, fn=fn: (fn(), "break")[1])
         top.bind("<FocusOut>", lambda _e: self.after(60, self._lost_focus))
-        top.bind("<MouseWheel>", self._wheel)
+        for wheel in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            top.bind(wheel, self._wheel)
         self._bind_id = self.winfo_toplevel().bind("<ButtonPress-1>", self._outside, add="+")
 
     def _wheel(self, e: tk.Event) -> None:
         if self._canvas is not None:
-            self._canvas.yview_scroll(-1 if e.delta > 0 else 1, "units")
+            up = e.num == 4 or (e.num not in (4, 5) and e.delta > 0)  # X11 wheel = buttons 4/5
+            self._canvas.yview_scroll(-1 if up else 1, "units")
 
     def _lost_focus(self) -> None:
         if self.popup is None:
@@ -202,6 +259,7 @@ class CheckDrop(ttk.Frame):
             pass
         self._bind_id = ""
         self.rows, self.vars = [], []
+        self._canvas = self._scrollbar = None
         try:
             top.destroy()
         except tk.TclError:

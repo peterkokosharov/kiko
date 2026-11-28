@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-sonnet-5-5
+# AI models: claude-sonnet-5-5, claude-opus-5-5
 """The roles drop-down: Tk-free logic (CheckModel) plus the widget in a real Tk window (skipped without one).
 
 Run from the repo root: python -I -m unittest discover -s tray/tk/tests -t tray
@@ -22,6 +22,21 @@ except Exception:  # no display / no Tk
     HAVE_TK = False
 
 ITEMS = ["OPUS", "EYES", "HAIKU"]
+
+
+class Place(unittest.TestCase):
+    AREA = (1280, 0, 2560, 760)  # a second monitor right of the primary one, taskbar at the bottom
+
+    def test_opens_below_the_field_on_the_monitor_of_the_field(self):
+        self.assertEqual(checkdrop.place(1500, 100, 120, 200, 150, self.AREA), (1500, 120))
+
+    def test_kept_inside_the_right_edge_of_its_own_monitor_not_the_primary(self):
+        self.assertEqual(checkdrop.place(2500, 100, 120, 200, 150, self.AREA), (2360, 120))
+        self.assertEqual(checkdrop.place(1270, 100, 120, 200, 150, self.AREA), (1280, 120))
+
+    def test_opens_above_when_no_room_below_and_never_over_the_taskbar(self):
+        self.assertEqual(checkdrop.place(1500, 700, 720, 200, 150, self.AREA), (1500, 550))
+        self.assertEqual(checkdrop.place(1500, 100, 120, 200, 700, self.AREA), (1500, 60))  # fits nowhere: clamped
 
 
 class Model(unittest.TestCase):
@@ -109,6 +124,41 @@ class Widget(unittest.TestCase):
         other.event_generate("<ButtonPress-1>")
         self.root.update()
         self.assertIsNone(self.w.popup)
+
+    def test_a_click_on_the_field_closes_an_open_list_even_after_focus_loss_closed_it(self):
+        # A real click activates the main window first: FocusOut closes the list, then the button command runs.
+        self.w.open()
+        self.root.update()
+        self.w._pressed()  # <ButtonPress-1> on the field while the list is open
+        self.w.close()  # what the FocusOut handler does before the release
+        self.w.toggle_popup()  # the button command on release
+        self.assertIsNone(self.w.popup)
+        self.w._pressed()  # next click with the list closed opens it
+        self.w.toggle_popup()
+        self.assertIsNotNone(self.w.popup)
+        self.w.close()
+        self.w.toggle_popup()  # keyboard (Space on the field): no press recorded, plain toggle
+        self.assertIsNotNone(self.w.popup)
+
+    def test_destroying_the_widget_with_the_list_open_leaves_no_toplevel_or_binding(self):
+        self.w.open()
+        self.root.update()
+        before = self.root.bind("<ButtonPress-1>")
+        self.assertTrue(before)
+        self.w.destroy()
+        self.root.update()
+        self.assertEqual(self.root.bind("<ButtonPress-1>"), "")
+        self.assertEqual([c for c in self.root.winfo_children() if isinstance(c, tk.Toplevel)], [])
+
+    def test_the_scrollbar_width_comes_from_the_scrollbar(self):
+        w = checkdrop.CheckDrop(self.root, [f"C{i}" for i in range(30)], {"C0"}, "C0")
+        w.pack()
+        self.root.update()
+        w.open()
+        self.root.update()
+        rows_w = w.rows[0].master.winfo_reqwidth()
+        self.assertGreaterEqual(w.popup.winfo_width(), rows_w + w._scrollbar.winfo_reqwidth())
+        w.close()
 
     def test_many_items_scroll_and_stay_on_screen(self):
         w = checkdrop.CheckDrop(self.root, [f"C{i}" for i in range(30)], {"C0"}, "C0")

@@ -172,6 +172,7 @@ class App:
     def _edit_tab(self, nb: ttk.Notebook) -> None:
         """Roles as a drop-down with a check box per class, Enabled as a check box per model; nothing is written before Save."""
         self.edit_state: edit.EditState | None = None
+        self.edit_sig = ""  # the poll the panel was built from
         self.edit_rows: dict[str, tuple[checkdrop.CheckDrop, tk.BooleanVar]] = {}
         self.edit_msg = tk.StringVar(value="")
         f = ttk.Frame(nb)
@@ -192,11 +193,20 @@ class App:
         self.edit_busy = False
 
     def _edit_refresh(self, status: dict[str, Any]) -> None:
-        """Rebuild the panel from the poll, but only while the user has no unsaved edit (a poll must not eat them)."""
-        if self.edit_busy or (self.edit_state is not None and self._edit_collect()):
+        """Rebuild the panel from the poll, but only while the user has no unsaved edit (a poll must not eat them), no
+        roles list is open (the user is choosing) and the poll differs from what the panel shows (rows keep their
+        keyboard focus; many models are not rebuilt every 5 s)."""
+        if self.edit_busy or any(dd.popup is not None for dd, _ in self.edit_rows.values()):
+            return
+        if self.edit_state is not None and self._edit_collect():
             return
         classes = [c for c in {m.get("class") for m in model._items(status, "models")} if c]
         classes = sorted(set(classes) | set(self.edit_classes))
+        sig = repr(([(m.get("alias"), m.get("class"), m.get("roles"), m.get("enabled"))
+                     for m in model._items(status, "models")], classes))  # only what the panel shows
+        if self.edit_state is not None and sig == self.edit_sig:
+            return
+        self.edit_sig = sig
         self.edit_state = edit.EditState(model._items(status, "models"), classes)
         for w in self.edit_body.winfo_children():
             w.destroy()

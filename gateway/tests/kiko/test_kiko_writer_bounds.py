@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """TASK #129 part 3 fix 1: the log writer never drops a billing row, its stop is bounded and race-free, deeply
 nested upstream bodies do not crash, and the 503 lingering close stays off the accept thread. Temp DB only."""
 import http.client
@@ -75,7 +76,9 @@ def test_byte_bound_keeps_billing_drops_text(db, gated):
     w = gated.make(max_bytes=1000)
     w.start()
     w(result(1, 5000))  # the thread takes it (and holds it at the gate)
-    assert wait_for(lambda: w.queue.qsize() == 0)
+    # wait for the byte count too: the thread lowers it just AFTER get(), so an empty queue alone is not enough
+    # (under load the next call still saw r1's bytes and dropped r2's text as well)
+    assert wait_for(lambda: w.queue.qsize() == 0 and w._pending == 0)
     w(result(2, 5000))  # empty queue: accepted with its text
     w(result(3, 5000))  # over the byte bound: queued billing-only
     w(result(4, 5000))

@@ -73,6 +73,42 @@ class EditTab(unittest.TestCase):
         self.assertIn("at least one", dd.model.toggle("OPUS"))
         self.assertEqual(self.app.edit_state.dirty_aliases(), [])  # nothing written, state back to stored
 
+    def test_the_field_shows_the_primary_the_save_would_send(self):
+        status = {"models": [{"alias": "opus", "class": "OPUS", "roles": ["OPUS", "HAIKU"], "enabled": True}]}
+        self.app.edit_classes = ["EYES"]
+        self.app.edit_state = None
+        self.app._edit_refresh(status)
+        dd = self.app.edit_rows["opus"][0]
+        self.assertEqual(dd.var.get(), "OPUS, HAIKU")
+        dd.model.toggle("EYES")
+        dd.on_change()
+        dd.model.toggle("OPUS")  # the stored primary goes: the next stored role becomes primary
+        dd.on_change()
+        self.assertEqual(self.app.edit_state.entries["opus"].primary, "HAIKU")
+        self.assertEqual(dd.model.primary, "HAIKU")
+        self.assertEqual(dd.var.get(), "HAIKU, EYES")
+        self.assertEqual(self.app.edit_state.plan()[0][1], {"roles": ["HAIKU", "EYES"], "primary": "HAIKU"})
+
+    def test_a_poll_leaves_an_open_drop_down_alone(self):
+        dd = self.app.edit_rows["opus"][0]
+        dd.open()
+        self.root.update()
+        changed = {"models": [dict(STATUS["models"][0], enabled=False), STATUS["models"][1]]}
+        self.app._edit_refresh(changed)  # nothing edited yet, but the user is choosing
+        self.assertIs(self.app.edit_rows["opus"][0], dd)
+        self.assertIsNotNone(dd.popup)
+        dd.close()
+        self.app._edit_refresh(changed)  # closed: the next poll rebuilds
+        self.assertIsNot(self.app.edit_rows["opus"][0], dd)
+        self.assertFalse(self.app.edit_rows["opus"][1].get())
+
+    def test_an_unchanged_poll_does_not_rebuild_the_rows(self):
+        dd = self.app.edit_rows["opus"][0]
+        dd.button.focus_set()
+        self.app._edit_refresh(STATUS)
+        self.assertIs(self.app.edit_rows["opus"][0], dd)  # keyboard focus and widgets survive the 5 s poll
+        self.assertTrue(dd.winfo_exists())
+
     def test_save_runs_off_the_tk_thread_uses_the_token_and_reports_through_the_queue(self):
         seen = []
         gate = threading.Event()
