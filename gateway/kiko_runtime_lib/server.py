@@ -331,8 +331,8 @@ class Server:
     # it); until then a SIGTERM would kill the process without a teardown and leave the backend child running.
 
     def _on_early_signal(self, signum: int, frame: object) -> None:
-        if self._signalled:  # a second one: stop waiting for the build (the finally still tears down)
-            raise KeyboardInterrupt
+        if self._signalled and self._state == "starting":  # a second one during the build: stop waiting for it
+            raise KeyboardInterrupt  # (the finally still tears down); never during the teardown itself
         self._signalled = True  # signal-handler safe: just a flag; the building thread checks it
 
     def _install_early_signals(self) -> None:

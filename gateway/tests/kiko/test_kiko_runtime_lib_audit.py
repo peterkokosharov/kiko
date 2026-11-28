@@ -487,3 +487,18 @@ def test_default_home_allowed_next_to_an_embedded_python(data, monkeypatch):
     fake_main.__file__ = str(Path(sys.prefix) / "app.py")
     monkeypatch.setitem(sys.modules, "__main__", fake_main)
     assert Config().resolve(lookup_master=False).home == (Path(sys.prefix) / "data").resolve()
+
+
+def test_second_signal_during_the_teardown_does_not_abort_it(data):
+    class S(Server):
+        def _build(self):
+            super()._build()
+            signal.raise_signal(signal.SIGINT)  # first: stop after the build
+
+        def _teardown(self):
+            signal.raise_signal(signal.SIGINT)  # second, while tearing down: must be ignored
+            super()._teardown()
+
+    srv = S(Config(home=data, port=0, no_auth=True))
+    srv.serve_forever()  # main thread: the early handlers are installed
+    assert srv.health()["status"] == "stopped" and srv.wait(0) and no_workers() == []
