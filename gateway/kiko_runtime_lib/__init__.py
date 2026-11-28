@@ -1,25 +1,34 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus 4.8
-"""kiko_runtime_lib: a thin, in-process facade over the kiko-lite gateway.
+# AI models: claude-opus-5-5
+"""kiko_runtime_lib: the library a kiko is assembled from, plus the in-process chat facade.
 
-It lets a caller send an OpenAI-style chat completion (stream or not, with tools) and get a
-normalized result back, WITHOUT running the ``kiko_lite serve`` HTTP server. The provider is
-chosen by the resolver config (openai-compatible passthrough or gemini translation) and the key
-is resolved through the existing keystore. Everything here is wiring: it builds the same
-``kiko_lite`` app ``serve`` builds and calls its route handlers in-process.
+Assemble a kiko (a server with the proxy routes, the tray management API and a clean stop) in a few lines:
+
+    from kiko_runtime_lib import Config, Server
+
+    cfg = Config.from_args()          # or Config(home=..., port=..., models=...)
+    Server(cfg).serve_forever()       # or srv = Server(cfg).start(); ...; srv.stop() when embedded
+
+Everything of one kiko lives in its *home* folder: explicit ``home`` > env ``KIKO_HOME`` > ``<app folder>/data``;
+``~/.kiko`` is never used unless asked for (``legacy=True``, which ``kiko-lite serve`` uses).
+
+Talk to a gateway in-process, without any server (OpenAI-style chat, stream or not, with tools):
 
     from kiko_runtime_lib import Gateway
 
     gw = Gateway.from_config(models={"gpt-4.1": "openai/gpt-4.1", "flash": "gemini/gemini-3.8-flash"})
     answer = gw.chat({"model": "gpt-4.1", "messages": [{"role": "user", "content": "hi"}]})
-    for chunk in gw.chat({"model": "flash", "messages": [{"role": "user", "content": "hi"}], "stream": True}):
-        print(chunk["choices"][0]["delta"].get("content", ""), end="")
 """
 
 from __future__ import annotations
 
+from .backend import BackendError, BackendProcess
+from .config import Config, ConfigError, Resolved
 from .gateway import Gateway, GatewayError, provider_table
+from .server import Server
 
-__all__ = ["Gateway", "GatewayError", "provider_table"]
-__version__ = "0.1.0"
+__all__ = ["BackendError", "BackendProcess", "Config", "ConfigError", "Gateway", "GatewayError", "Resolved",
+           "Server", "provider_table"]
+__version__ = "0.2.0"

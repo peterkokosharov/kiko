@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """Where an API key is found (names only, never values); shared by the CLI and the web-ui."""
 
 from __future__ import annotations
@@ -45,10 +46,13 @@ class WatchedEnv:
     """The ``.env`` of the config dir, re-read when it changes, plus the old place (next to the database) as a
     fallback for keys the new file does not have; the first value taken from the old place logs one warning."""
 
-    def __init__(self, db_path: Path | None = None) -> None:
-        self.primary = dotenv.WatchedFile(kconfig.env_path())
+    def __init__(self, db_path: Path | None = None, env_path: Path | None = None) -> None:
+        # env_path: the .env to watch (kiko_runtime_lib: <home>/.env); None = the process config dir's one
+        primary = Path(env_path) if env_path is not None else kconfig.env_path()
+        self._primary_path = primary
+        self.primary = dotenv.WatchedFile(primary)
         legacy = Path(db_path).parent / kconfig.ENV_NAME if db_path is not None else None
-        self.legacy = dotenv.WatchedFile(legacy) if legacy is not None and legacy != kconfig.env_path() else None
+        self.legacy = dotenv.WatchedFile(legacy) if legacy is not None and legacy != primary else None
         self._legacy_path = legacy
 
     @property
@@ -69,7 +73,7 @@ class WatchedEnv:
         if value and str(self._legacy_path) not in _warned:
             _warned.add(str(self._legacy_path))
             logger.warning("reading API keys from the old place %s; move it to %s", self._legacy_path,
-                           kconfig.env_path())
+                           self._primary_path)
         return value
 
     def version(self) -> int:

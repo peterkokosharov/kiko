@@ -40,6 +40,7 @@ chmod 755 "$D/DEBIAN/postinst"
 
 cp -a "$ROOT/gateway/kikolib" "$D/opt/kiko/gateway/"
 cp -a "$ROOT/gateway/kiko_lite" "$D/opt/kiko/gateway/"
+cp -a "$ROOT/gateway/kiko_runtime_lib" "$D/opt/kiko/gateway/"  # kiko-lite serve is assembled from it
 cp -a "$ROOT/tray/tools/." "$D/opt/kiko/tray/tools/"
 find "$D/opt/kiko" -type d -name __pycache__ -prune -exec rm -rf {} +
 

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """``python -m kiko_lite <command>``: serve, import, add-model, list-models, enable/disable/delete-model,
 costs, doctor (plus small helpers: add-alias, delete-alias, set-setting, unset-setting, list-classes, add-class,
 list-providers, add-provider, delete-provider).
@@ -113,60 +114,15 @@ def _class_names(db_path: Path) -> list[str]:
 # ---- serve ------------------------------------------------------------------------------------------
 
 def cmd_serve(args: argparse.Namespace) -> int:
-    no_auth = _auth_off(args)
-    host = args.host if args.host is not None else kconfig.proxy_host()  # a flag overrides kiko.toml
-    port = args.port if args.port is not None else kconfig.proxy_port()
-    refusal = kconfig.check_no_auth(host, no_auth)
-    if refusal:
-        return _err(refusal)
-    master, no_answer = _lookup(lambda: os.environ.get("MASTER_KEY") or keystore.get_secret("MASTER_KEY"))
-    if not master and not no_auth:
-        why = f" ({keystore.NO_ANSWER})" if no_answer else ""
-        return _err("no master key: set env MASTER_KEY or store it in the OS keystore as MASTER_KEY "
-                    f"(or run with --no-auth for home mode){why}")
-    db_path = default_path(args.db)
-    db = Database(db_path)
-    env_file = WatchedEnv(db_path)  # re-read when the file changes (every 2 s at most)
-    log = logging.getLogger("kiko_lite.cli")
-
-    def secret(name: str) -> str | None:  # env -> OS store -> .env (a real env var always wins over the file)
-        value, no_answer = _lookup(keystore.get_secret, name)
-        if value:
-            return value
-        if no_answer:
-            log.warning("key %s: %s", name, keystore.NO_ANSWER)
-        return env_file.get(name) or None
-
-    secret.version = env_file.version  # type: ignore[attr-defined]  # the gateway drops cached keys when it changes
-
-    klogs.setup_logging()  # console, plus the file of [logs] file
-    if kconfig.db_cap_zero(db.settings()):
-        log.warning(kconfig.CAP_ZERO_NOTE)
-    if no_auth and master:
-        logging.getLogger("kiko_lite.cli").warning("--no-auth given: MASTER_KEY is ignored, no client auth")
-    if args.upstream_timeout is not None:  # a flag overrides kiko.toml [proxy] upstream_timeout (then 300 s)
-        try:
-            upstream_timeout = kconfig.parse_value(kconfig.BY_NAME["proxy.upstream_timeout"], args.upstream_timeout)
-        except ValueError as e:
-            return _err(str(e))
-    else:
-        upstream_timeout = kconfig.value("proxy.upstream_timeout")
-    probe_timeout = kconfig.value("proxy.probe_timeout")  # [proxy] probe_timeout (default 20 s)
-    app = build_db_app(db, None if no_auth else master, secret=secret, auth=not no_auth,
-                       upstream_timeout=upstream_timeout, probe_timeout=probe_timeout)
-    page = ui.install(app, db, db_path, port, env_file)  # read-only status page: GET /ui (loopback only)
-    management.install(app, db, db_path, port, env_file, page)  # tray contract: /kiko/v1/* (own token)
-    print(f"kiko-lite on http://{host}:{port}  db={db_path}  status page: http://127.0.0.1:{port}/ui", flush=True)
-    app.results.start()  # background writer of the billing and text rows (flushed in the finally below)
-    app.health.start()  # background prober (setting health_check_interval; 0 = off)
-    pruner = klogs.Pruner(db.prune_logs, lambda: kconfig.value("logs.retention_days"))  # [logs] retention_days
-    pruner.start()  # at start, then once a day
+    """The server, assembled from kiko_runtime_lib with the kiko-lite rules (legacy: KIKO_CONFIG_DIR / ~/.kiko,
+    KIKO_DB_PATH, MASTER_KEY from env or the OS keystore, KIKO_API_TOKEN); no shutdown route, as before."""
+    from kiko_runtime_lib import Config, ConfigError, Server  # here: kiko_runtime_lib imports kiko_lite
     try:
-        kserver.serve(app, host, port, rss_limit_mb=args.rss_limit_mb)
-    finally:
-        pruner.stop()
-        app.health.stop()  # serve() returns after the drain; also on a bind error
-        app.results.stop(5.0)  # write what is still queued (at most 5 s)
+        cfg = Config.from_namespace(args, name="kiko-lite", legacy=True, stop_endpoint=False, setup_logging=True,
+                                    banner=True, log_name="kiko_lite.cli")
+        Server(cfg).serve_forever()
+    except ConfigError as e:
+        return _err(str(e))
     return 0
 
 

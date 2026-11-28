@@ -4,7 +4,7 @@
 
 # kiko_runtime_lib as the assembly library ("lib-kiko") - design
 
-Status: design, 2026-11-28. Owner decision of the same day: there is **no new `libkiko` package**. What the owner
+Status: design, 2026-11-28 (home rule added the same day). Owner decision of the same day: there is **no new `libkiko` package**. What the owner
 calls lib-kiko is `gateway/kiko_runtime_lib`, grown from an in-process chat facade into the library a kiko is
 assembled from in about ten lines. `kikolib` (the small API: keystore, HTTP, server primitives, SSE, websocket)
 stays unchanged and is still vendored unmodified elsewhere. A C port (clean C, OpenWrt) comes later; this design
@@ -15,7 +15,7 @@ only keeps the names C-friendly (section 9).
 ```python
 from kiko_runtime_lib import Config, Server
 
-cfg = Config.from_args()          # or Config(data_dir=..., port=..., models=...)
+cfg = Config.from_args()          # or Config(home=..., port=..., models=...)
 srv = Server(cfg)
 srv.serve_forever()               # blocking, signals; or srv.start() ... srv.stop() when embedded
 ```
@@ -25,8 +25,8 @@ Three consumers:
 | Consumer | How | Needs |
 |---|---|---|
 | `python -m kiko_lite serve` | `cmd_serve` = ~10 lines on `Config.from_namespace` + `Server.serve_forever` | **no behaviour change** (flags, help, env, messages, exit codes, logs) |
-| a self-assembled kiko (`gateway/examples/assemble_kiko.py`) | `Config.from_args()` + `Server.serve_forever()` | own data dir / port, clean stop from outside, optional Claude CLI gateway |
-| ai-rex (later) | `Config(data_dir=<install>/data, port=..., ...)`, `Server.start()` / `stop()` inside its process | no process-wide side effects it did not ask for, its own data dir and port, clean shutdown, in-process chat |
+| a self-assembled kiko (`gateway/examples/assemble_kiko.py`) | `Config.from_args()` + `Server.serve_forever()` | own home / port, clean stop from outside, optional Claude CLI gateway |
+| ai-rex (later) | `Config(home=<install>/kiko, port=..., ...)`, `Server.start()` / `stop()` inside its process | no process-wide side effects it did not ask for, its own home and port, clean shutdown, in-process chat |
 
 ## 2. What lives where
 
@@ -49,9 +49,8 @@ Dependency direction: `kiko_runtime_lib -> kiko_lite -> kikolib`. `kiko_lite.cli
 A frozen-ish dataclass (plain fields, no magic). Precedence **CLI > env > file > defaults**, applied by the
 constructors, never hidden in the fields:
 
-* `Config(**fields)` - explicit values only, missing fields from the file (`<data_dir>/kiko.toml`) and the
-  defaults. **No environment** is read: an embedder (ai-rex) must not pick up `KIKO_DB_PATH` of the user's
-  main kiko by accident.
+* `Config(**fields)` - explicit values only, missing fields from the file (`<home>/kiko.toml`) and the
+  defaults. **No environment** is read: an embedder (ai-rex) must not pick up variables of the user's main kiko.
 * `Config.from_env(env=None, **overrides)` - env layer, then the overrides (CLI layer).
 * `Config.from_args(argv=None, env=None)` - its own `argparse` parser (the kiko-lite `serve` flags plus the
   assembly extras) + env + file + defaults.
@@ -59,57 +58,75 @@ constructors, never hidden in the fields:
 
 | Field | CLI | Env | File (`kiko.toml`) | Default |
 |---|---|---|---|---|
-| `data_dir` | `--data-dir` | `KIKO_CONFIG_DIR` | - | `~/.kiko` |
-| `db_path` | `--db` | `KIKO_DB_PATH` | `[database] path` (relative to data dir) | `<data_dir>/kiko.db` |
+| `home` | `--home` | `KIKO_HOME` | - | `<app_dir>/data` (section 4) |
+| `db_path` | `--db` | - | `[database] path` (relative to the home) | `<home>/kiko.db` |
 | `host` | `--host` | `KIKO_LISTEN_HOST` | `[proxy] host` | `127.0.0.1` |
 | `port` | `--port` | `KIKO_LISTEN_PORT` | `[proxy] port`, else `[kiko] base_port` | 4000 |
 | `no_auth` | `--no-auth` | `KIKO_AUTH=none` | `[proxy] no_auth` | false (any layer may switch home mode **on**, as today) |
-| `master_key` | - (never on a command line) | `MASTER_KEY`, then OS keystore | - | none: refused unless `no_auth` |
+| `master_key` | - (never on a command line) | `MASTER_KEY` | `<home>/masterkey` (first line) | none: refused unless `no_auth` |
+| `api_token` | - | `KIKO_API_TOKEN` | `<home>/api-token` | created (0600) |
 | `upstream_timeout` | `--upstream-timeout` | - | `[proxy] upstream_timeout` | 300 s |
 | `probe_timeout` | - | - | `[proxy] probe_timeout` | 20 s |
 | `rss_limit_mb` | `--rss-limit-mb` | - | - | none |
-| `models`, `classes` | - | - | - | none (= DB mode, see below) |
-| `log_level`, `setup_logging` | `--log-level` | `KIKO_LOG_LEVEL` | `[logs] file` for the file | INFO; logging set up by `from_args` / kiko-lite, not by `Config()` |
+| `models`, `classes`, `providers` | - | - | - | none (= DB mode, see below) |
+| `log_level`, `setup_logging` | `--log-level` | `KIKO_LOG_LEVEL` | `[logs] file` for the file | INFO; handlers set up by `from_args` / kiko-lite, not by `Config()` |
 | `stop_endpoint` | `--no-stop-endpoint` | - | - | true (kiko-lite serve passes false) |
-| `claude_cli`, `claude_cli_port`, `claude_cli_token_file` | `--claude-cli PATH`, `--claude-cli-port` | `KIKO_CLAUDE_CLI` | - | off; 4100; `<data_dir>/gwtoken` |
+| `claude_cli`, `claude_cli_port`, `claude_cli_token_file` | `--claude-cli PATH`, `--claude-cli-port` | `KIKO_CLAUDE_CLI` | - | off; 4100; `<home>/gwtoken` |
 | `name`, `banner` | - | - | - | `"kiko"`, banner printed by `from_args` / kiko-lite |
+| `legacy` | - | - | - | false; true = the kiko-lite rules (section 4) |
 
 `KIKO_LISTEN_HOST` / `KIKO_LISTEN_PORT` are new names on purpose: `KIKO_PORT` already means "the port the
 tray talks to" (and is set in tray environments that also start kiko_chain, where kiko-lite sits behind the
 chain gateway). New names that nobody sets today cannot change the behaviour of `kiko-lite serve`.
 
 Validation happens in `Config.resolve()` (called by `Server`): non-loopback host with home mode is refused
-(`kikolib.config.check_no_auth`), a bad timeout is refused, a missing master key is refused - all as
-`ConfigError` with the exact kiko-lite message; `kiko-lite serve` prints it as `kiko: <message>` and exits 2,
-as today. The master key check runs before the DB is created (as today).
+(`kikolib.config.check_no_auth`), a bad timeout or port is refused, a missing master key is refused - all as
+`ConfigError`; in legacy mode with the exact kiko-lite message, which `kiko-lite serve` prints as
+`kiko: <message>` with exit code 2, as today. The master key check runs before the DB is created (as today).
 
 **Models / classes table.** With `models` (glob -> `"provider/upstream-id"`) and optional `classes`, the server
 routes from the in-memory table (`kiko_lite.app.SimpleResolver`, the same one `Gateway.from_config` uses): no
 DB, no billing, no status page, no tray management routes (they read the DB). Without `models` the server is
-the normal DB-backed kiko-lite (`resolver.build_db_app`). ai-rex will normally use DB mode with its own data dir
+the normal DB-backed kiko-lite (`resolver.build_db_app`). ai-rex will normally use DB mode with its own home
 (seeded once, like `kiko_chain.py --init` does).
 
-## 4. Data dir layout
+## 4. The home rule: where config and DB come from
 
-Unchanged from kiko-lite; the data dir is what `KIKO_CONFIG_DIR` names today:
+Owner rule (2026-11-28): one folder, the **home**, holds everything of one kiko, and it is always explicit
+where it is:
+
+    explicit argument (Config(home=...), --home)  >  env KIKO_HOME  >  <hosting app folder>/data
+
+The hosting app folder is `Config(app_dir=...)`, else the folder of the running main script (the portable
+layout; the live install keeps `apps\kiko\data` the same way). No main script and nothing given: `ConfigError`.
 
 ```
-<data_dir>/kiko.toml        settings (optional)
-<data_dir>/kiko.db          models, aliases, classes, billing, text log
-<data_dir>/.env             API key values (names live in the DB)
-<data_dir>/api-token        management token (0600; env KIKO_API_TOKEN wins)
-<data_dir>/logs/            [logs] file target; claude-cli-gateway.log of the optional backend
-<data_dir>/gwtoken          token of the optional Claude CLI gateway (created when missing)
+<home>/kiko.toml        settings (optional)
+<home>/kiko.db          models, aliases, classes, billing, text log (unless db_path / [database] path)
+<home>/.env             API key values (names live in the DB)
+<home>/api-token        management token (0600)
+<home>/masterkey        client key (optional; same name kiko_chain.py uses)
+<home>/logs/            [logs] file target; claude-cli-gateway.log of the optional backend
+<home>/gwtoken          token of the optional Claude CLI gateway (created when missing)
 ```
 
-**One data dir per process (v1 limit).** Several `kiko_lite` modules read `kiko.toml` / `.env` through
-`kikolib.config` without a path argument, i.e. from `KIKO_CONFIG_DIR` of the process. So `Server.start()` with a
-data dir different from the process value sets `KIKO_CONFIG_DIR` while it runs (and restores it after the last
-server stops); a second server with a *different* data dir in the same process is refused with `ConfigError`.
-Several servers with the **same** data dir on different ports (and, if wanted, different `db_path`) are fine.
-`kiko-lite serve` never touches the environment (its data dir is the process value). Lifting the limit means
-passing the config dir through `keys.py`, `management.py`, `resolver.py` (about eight call sites); not needed
-for ai-rex, which runs one embedded kiko per process.
+* The library **never** reads or writes `~/.kiko`, `%APPDATA%` or any other home location by itself. The
+  OS keystore is not used for the master key; it stays one of the **secret** sources for API keys (env ->
+  OS keystore -> `<home>/.env`), replaceable with `Config(secret=...)`.
+* Legacy support is an explicit opt-in only: `Config(legacy=True)` applies the kiko-lite rules
+  (`KIKO_CONFIG_DIR`, else `~/.kiko`; `KIKO_DB_PATH`; `MASTER_KEY` from env or the OS keystore;
+  `KIKO_API_TOKEN`; the process-wide kiko.toml). `python -m kiko_lite serve` passes it, so it behaves as before.
+  `Config(home="~/.kiko")` is the other explicit way to use the old folder.
+* At start the server writes one line to stderr: `kiko home: <home> (config <home>/kiko.toml, db <db>, logs
+  <logs>)` - paths only.
+* **Two homes in one process share nothing.** kiko_lite read `kiko.toml` / `.env` through `kikolib.config`
+  without a path (= the process `KIKO_CONFIG_DIR`); it now takes an optional `config_env`
+  (`{"KIKO_CONFIG_DIR": <home>}`) in `resolver.Catalog` / `build_db_app` (settings overlay, text log switch),
+  `management.install` (monthly cap, `[logs] file`) and `keys.WatchedEnv(env_path=...)`. `None` (the default)
+  is exactly the old behaviour, so kiko-lite and the web keep working unchanged. `kikolib` is not touched (its
+  functions already take `cfg` / `env` arguments).
+* ai-rex: `home = <ai-rex install folder>/kiko`, so the whole ai-rex with its kiko (config, DB, logs, tokens, cgw
+  state) is one folder, runs from there and is uninstalled by deleting it.
 
 ## 5. Server lifecycle
 
@@ -119,10 +136,10 @@ srv.start()            resolve config -> start backend (if any) -> open DB -> bu
 srv.serve_forever()    same build, then kikolib.server.serve(): blocks, SIGINT/SIGTERM, sd_notify, RSS limit,
                        drain; returns after a stop (signal, shutdown endpoint, srv.request_stop() from a thread)
 srv.stop(timeout=30)   stop accepting, drain in-flight requests, close socket, stop prober / pruner, flush the
-                       billing writer (5 s), stop the backend process, release the data dir claim. Idempotent.
+                       billing writer (5 s), stop the backend process. Idempotent.
 srv.wait(timeout)      until stopped (used after a remote shutdown)
 srv.health() -> dict   {"status": "starting|running|stopping|stopped", "url", "host", "port", "pid", "uptime_s",
-                        "mode": "db|table", "db_path", "backend": {...} | None}
+                        "mode": "db|table", "home", "db_path", "backend": {...} | None}
 srv.url / host / port  after start
 srv.app                the kikolib App (routes can be added before start)
 srv.client()           kiko_runtime_lib.Gateway over srv.app: in-process chat, no HTTP
@@ -159,7 +176,7 @@ Idle keep-alive connections of clients are closed by the client or the idle time
 The Claude CLI gateway (`claude_cli_gateway.py`, owned by rex, installed into the portable kiko by
 `tools/win/install.py`) is started as a child process when `claude_cli` names the script:
 `<python> -I <script> --port <claude_cli_port> --token-file <token file>` (the same command `kiko_chain.py`
-uses), output to `<data_dir>/logs/claude-cli-gateway.log`. `start()` waits until the port answers (60 s) or the
+uses), output to `<home>/logs/claude-cli-gateway.log`. `start()` waits until the port answers (60 s) or the
 child exits (error, server not started). `stop()` stops it after the HTTP server: Windows `taskkill /T /F` (the
 gateway runs `claude` children), POSIX SIGTERM to its process group, then kill after 10 s. The token value is
 served to the gateway's secret lookup under the key name `CGW_TOKEN` (what `kiko_chain.py` puts in the env), so
@@ -190,7 +207,7 @@ No Python-only shapes in the public surface: plain fields, dict/JSON results, no
 def cmd_serve(args):
     from kiko_runtime_lib import Config, ConfigError, Server
     try:
-        cfg = Config.from_namespace(args, name="kiko-lite", log_name="kiko_lite.cli",
+        cfg = Config.from_namespace(args, name="kiko-lite", legacy=True, log_name="kiko_lite.cli",
                                     stop_endpoint=False, setup_logging=True, banner=True)
         Server(cfg).serve_forever()
     except ConfigError as e:
@@ -204,7 +221,7 @@ it). Tests that replace `kikolib.server.serve` see the same call `serve(app, hos
 ## 11. ai-rex embedding (later)
 
 ```python
-cfg = Config(data_dir=install / "data", port=4300, master_key=token, claude_cli=install / "gateway/claude_cli_gateway.py")
+cfg = Config(home=install / "kiko", port=4300, master_key=token, claude_cli=install / "gateway/claude_cli_gateway.py")
 srv = Server(cfg).start()      # rex's own process, own folder, own port
 ...                            # rex talks HTTP to srv.url, or in-process: srv.client().chat(...)
 srv.stop()
@@ -226,8 +243,12 @@ it too: `gateway/tools/kiko_lite_bundle.py` (`PACKAGES`; the Windows portable in
 `gateway/tests/kiko/test_kiko_runtime_lib_server.py`: config precedence (defaults < file < env < CLI, `Config()`
 ignores env), server start/stop on port 0, `/health` and `Server.health()`, a management call with the token
 (401 without), shutdown endpoint, clean shutdown (no worker thread left, port closed), two servers in one
-process on different ports, a second data dir refused, table mode chat in-process, the backend process started
-and stopped (a fake gateway script, no Claude). Existing: `test_kiko_runtime_lib.py`, the kiko-lite CLI and
+process on different ports, **two homes in one process share nothing** (own token, own kiko.toml cap, own .env
+keys, own DB), the home rule (argument > `KIKO_HOME` > `<app>/data`; legacy variables ignored), the stderr line,
+**embedding writes nothing outside its home** (every test points HOME / USERPROFILE / APPDATA / XDG and
+`KIKO_CONFIG_DIR` to empty tmp folders and the cwd to another, and asserts all three are still empty), table mode
+chat in-process, the backend process started and stopped (a fake gateway script, no Claude), the example run as
+a subprocess and stopped over the shutdown endpoint. Existing: `test_kiko_runtime_lib.py`, the kiko-lite CLI and
 config tests stay green unchanged.
 
 ## Self-review (once)
@@ -237,8 +258,10 @@ config tests stay green unchanged.
   cleanup. One deliberate difference: a bad `--upstream-timeout` is now refused before the DB file is created
   (was after) - no visible effect but one empty DB file less.
 * *Env leakage into embedders:* `Config()` reads no env; the only process-global left is the secret lookup
-  (`MASTER_KEY` / API keys from env, keystore) - that is the secret source by design - and the data dir claim
-  (section 4), which is explicit and refused when it would conflict.
+  (API keys from env and the OS keystore) - that is the secret source by design and can be replaced with
+  `Config(secret=...)`. The master key never comes from the OS keystore outside legacy mode.
+* *Two homes, one process:* the optional `config_env` of four kiko_lite places removes the last process-wide
+  file reads; `None` keeps the old calls literally (tests that patch `kconfig.log_file()` keep working).
 * *Is table mode worth it?* It is what `Gateway.from_config` already does and what the owner's `Config(models=...)`
   example asks for; the cost is one branch in the build function.
 * *Risk:* the import cycle `kiko_lite.cli -> kiko_runtime_lib -> kiko_lite` is avoided with a function-level

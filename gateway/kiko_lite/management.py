@@ -139,6 +139,11 @@ class ManagementAPI:
         # Enabling pings first; ``install`` wires the gateway's direct probe, tests may replace it.
         self.pinger: Callable[[str], tuple[bool, str]] = lambda _alias: (False, "no gateway in this process")
         self.on_change: Callable[[], None] = lambda: None  # ``install``: drop the gateway's cached catalog
+        # None: kiko.toml / [logs] file of the process config dir; a mapping {"KIKO_CONFIG_DIR": dir}: that dir only
+        self.config_env: Any | None = None
+
+    def _toml(self) -> dict[str, Any] | None:
+        return None if self.config_env is None else kconfig.load_config(self.config_env)
 
     @_guarded
     def status(self, req: Request) -> JsonResponse:
@@ -262,7 +267,8 @@ class ManagementAPI:
     def _cap(self) -> float | None:
         raw = self.db.settings().get("monthly_cap_usd")
         if raw in (None, ""):
-            raw = kconfig.value("billing.monthly_cap_usd")
+            raw = (kconfig.value("billing.monthly_cap_usd") if self.config_env is None
+                   else kconfig.value("billing.monthly_cap_usd", self._toml()))
         try:
             cap = float(raw)
         except (TypeError, ValueError):
@@ -295,7 +301,7 @@ class ManagementAPI:
         lines, bad = _int_param(req, "lines", 200, 1, 1000)
         if bad is not None:
             return bad
-        log_file = kconfig.log_file()
+        log_file = kconfig.log_file() if self.config_env is None else kconfig.log_file(self._toml(), self.config_env)
         out = _tail(log_file, lines) if log_file else []
         if not out:  # no [logs] file: show what the DB has, newest last
             try:
@@ -332,9 +338,12 @@ def gateway_pinger(app: Any) -> tuple[Callable[[str], tuple[bool, str]], Callabl
 
 
 def install(app: Any, db: Any, db_path: Path, port: int,
-            env_file: Any | None = None, page: Any | None = None, token: str | None = None) -> ManagementAPI:
-    """Add the contract routes to ``app``. Returns the handler object (it holds the token)."""
+            env_file: Any | None = None, page: Any | None = None, token: str | None = None,
+            config_env: Any | None = None) -> ManagementAPI:
+    """Add the contract routes to ``app``. Returns the handler object (it holds the token). ``config_env``: see
+    ``ManagementAPI.config_env``."""
     api = ManagementAPI(db, db_path, port, token or token_for(Path(db_path)), env_file, page)
+    api.config_env = config_env
     api.pinger, api.on_change = gateway_pinger(app)
     app.route("GET", "/kiko/v1/status")(api.status)
     app.route("GET", "/kiko/v1/models")(api.models)

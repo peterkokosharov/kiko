@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """DB-backed model resolution, billing writer and monthly cap for kiko-lite.
 
 * ``map_row``      kiko-full ``models`` row (LiteLLM style provider string) -> kiko-lite provider table entry
@@ -267,8 +268,12 @@ class Snapshot:
 class Catalog:
     """Snapshot of the DB, rebuilt at most every ``ttl`` seconds (a DB error keeps the last good snapshot)."""
 
-    def __init__(self, db: Database, ttl: float = TTL, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, db: Database, ttl: float = TTL, clock: Callable[[], float] = time.monotonic, *,
+                 config_env: Mapping[str, str] | None = None) -> None:
         self.db, self.ttl, self._clock = db, ttl, clock
+        # None: kiko.toml of the process config dir (KIKO_CONFIG_DIR / ~/.kiko); a mapping: that config dir only
+        # (kiko_runtime_lib passes {"KIKO_CONFIG_DIR": <home>} so two homes in one process never mix)
+        self.config_env = config_env
         self._snap: Snapshot | None = None
         self._expires = 0.0
         self._lock = threading.Lock()
@@ -290,6 +295,10 @@ class Catalog:
             self._expires = self._clock() + self.ttl
             return self._snap
 
+    def toml(self) -> dict[str, Any] | None:
+        """The parsed kiko.toml of this catalog's config dir; None = the process one (read by kikolib itself)."""
+        return None if self.config_env is None else kconfig.load_config(self.config_env)
+
     def _load(self) -> Snapshot:
         infos = []
         seen: dict[str, str] = {}
@@ -308,7 +317,8 @@ class Catalog:
         for i in infos:  # first row wins, in the same order as the collision check above
             by_pname.setdefault(i.pname, i)
         classes = tuple((c["name"], c["keyword"]) for c in self.db.classes())
-        return Snapshot(self.db.aliases(), kconfig.overlay_settings(self.db.settings()), infos, {i.row["alias"]: i for i in infos}, by_pname,
+        return Snapshot(self.db.aliases(), (kconfig.overlay_settings(self.db.settings()) if self.config_env is None
+                         else kconfig.overlay_settings(self.db.settings(), self.toml())), infos, {i.row["alias"]: i for i in infos}, by_pname,
                         classes)
 
 
@@ -470,7 +480,9 @@ class BillingWriter:
         if res.route != "messages" or res.request is None or res.response is None:
             return
         try:
-            if not kconfig.value("logs.store_text"):
+            toml = getattr(self.catalog, "toml", None)
+            cfg = toml() if callable(toml) else None
+            if not (kconfig.value("logs.store_text") if cfg is None else kconfig.value("logs.store_text", cfg)):
                 return
             self.db.add_response(res.request_id, json.dumps(res.request, ensure_ascii=False, default=str),
                                  json.dumps(res.response, ensure_ascii=False, default=str))
@@ -646,9 +658,11 @@ def cap_gate(db: Database, catalog: Catalog) -> Callable[[], str | None]:
 
 
 def build_db_app(db: Database, master_key: str | None, *, secret: Callable[[str], str | None] | None = None,
-                 env: Mapping[str, str] | None = None, ttl: float = TTL, **kw: Any) -> Any:
-    """The kiko-lite app wired to ``db`` (resolver, provider table, billing, cap). ``kw`` goes to ``build_app``."""
-    catalog = Catalog(db, ttl)
+                 env: Mapping[str, str] | None = None, ttl: float = TTL,
+                 config_env: Mapping[str, str] | None = None, **kw: Any) -> Any:
+    """The kiko-lite app wired to ``db`` (resolver, provider table, billing, cap). ``kw`` goes to ``build_app``.
+    ``config_env`` names the config dir whose kiko.toml is read (see ``Catalog``); None = the process one."""
+    catalog = Catalog(db, ttl, config_env=config_env)
     hook = status_hook(db, catalog)
     results = AsyncWriter(BillingWriter(db, catalog))  # ``serve`` starts it; until then it writes inline
     app = lite.build_app(DBResolver(catalog, env), master_key, providers=DBProviders(catalog), secret=secret,

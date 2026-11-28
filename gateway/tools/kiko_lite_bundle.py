@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """Build the portable kiko-lite zip (stdlib only).
 
 Usage, from anywhere:
 
     python tools/kiko_lite_bundle.py [--out DIR]       # default DIR = <repo>/dist
 
-Writes ``kiko-lite-<short git sha, else YYYYMMDD>.zip`` holding ONLY ``kikolib/``, ``kiko_lite/`` (no
+Writes ``kiko-lite-<short git sha, else YYYYMMDD>.zip`` holding ONLY ``kikolib/``, ``kiko_lite/``, ``kiko_runtime_lib/`` (no
 ``__pycache__``, no tests inside them), ``tools/linux_keystore_check.py``, ``docs/LINUX-KEYSTORE-TEST.md``,
 ``docs/LINUX-INSTALL.md``, ``docs/GITHUB-DEPLOY.md`` (never a Bulgarian ``.bg.`` or ``bg/`` file), ``kiko-lite.service`` and
 ``install-service.sh`` (systemd user service, from ``tools/``), the kiko-lite unit tests
@@ -35,7 +36,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]  # repo root: code is under gateway/, docs under docs/gateway/
 GW = "gateway/"  # prefix for every repo path that lives in gateway/; stripped from the zip paths by dest_name()
-PACKAGES = (GW + "kikolib", GW + "kiko_lite")
+PACKAGES = (GW + "kikolib", GW + "kiko_lite", GW + "kiko_runtime_lib")  # serve is assembled from kiko_runtime_lib
 TESTS = GW + "tests"
 SINGLE_FILES = (
     GW + "tools/linux_keystore_check.py",
