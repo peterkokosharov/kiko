@@ -167,4 +167,4 @@ def test_set_enabled_disable_needs_no_ping_and_bad_input_is_refused(srv):
         assert _get(s, "/kiko/v1/models/fast/enabled", method="POST", body=json.dumps(payload))[0] == want
     assert _get(s, "/kiko/v1/models/nope/enabled", method="POST", body=json.dumps({"enabled": False}))[0] == 404
     assert _get(s, "/kiko/v1/models/fast/enabled", method="POST", body=json.dumps({"enabled": True}),
-                {"Content-Type": "application/json"})[0] == 401
+                headers={"Content-Type": "application/json"})[0] == 401
