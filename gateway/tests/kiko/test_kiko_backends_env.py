@@ -83,8 +83,9 @@ def test_chain_lists_equal_the_runtime_lists():
 
 
 @pytest.mark.parametrize("which", ["kiko", "gateway"])
-def test_kiko_chain_spawn_envs(leaky_env, tmp_path, which):
+def test_kiko_chain_spawn_envs(leaky_env, tmp_path, which, monkeypatch):
     chain = _chain()
+    monkeypatch.setattr(chain, "DATA", tmp_path / "data")  # kiko_env writes its tokens there, never in the repo
     env = chain.kiko_env() if which == "kiko" else chain.gateway_env()
     script = tmp_path / "dump.py"
     script.write_text(DUMP, encoding="utf-8")
