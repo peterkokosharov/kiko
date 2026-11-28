@@ -361,6 +361,7 @@ int wd_init(HINSTANCE hinst)
 
     g_hinst = hinst;
     we_init(hinst);
+    wx_init(hinst);
     icc.dwSize = sizeof icc;
     icc.dwICC = ICC_LISTVIEW_CLASSES;
     InitCommonControlsEx(&icc);
@@ -384,6 +385,7 @@ void wd_set_events(const kt_events *events)
 {
     g_events = events;
     we_set_events(events);
+    wx_set_events(events);
 }
 
 static dlg *find_dialog(const char *kind)
@@ -428,6 +430,7 @@ void wd_show(const kt_dialog *m)
 void wd_close_all(void)
 {
     we_close();
+    wx_close();
     while (g_list) {
         dlg *d = g_list;
         HWND h = d->hwnd;
@@ -450,5 +453,6 @@ int wd_is_dialog_message(MSG *msg)
     for (d = g_list; d; d = d->next)
         if (d->hwnd && (msg->hwnd == d->hwnd || IsChild(d->hwnd, msg->hwnd)))
             return IsDialogMessageW(d->hwnd, msg) ? 1 : 0;
+    if (wx_is_message(msg)) return 1;
     return we_is_message(msg);
 }

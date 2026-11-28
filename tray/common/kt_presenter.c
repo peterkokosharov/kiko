@@ -1072,35 +1072,37 @@ static void ping_run(void *arg)
 
 static void ping_drop(void *arg) { free(arg); }
 
-static void ping_start(kt_presenter *p, int row)
+/* 1 = the ping was queued */
+static int ping_start(kt_presenter *p, int row)
 {
     ping_job *j;
     const char *name = kt_edit_model_name(p->edit, row);
-    if (!name[0] || strlen(name) >= sizeof j->name || kt_edit_set_pinging(p->edit, row) != 0) return;
+    if (!name[0] || strlen(name) >= sizeof j->name || kt_edit_set_pinging(p->edit, row) != 0) return 0;
     j = (ping_job *)calloc(1, sizeof *j);
     if (!j) {
         kt_edit_ping_done(p->edit, name, NULL, 0, "", "out of memory");
-        return;
+        return 0;
     }
     j->p = p;
     snprintf(j->name, sizeof j->name, "%s", name);
     if (kt_worker_submit(p->ping_worker, ping_run, ping_drop, j) != 0) {
         kt_edit_ping_done(p->edit, j->name, NULL, 0, "", "not started");
         free(j);
+        return 0;
     }
+    return 1;
 }
 
 static void ev_edit_ping(void *ctx, int row)
 {
     kt_presenter *p = (kt_presenter *)ctx;
-    int i, n;
+    int i, n = 0;
     if (!p->edit) return;
     if (row >= 0) {
         ping_start(p, row);
     } else {
-        n = kt_edit_nmodels(p->edit);
-        for (i = 0; i < n; i++)
-            if (!kt_edit_pinging(p->edit, i)) ping_start(p, i);
+        for (i = 0; i < kt_edit_nmodels(p->edit); i++)
+            if (!kt_edit_pinging(p->edit, i)) n += ping_start(p, i);
         if (n > 0) {
             char buf[96];
             snprintf(buf, sizeof buf, "pinging %d model%s, one after the other (up to 40 s each)...", n, n == 1 ? "" : "s");
@@ -1346,7 +1348,12 @@ static void ev_exchange(void *ctx, const kt_exchange_req *req)
         memcpy(j->data, req->data, req->len);
         j->data[req->len] = '\0';
     }
-    if (kt_worker_submit(p->worker, exchange_run, ex_drop, j) != 0) ex_free(j);
+    if (kt_worker_submit(p->worker, exchange_run, ex_drop, j) != 0) {
+        free(j->data);
+        j->data = NULL;
+        snprintf(j->msg, sizeof j->msg, "not started");
+        post(p, ui_exchange_done, j);   /* the view leaves its busy state */
+    }
 }
 
 /* ---------------------------------------------------------------- events: view -> presenter */

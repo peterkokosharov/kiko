@@ -90,9 +90,9 @@ set_property(CACHE KT_GUI PROPERTY STRINGS gtk qt)
 if(KT_BUILD_GUI)
   if(WIN32)
     add_executable(kiko-tray WIN32
-      win/win_main.c win/win_view.c win/win_dialogs.c win/win_edit.c win/win_host.c win/kiko-tray.rc)
+      win/win_main.c win/win_view.c win/win_dialogs.c win/win_edit.c win/win_exchange.c win/win_host.c win/kiko-tray.rc)
     target_include_directories(kiko-tray PRIVATE win)
-    target_link_libraries(kiko-tray PRIVATE kt_common user32 gdi32 shell32 comctl32 advapi32 ole32)
+    target_link_libraries(kiko-tray PRIVATE kt_common user32 gdi32 shell32 comctl32 comdlg32 advapi32 ole32)
     kt_warnings(kiko-tray)
     if(MSVC)
       # The manifest (per-monitor DPI, Common Controls 6) is embedded by the .rc file.

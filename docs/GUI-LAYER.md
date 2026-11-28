@@ -78,9 +78,25 @@ untick is refused with a status-line message); the primary stays while it is sel
 role. Save changes / Cancel buttons, a status line ("2 models changed", the refusal, "Failed: model enabled: reason"),
 `*` after the name of a row with unsaved edits.
 
+Key and Ping (shared logic in `kt_edit.c` / `kt_presenter.c`, tests in `test_edit.c` and `test_presenter.c`): every row
+carries `key_ref`, `key_present`, `key_hint` and `last_ping_*` from `GET /kiko/v1/models` (never a key value).
+`kt_edit_key_text` is the reference or "no key set", `kt_edit_key_state` present / missing / none, `kt_edit_last_check`
+"12:00", "2026-11-27 12:00", "never" or "pinging...", `kt_edit_status_reason` why the status is what it is ("not
+checked yet - press Ping", "last check 12:00 failed: <error>", "last check 12:00 ok, 340 ms").
+`on_edit_ping(row)` (row -1 = every row not pinging yet) runs `POST /kiko/v1/models/{name}/ping` on a separate ping
+worker, one after the other, so loads and saves never wait for a ping; the reply updates the row at once and a reload
+follows. `on_edit_key_ref(row, text)` checks the text like the server (`[env:|keystore:|dotenv:]NAME`; a pasted value is
+refused without being echoed) and sends `POST /kiko/v1/models/{name}/key_ref`.
+
+Export / Import (optional `kt_view.show_exchange` + `exchange_done`; logic and texts in `common/kt_exchange.c`, tests in
+`test_exchange.c`): the menu item "Export / Import..." appears only when the view has both. `on_exchange(req)` runs
+export (`GET /kiko/v1/export?format=`), dry run / apply (`POST /kiko/v1/import?format=&dry_run=1|0[&allow_retarget=1]
+[&prune=1]`, a 400 refusal carries the same report) or doctor (`GET /kiko/v1/doctor`) on the worker; the view writes
+and reads the files itself (the core never touches the file system).
+
 | Layer | Rendering | Notes |
 |---|---|---|
-| Win32 `win/win_edit.c` | report ListView with `LVS_EX_CHECKBOXES` (the box = Enabled), Roles cell painted like a combo field; popup window with a checkbox ListView | built and run on Windows; the popup closes when it loses activation |
+| Win32 `win/win_edit.c`, `win/win_exchange.c` | report ListView with `LVS_EX_CHECKBOXES` (the box = Enabled); Roles and Key are plain text cells: the first click (or Enter) focuses one (yellow, 2px border), a second click / Enter / F2 opens ONE editor - the roles popup (ticks are committed by Enter or a click outside, Esc drops them) or an edit field for the key reference; a drawn key glyph (green present, red missing, grey none), Last check, a drawn Ping button per row and "Ping all"; the status reason is the row tooltip and the line under the table; Export / Import window with the standard file dialogs | built on Windows; the new cell focus / editors / Ping / Export-Import UI not yet clicked through by hand (test plan rows 24-26) |
 | GTK3 `gtk3/gtk_edit.c` | GtkGrid, GtkCheckButton, GtkMenuButton + modal GtkPopover with GtkCheckButtons | not compiled on a GTK machine yet |
 | Qt6 `qt6/qt_edit.cpp` | QTableWidget, QToolButton + QMenu holding one QWidgetAction with QCheckBoxes (menu stays open) | not compiled yet; no Q_OBJECT |
 | TQt3 `tqt3/src/kiko_models_panel.*` | TQGrid of TQCheckBox / TQPushButton, pop-up TQListView with TQCheckListItems; menu item "Edit models..." in the applet; the applet links the C core (`kt_core` in its CMake) and runs the presenter | not compiled yet |

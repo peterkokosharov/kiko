@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Author: Peter Kokosharov <peter.kokosharov@gmail.com>
- * AI models: unknown (before 2026-11-24), claude-sonnet-5-5
+ * AI models: unknown (before 2026-11-24), claude-sonnet-5-5, claude-opus-5-5
  * win_internal.h - shared declarations of the Win32 GUI layer (one tray instance per process).
  */
 #ifndef WIN_INTERNAL_H
@@ -38,12 +38,20 @@ int  wd_is_dialog_message(MSG *msg);                    /* 1 = consumed (keyboar
 UINT wd_dpi_for_window(HWND hwnd);
 HFONT wd_create_message_font(UINT dpi);                 /* Segoe UI 9pt scaled for dpi (caller deletes); NULL on failure */
 
-/* win_edit.c: the "Edit models" window (roles drop-down with a check box per class, Enabled check box). */
+/* win_edit.c: the "Edit models" window (Enabled check box, Roles / Key cells with one editor at a time, Ping). */
 int  we_init(HINSTANCE hinst);
 void we_set_events(const kt_events *events);
 void we_show(const kt_edit *e, int focus);              /* create, or re-sync (and raise when focus) */
 void we_close(void);
 int  we_is_message(MSG *msg);                           /* 1 = consumed (keyboard navigation) */
+
+/* win_exchange.c: the "Export / Import" window (formats, dry run, apply, doctor; standard file dialogs). */
+int  wx_init(HINSTANCE hinst);
+void wx_set_events(const kt_events *events);
+void wx_show(void);                                     /* create, or raise */
+void wx_done(const kt_exchange_result *r);              /* a result of kt_events.on_exchange */
+void wx_close(void);
+int  wx_is_message(MSG *msg);                           /* 1 = consumed (keyboard navigation) */
 
 /* win_host.c: start/stop kiko as a child process. */
 void win_host_init(const wchar_t *command_line);

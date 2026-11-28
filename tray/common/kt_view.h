@@ -141,10 +141,11 @@ typedef struct kt_view {
     void (*quit)(void *ctx);                                  /* ANY thread; makes run() return */
     /* OPTIONAL (NULL = the Models menu item shows the read-only table).  Create the "Edit models" window, or
      * re-sync it (focus = 1: bring it to the front, as a menu click does; 0: a refresh after an edit, a poll or a save
-     * must never steal the focus): per model row an Enabled check box and a Roles drop-down (a compact field with the
-     * selected roles as text; a click opens a list of ALL classes, each with a check box, that stays open while
-     * several are ticked and closes on click outside / Esc / Enter), a status line (kt_edit_status), and the
-     * buttons Save changes / Cancel (disabled while kt_edit_busy).  The kt_edit is valid only during the call. */
+     * must never steal the focus): per model row an Enabled check box, the Roles as plain text (focus, then a
+     * second click / Enter opens a list of ALL classes, each with a check box; Enter / click outside commits, Esc
+     * drops), the Key reference with its present / missing state, Status (+ kt_edit_status_reason), Last check and
+     * a Ping action; a status line (kt_edit_status), and the buttons Save changes / Cancel (disabled while
+     * kt_edit_busy) and Ping all.  The kt_edit is valid only during the call. */
     void (*show_models_edit)(void *ctx, const struct kt_edit *edit, int focus);
     /* OPTIONAL (NULL = no "Export / Import..." menu item).  Create or raise the Export / Import window. */
     void (*show_exchange)(void *ctx);
