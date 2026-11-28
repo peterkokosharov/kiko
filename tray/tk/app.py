@@ -15,7 +15,7 @@ import webbrowser
 from tkinter import ttk
 from typing import Any
 
-from . import checkdrop, client, edit, model
+from . import checkdrop, client, edit, icons, model
 
 INTERVAL_MS = 5000
 TREES = {  # tab -> (columns, row builder, widths)
@@ -50,14 +50,18 @@ def poll(base: str, key: str) -> tuple[dict[str, Any] | None, str]:
     return (None, problem) if client.health(base) else (None, "down")
 
 
-def make_icon(root: tk.Misc, color: str, size: int = 16) -> tk.PhotoImage:
-    img = tk.PhotoImage(master=root, width=size, height=size)
-    r = size / 2 - 0.5
-    for y in range(size):
-        for x in range(size):
-            if (x - r) ** 2 + (y - r) ** 2 <= r * r:
-                img.put(color, (x, y))
-    return img
+def icon_size(root: tk.Misc) -> int:
+    """Tray icon size for the screen DPI (Tk scaling = pixels per point): 16, 24 or 32 px."""
+    try:
+        dpi = float(root.tk.call("tk", "scaling")) * 72
+    except (tk.TclError, ValueError):
+        dpi = 96.0
+    return 16 if dpi <= 108 else (24 if dpi <= 156 else 32)
+
+
+def make_icon(root: tk.Misc, state: str, size: int = 16) -> tk.PhotoImage:
+    """The kiko icon with a state badge (pre-rendered, anti-aliased, see icons.py); state may also be icons.PLAIN."""
+    return tk.PhotoImage(master=root, data="".join(icons.ICONS[(state, size)]), format="png")
 
 
 class App:
@@ -72,7 +76,13 @@ class App:
         self.notes: queue.Queue[str] = queue.Queue()  # one-line results of Start/Stop
         self.wake = threading.Event()
         self.stop = threading.Event()
-        self.icons = {s: make_icon(root, c) for s, c in model.COLORS.items()}
+        px = icon_size(root)
+        self.icons = {s: make_icon(root, s, px) for s in model.COLORS}
+        self.window_icon = make_icon(root, icons.PLAIN, 32)  # kept referenced so Tk does not drop it
+        try:
+            root.iconphoto(True, self.window_icon)
+        except tk.TclError:
+            pass
         self.trees: dict[str, ttk.Treeview] = {}
         self.has_tray = False
         self.edit_classes: list[str] = []
