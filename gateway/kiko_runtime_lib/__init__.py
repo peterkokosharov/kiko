@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus 4.8
+# AI models: claude-opus-4-8, claude-opus-5-5
 # AI models: claude-opus-5-5
 """kiko_runtime_lib: the library a kiko is assembled from, plus the in-process chat facade.
 
@@ -27,8 +27,8 @@ from __future__ import annotations
 from .backend import BackendError, BackendProcess
 from .config import Config, ConfigError, Resolved
 from .gateway import Gateway, GatewayError, provider_table
-from .server import Server
+from .server import Server, ServerStopped
 
 __all__ = ["BackendError", "BackendProcess", "Config", "ConfigError", "Gateway", "GatewayError", "Resolved",
-           "Server", "provider_table"]
+           "Server", "ServerStopped", "provider_table"]
 __version__ = "0.2.0"

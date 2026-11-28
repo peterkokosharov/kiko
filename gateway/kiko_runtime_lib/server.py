@@ -10,17 +10,25 @@
     Server(Config.from_args()).serve_forever()                      # an app: blocks, SIGINT/SIGTERM, sd_notify
 
 Both paths share ``_build`` (config, backend, DB or models table, app, status page, management API, shutdown
-route) and ``_teardown`` (prober, pruner, billing writer flush, backend). Nothing happens in the constructor.
+route) and ``_teardown`` (prober, pruner, billing writer flush, backend, the log handlers this Server added).
+Nothing happens in the constructor.
+
+States: new -> starting -> running -> stopping -> stopped. Only ``start`` / ``serve_forever`` move "starting" to
+"running"; a ``stop()`` (or a signal, or the shutdown endpoint) that comes while starting is never lost: the
+starting thread sees it, tears everything down, and ``start`` raises ``ServerStopped`` (``serve_forever``
+returns).
 """
 from __future__ import annotations
 
 import hmac
 import logging
 import os
+import signal
 import sys
 import threading
 import time
-from typing import Any
+from pathlib import Path
+from typing import Any, Callable
 
 from kikolib import config as kconfig
 from kikolib import keystore
@@ -34,6 +42,86 @@ from .config import API_TOKEN_FILE, Config, ConfigError, Resolved
 CLAUDE_CLI_KEY = "CGW_TOKEN"  # key name the cgw/<alias> rows use (kiko_chain.py puts it in the env)
 
 _STATES = ("new", "starting", "running", "stopping", "stopped")
+_STOP_SIGNALS = ("SIGINT", "SIGTERM", "SIGBREAK")  # whichever exist on this OS
+
+logger = logging.getLogger("kiko_runtime_lib.server")
+
+
+class ServerStopped(RuntimeError):
+    """``start()`` was interrupted by ``stop()`` / the shutdown endpoint; nothing is left running."""
+
+
+# ---- root-logger handlers, shared between the Servers of one process ---------------------------------------
+# setup_logging=True is for apps: kiko_lite logs through its module loggers, which only the root logger sees, so
+# the handlers go there. Each one is counted: the last Server that uses it removes and closes it (no duplicated
+# lines, no open log file in a home after stop). Handlers the host made itself are never touched.
+
+_LOG_LOCK = threading.Lock()
+_SHARED: dict[str, list[Any]] = {}  # key -> [handler, users, root level to restore or None]
+
+
+def _norm(path: str | os.PathLike[str]) -> str:
+    return os.path.normcase(os.path.realpath(path))
+
+
+def _same_file(a: str | os.PathLike[str], b: str | os.PathLike[str]) -> bool:
+    """Same file, also with another spelling (case on Windows, 8.3 names, symlinks)."""
+    return _norm(a) == _norm(b)
+
+
+def _acquire_console(level: int) -> str | None:
+    root = logging.getLogger()
+    with _LOG_LOCK:
+        if "console" in _SHARED:
+            _SHARED["console"][1] += 1
+            return "console"
+        if root.handlers:
+            return None  # the host set logging up (as logging.basicConfig would leave it)
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter(klogs.FORMAT))
+        old = root.level
+        root.addHandler(h)
+        root.setLevel(level)
+        _SHARED["console"] = [h, 1, old]
+        return "console"
+
+
+def _acquire_file(path: Path) -> str | None:
+    root = logging.getLogger()
+    key = "file:" + _norm(path)
+    with _LOG_LOCK:
+        if key in _SHARED:
+            _SHARED[key][1] += 1
+            return key
+        for h in root.handlers:
+            if isinstance(h, logging.FileHandler) and _same_file(h.baseFilename, path):
+                return None  # the host's own handler for this file
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            h = logging.FileHandler(path, encoding="utf-8")
+        except OSError as e:
+            logger.warning("cannot open the log file %s: %s", path, type(e).__name__)
+            return None
+        h.setFormatter(logging.Formatter(klogs.FORMAT))
+        root.addHandler(h)
+        _SHARED[key] = [h, 1, None]
+        return key
+
+
+def _release(key: str) -> None:
+    root = logging.getLogger()
+    with _LOG_LOCK:
+        entry = _SHARED.get(key)
+        if entry is None:
+            return
+        entry[1] -= 1
+        if entry[1] > 0:
+            return
+        del _SHARED[key]
+        root.removeHandler(entry[0])
+        entry[0].close()
+        if entry[2] is not None:
+            root.setLevel(entry[2])
 
 
 class Server:
@@ -52,9 +140,14 @@ class Server:
         self._listener: kserver.Server | None = None  # start(): ours; serve_forever(): the one serve() made
         self._forever = False
         self._db: Any = None
+        self._page: Any = None  # status page (db mode): its port is set after the bind
+        self._api: Any = None  # management API (db mode): idem
         self._pruner: klogs.Pruner | None = None
         self._started_at: float | None = None
         self._torn_down = False
+        self._log_keys: list[str] = []
+        self._signalled = False  # a stop signal came while serve_forever was building
+        self._saved_signals: dict[int, Any] = {}
 
     # ---- properties ---------------------------------------------------------------------------------
 
@@ -81,12 +174,10 @@ class Server:
     # ---- build --------------------------------------------------------------------------------------
 
     def _secret_chain(self, r: Resolved, env_file: Any) -> Any:
-        """env -> OS store -> the home's .env (a real env var always wins over the file); the backend token first."""
+        """env -> OS store -> the home's .env (a real env var always wins over the file)."""
         log = self.log
 
         def secret(name: str) -> str | None:
-            if self.backend is not None and name == CLAUDE_CLI_KEY:
-                return self.backend.token()
             before = keystore.timeout_count()
             value = keystore.get_secret(name)
             if value:
@@ -98,19 +189,30 @@ class Server:
         secret.version = env_file.version  # type: ignore[attr-defined]  # the gateway drops cached keys on change
         return secret
 
+    def _with_backend_token(self, secret: Callable[[str], str | None]) -> Callable[[str], str | None]:
+        """The backend's token answers ``CGW_TOKEN`` first - also in front of a ``Config(secret=...)``."""
+        def lookup(name: str) -> str | None:
+            if self.backend is not None and name == CLAUDE_CLI_KEY:
+                return self.backend.token()
+            return secret(name)
+
+        version = getattr(secret, "version", None)
+        if version is not None:
+            lookup.version = version  # type: ignore[attr-defined]
+        return lookup
+
     def _toml(self) -> dict[str, Any] | None:
         r = self.resolved
         return None if r is None or r.config_env is None else kconfig.load_config(r.config_env)
 
     def _setup_logging(self, r: Resolved) -> None:
+        """stderr (unless the host has root handlers) plus the ``[logs] file`` of the home (legacy: of the process
+        config dir); removed again in ``_teardown``."""
         if not self.config.setup_logging:
             return
-        if self.config.legacy:
-            klogs.setup_logging(r.log_level)  # console, plus the file of [logs] file (process config dir)
-            return
-        logging.basicConfig(level=r.log_level, format=klogs.FORMAT)
-        if r.log_file is not None:
-            klogs.add_file_handler(r.log_file)
+        for key in (_acquire_console(r.log_level), _acquire_file(r.log_file) if r.log_file is not None else None):
+            if key is not None:
+                self._log_keys.append(key)
 
     def _build(self) -> None:
         from kiko_lite import management, ui  # here, not at import: kiko_lite.cli imports this package
@@ -123,7 +225,7 @@ class Server:
         self.resolved = r
         print(r.where(), file=sys.stderr, flush=True)
         if r.claude_cli is not None:
-            self.backend = BackendProcess(r.claude_cli, cfg.claude_cli_port, r.claude_cli_token_file, r.log_dir,
+            self.backend = BackendProcess(r.claude_cli, r.claude_cli_port, r.claude_cli_token_file, r.log_dir,
                                           python=cfg.claude_cli_python, cwd=r.home)
             self.backend.start()
         master = None if r.no_auth else r.master_key
@@ -131,32 +233,34 @@ class Server:
             from .gateway import Gateway, provider_table
             self.mode = "table"
             env_file = WatchedEnv(None, env_path=r.env_path)
-            secret = cfg.secret or self._secret_chain(r, env_file)
+            secret = self._with_backend_token(cfg.secret or self._secret_chain(r, env_file))
             self._setup_logging(r)
             gw = Gateway.from_config(cfg.models, cfg.classes, providers=provider_table(cfg.providers),
-                                     secret=secret, env=dict(cfg.env) if cfg.env is not None else {},
-                                     master_key=master, auth=not r.no_auth,
-                                     upstream_timeout=r.upstream_timeout, probe_timeout=r.probe_timeout)
+                                     secret=secret, env=dict(cfg.env_layer()), master_key=master,
+                                     auth=not r.no_auth, upstream_timeout=r.upstream_timeout,
+                                     probe_timeout=r.probe_timeout)
             self.app = gw.app
-            self.token = r.api_token or read_or_create_token(r.home / API_TOKEN_FILE)
+            self.token = r.api_token or read_or_create_token(r.home / API_TOKEN_FILE, memory_ok=True)
         else:
             self.mode = "db"
             db = Database(r.db_path)
             self._db = db
             env_file = WatchedEnv(r.db_path) if cfg.legacy else WatchedEnv(r.db_path, env_path=r.env_path)
-            secret = cfg.secret or self._secret_chain(r, env_file)
+            secret = self._with_backend_token(cfg.secret or self._secret_chain(r, env_file))
             self._setup_logging(r)
             if kconfig.db_cap_zero(db.settings(), self._toml()):
                 self.log.warning(kconfig.CAP_ZERO_NOTE)
             if r.no_auth and r.master_key:
                 self.log.warning("--no-auth given: MASTER_KEY is ignored, no client auth")
-            app = build_db_app(db, master, secret=secret, auth=not r.no_auth, upstream_timeout=r.upstream_timeout,
-                               probe_timeout=r.probe_timeout, config_env=r.config_env)
+            app = build_db_app(db, master, secret=secret, env=cfg.env_layer(), auth=not r.no_auth,
+                               upstream_timeout=r.upstream_timeout, probe_timeout=r.probe_timeout,
+                               config_env=r.config_env)
             page = ui.install(app, db, r.db_path, r.port, env_file)  # read-only status page: GET /ui (loopback)
-            token = r.api_token if cfg.legacy else (r.api_token or read_or_create_token(r.home / API_TOKEN_FILE))
+            token = (r.api_token if cfg.legacy
+                     else (r.api_token or read_or_create_token(r.home / API_TOKEN_FILE, memory_ok=True)))
             api = management.install(app, db, r.db_path, r.port, env_file, page, token=token,
                                      config_env=r.config_env)  # tray contract: /kiko/v1/* (own token)
-            self.app = app
+            self.app, self._page, self._api = app, page, api
             self.token = api.token
         if cfg.stop_endpoint:
             self.app.route("POST", "/kiko/v1/shutdown")(self._shutdown_route)
@@ -173,7 +277,11 @@ class Server:
         self._pruner = klogs.Pruner(self._db.prune_logs, days)  # [logs] retention_days
         self._pruner.start()  # at start, then once a day
 
-    def _banner(self, port: int | None) -> None:
+    def _bound(self, port: int) -> None:
+        """After the bind: the real port (port 0) for the status page and the management status, then the banner."""
+        for obj in (self._page, self._api):
+            if obj is not None:
+                obj.port = port
         if self.config.banner and self.resolved is not None:
             r = self.resolved
             extra = f"  status page: http://127.0.0.1:{port}/ui" if self.mode == "db" else ""
@@ -185,6 +293,7 @@ class Server:
             if self._torn_down:
                 return
             self._torn_down = True
+            self._state = "stopping"
         try:
             if self._pruner is not None:
                 self._pruner.stop()
@@ -196,6 +305,10 @@ class Server:
                 if self.backend is not None:
                     self.backend.stop()
             finally:
+                # kiko_lite.db.Database opens a connection per call and holds no file open: nothing to close
+                for key in self._log_keys:
+                    _release(key)
+                self._log_keys.clear()
                 with self._lock:
                     self._state = "stopped"
                 self._stopped.set()
@@ -206,49 +319,114 @@ class Server:
                 raise RuntimeError(f"a Server runs once (state: {self._state}); make a new one")
             self._state = "starting"
 
+    def _still_starting(self) -> bool:
+        """False once a stop was asked for while starting (stop(), shutdown endpoint, signal)."""
+        with self._lock:
+            if self._signalled and self._state == "starting":
+                self._state = "stopping"
+            return self._state == "starting"
+
+    # ---- signals while serve_forever builds -----------------------------------------------------------
+    # kikolib.server.serve installs its handlers only after the build (which may start the backend and wait for
+    # it); until then a SIGTERM would kill the process without a teardown and leave the backend child running.
+
+    def _on_early_signal(self, signum: int, frame: object) -> None:
+        if self._signalled:  # a second one: stop waiting for the build (the finally still tears down)
+            raise KeyboardInterrupt
+        self._signalled = True  # signal-handler safe: just a flag; the building thread checks it
+
+    def _install_early_signals(self) -> None:
+        if threading.current_thread() is not threading.main_thread():
+            return
+        for name in _STOP_SIGNALS:
+            sig = getattr(signal, name, None)
+            if sig is None:
+                continue
+            try:
+                self._saved_signals[sig] = signal.getsignal(sig)
+                signal.signal(sig, self._on_early_signal)
+            except (OSError, ValueError):
+                self._saved_signals.pop(sig, None)
+
+    def _restore_signals(self, only_ours: bool = False) -> None:
+        for sig, old in list(self._saved_signals.items()):
+            if only_ours and signal.getsignal(sig) != self._on_early_signal:
+                continue  # kikolib.server.serve owns it now; restored at the end
+            try:
+                signal.signal(sig, old if old is not None else signal.SIG_DFL)
+            except (OSError, ValueError):
+                pass
+            if only_ours:
+                del self._saved_signals[sig]
+
     # ---- lifecycle ----------------------------------------------------------------------------------
 
     def start(self) -> Server:
         """Build and serve in a background thread; returns once listening. Raises ConfigError / BackendError /
-        OSError (bind) with nothing left running."""
+        OSError (bind) / ServerStopped (a stop() came while starting) with nothing left running."""
         self._begin()
         try:
             self._build()
-            self._listener = kserver.Server(self.app, self.resolved.host, self.resolved.port)  # type: ignore[union-attr]
+            if not self._still_starting():
+                raise ServerStopped("the server was stopped while starting")
+            r = self.resolved
+            listener = kserver.Server(self.app, r.host, r.port,  # type: ignore[union-attr]
+                                      allowed_hosts=r.allowed_hosts)  # type: ignore[union-attr]
+            with self._lock:
+                self._listener = listener
             self._start_workers()
-            self._listener.start()
+            listener.start()
+            with self._lock:
+                running = self._state == "starting"
+                if running:
+                    self._state = "running"
+                    self._started_at = time.time()
+            if not running:
+                raise ServerStopped("the server was stopped while starting")
         except BaseException:
             if self._listener is not None:
-                self._listener.close()
+                self._listener.stop()  # also when never started: then it only closes the socket
             self._teardown()
             raise
-        with self._lock:
-            self._state = "running"
-            self._started_at = time.time()
-        self._banner(self._listener.port)
+        self._bound(listener.port)
         return self
 
     def serve_forever(self) -> None:
         """Build and serve in this thread until SIGINT/SIGTERM (main thread), the shutdown endpoint or
         ``stop()`` from another thread; drains in-flight requests, then stops the workers. ``SystemExit(75)``
-        when the RSS limit was passed (``kikolib.server.serve``)."""
+        when the RSS limit was passed (``kikolib.server.serve``). The signal handlers it set are restored when it
+        returns."""
         self._begin()
         self._forever = True
+        self._install_early_signals()
         try:
             self._build()
-            r = self.resolved
-            self._banner(r.port)  # type: ignore[union-attr]
+            if not self._still_starting():
+                return
             self._start_workers()
+            r = self.resolved
             kserver.serve(self.app, r.host, r.port, rss_limit_mb=self.config.rss_limit_mb,  # type: ignore[union-attr]
-                          ready=self._ready)
+                          ready=self._ready, allowed_hosts=list(r.allowed_hosts))  # type: ignore[union-attr]
         finally:
-            self._teardown()
+            try:
+                self._teardown()
+            finally:
+                self._restore_signals()
 
     def _ready(self, listener: kserver.Server) -> None:
+        self._restore_signals(only_ours=True)  # e.g. SIGTERM on Windows, which serve() does not take over
         with self._lock:
             self._listener = listener
-            self._state = "running"
-            self._started_at = time.time()
+            go = self._state == "starting" and not self._signalled
+            if go:
+                self._state = "running"
+                self._started_at = time.time()
+            else:
+                self._state = "stopping"
+        if not go:
+            listener.request_stop()  # not accepting yet: serve_forever() returns at once, the finally tears down
+            return
+        self._bound(listener.port)
 
     def request_stop(self) -> None:
         """Stop accepting and let ``serve_forever`` return (or run ``stop`` for ``start``); does not wait."""
@@ -256,15 +434,15 @@ class Server:
 
     def stop(self, timeout: float = 30.0) -> None:
         """Graceful stop: stop accepting, drain, close, stop the workers and the backend. Idempotent; must not be
-        called from a request handler (use ``request_stop``)."""
+        called from a request handler (use ``request_stop``). While starting, the starting thread tears down and
+        this waits for it (at most ``timeout``)."""
         with self._lock:
             state, listener = self._state, self._listener
             if state in ("new", "stopped"):
                 return
-            if state == "stopping":
-                listener = None  # someone else is stopping it: just wait
-            else:
-                self._state = "stopping"
+            self._state = "stopping"
+            if state != "running":
+                listener = None  # "starting": the starting thread sees "stopping"; "stopping": someone else is
         if listener is not None:
             if self._forever:
                 listener.request_stop()  # serve_forever drains and tears down in its own thread
@@ -299,7 +477,7 @@ class Server:
         return JsonResponse({"stopping": True}, headers={"Cache-Control": "no-store", "Connection": "close"})
 
     def health(self) -> dict[str, Any]:
-        """State and where things are; never a key or token."""
+        """State and where things are; never a key or token. "running" only between a finished start and a stop."""
         with self._lock:
             state, started = self._state, self._started_at
         r = self.resolved
@@ -325,4 +503,4 @@ class Server:
         return Gateway(self.app)
 
 
-__all__ = ["Server", "ConfigError"]
+__all__ = ["Server", "ServerStopped", "ConfigError"]

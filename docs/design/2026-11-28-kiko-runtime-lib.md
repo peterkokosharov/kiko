@@ -119,7 +119,8 @@ layout; the live install keeps `apps\kiko\data` the same way). No main script an
   `Config(home="~/.kiko")` is the other explicit way to use the old folder.
 * At start the server writes one line to stderr: `kiko home: <home> (config <home>/kiko.toml, db <db>, logs
   <logs>)` - paths only.
-* **Two homes in one process share nothing.** kiko_lite read `kiko.toml` / `.env` through `kikolib.config`
+* **Two homes in one process share no files and no settings** (the precise list of what stays process-global
+  is in the self-review below). kiko_lite read `kiko.toml` / `.env` through `kikolib.config`
   without a path (= the process `KIKO_CONFIG_DIR`); it now takes an optional `config_env`
   (`{"KIKO_CONFIG_DIR": <home>}`) in `resolver.Catalog` / `build_db_app` (settings overlay, text log switch),
   `management.install` (monthly cap, `[logs] file`) and `keys.WatchedEnv(env_path=...)`. `None` (the default)
@@ -150,6 +151,15 @@ replace it keep working) - signals and systemd integration stay exactly as today
 `kikolib.server.Server` in a thread (embedding: no signal handlers, no `sd_notify`, no `SystemExit`).
 Both paths share one build function, so the routes and background workers are the same.
 
+States and stop while starting (audit fix 2026-11-28): only `start` / `serve_forever` move "starting" to
+"running", and only from "starting". A `stop()` (or the shutdown endpoint) that comes earlier - during the build,
+or after the bind but before "running" - sets "stopping"; the starting thread sees it, tears down (listener,
+workers, backend) and `start()` raises `ServerStopped` / `serve_forever()` returns; `stop()` waits for that.
+`serve_forever` installs its own SIGINT/SIGTERM(/SIGBREAK) handler before the build (the backend start can take
+up to 60 s and `kikolib.server.serve` installs its handlers only after it), hands over to serve's handlers after
+the bind and restores the previous handlers when it returns. `health()` says "running" only for a server that
+really serves.
+
 Background workers (as `cmd_serve` today): billing writer `kiko-log-writer`, health prober `kiko-health`,
 log pruner `kiko-prune`, accept loop `kikolib-server`. After `stop()` none of them is alive (tested).
 Idle keep-alive connections of clients are closed by the client or the idle timeout (kikolib behaviour).
@@ -166,8 +176,12 @@ Idle keep-alive connections of clients are closed by the client or the idle time
 
 ## 7. Logging
 
-`Config.setup_logging` true (from_args, kiko-lite serve): `kikolib.logs.setup_logging(level)` - stderr plus the
-`[logs] file` of `kiko.toml`, as today. False (default for `Config()`): the library only creates loggers
+`Config.setup_logging` true (from_args, kiko-lite serve): stderr (only when the root logger has no handler, as
+`logging.basicConfig`) plus the `[logs] file` of `kiko.toml`, as today. The handlers go to the root logger
+(kiko_lite logs through its module loggers, which only the root sees); they are counted per target (the file
+compared by `normcase(realpath())`, so 8.3 names and case do not duplicate it) and the last Server using one
+removes and closes it in `_teardown` - no duplicated lines across instances, no open log file in a home after
+`stop()`. False (default for `Config()`): the library only creates loggers
 (`kiko_runtime_lib`, plus kiko_lite's own); the embedder owns the handlers. No log line ever carries a key value.
 `Config.log_name` lets kiko-lite keep its logger name `kiko_lite.cli` for the messages that moved.
 
@@ -178,7 +192,12 @@ The Claude CLI gateway (`claude_cli_gateway.py`, owned by rex, installed into th
 `<python> -I <script> --port <claude_cli_port> --token-file <token file>` (the same command `kiko_chain.py`
 uses), output to `<home>/logs/claude-cli-gateway.log`. `start()` waits until the port answers (60 s) or the
 child exits (error, server not started). `stop()` stops it after the HTTP server: Windows `taskkill /T /F` (the
-gateway runs `claude` children), POSIX SIGTERM to its process group, then kill after 10 s. The token value is
+gateway runs `claude` children), POSIX SIGTERM to its process group, then kill after 10 s - always, also when the
+gateway itself already died (POSIX: the group outlives its leader; Windows: the children of a dead parent are
+not reachable by `taskkill /T`, a known limit). Paths in the command are absolute (the child runs with
+cwd = home). The child's env is the parent env minus kiko's secrets (`MASTER_KEY`, `*_API_KEY`, `KIKO_*` tokens,
+`CGW_TOKEN`); `CLAUDE_*`, PATH and the profile folders stay. The backend is not tied to the kiko process (no job
+object; none is used in the repo): a hard kill of kiko leaves it running - stop kiko cleanly. The token value is
 served to the gateway's secret lookup under the key name `CGW_TOKEN` (what `kiko_chain.py` puts in the env), so
 the DB rows `cgw/<alias>` work without an env variable. Seeding those rows stays the job of an init step
 (`kiko_chain.py --init` today). The script is never edited by this library.
@@ -257,9 +276,21 @@ config tests stay green unchanged.
   `.env` watcher, logging, cap note, timeouts, app, ui, management, banner, workers, `kikolib.server.serve`,
   cleanup. One deliberate difference: a bad `--upstream-timeout` is now refused before the DB file is created
   (was after) - no visible effect but one empty DB file less.
-* *Env leakage into embedders:* `Config()` reads no env; the only process-global left is the secret lookup
-  (API keys from env and the OS keystore) - that is the secret source by design and can be replaced with
-  `Config(secret=...)`. The master key never comes from the OS keystore outside legacy mode.
+* *Env leakage into embedders:* `Config()` reads no env; the env layer of `Config(env=...)` / `from_env` is used
+  for every env read of a server - also the DB resolver (`ANTHROPIC_DEFAULT_*_MODEL`) and `KIKO_ALLOWED_HOSTS`
+  (both `start` and `serve_forever`). Still process-global (precise list, audit 2026-11-28): the **OS
+  keystore** and the **process env** as secret sources for API keys unless `Config(secret=...)` replaces the
+  chain (the backend's `CGW_TOKEN` is still answered first); the root-logger handlers of `setup_logging=True`
+  (counted, removed by the last user); the module-level "warned once" sets (`kiko_lite.keys._warned`,
+  `kikolib.config._warned_log`); the signal handlers while `serve_forever` runs. The master key never comes from
+  the OS keystore outside legacy mode.
+* *Legacy stays legacy:* `Config(legacy=True)` reads only the variables the old `serve` read (`KIKO_CONFIG_DIR`,
+  `KIKO_DB_PATH`, `MASTER_KEY`, `KIKO_AUTH`, `KIKO_API_TOKEN`, `KIKO_ALLOWED_HOSTS`); without `env=` it reads the
+  process env, so its config dir is the one the rest of kiko_lite uses.
+* *Paths and ports:* home, db, Claude CLI script and token file are absolute after `resolve()`; a port outside
+  0-65535 is a `ConfigError` from every source; with port 0 the real port goes to the status page, the
+  management status and the banner (printed after the bind). The default home `<main script dir>/data` is refused
+  inside a Python installation (site-packages, stdlib, Scripts/bin).
 * *Two homes, one process:* the optional `config_env` of four kiko_lite places removes the last process-wide
   file reads; `None` keeps the old calls literally (tests that patch `kconfig.log_file()` keep working).
 * *Is table mode worth it?* It is what `Gateway.from_config` already does and what the owner's `Config(models=...)`

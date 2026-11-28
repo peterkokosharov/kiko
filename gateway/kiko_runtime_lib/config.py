@@ -24,6 +24,7 @@ import dataclasses
 import logging
 import os
 import sys
+import sysconfig
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -40,6 +41,8 @@ MASTER_ENV = "MASTER_KEY"
 TOKEN_ENV = "KIKO_API_TOKEN"
 LOG_LEVEL_ENV = "KIKO_LOG_LEVEL"
 CLAUDE_CLI_ENV = "KIKO_CLAUDE_CLI"
+ALLOWED_HOSTS_ENV = "KIKO_ALLOWED_HOSTS"  # extra Host names for a non-loopback bind (as kikolib.server.serve reads)
+NEW_ENV = (HOME_ENV, HOST_ENV, PORT_ENV, LOG_LEVEL_ENV, CLAUDE_CLI_ENV)  # read only outside legacy mode
 HOME_SUBDIR = "data"  # <app>/data: the portable default, as the live install uses apps/kiko/data
 MASTER_FILE = "masterkey"  # same name kiko_chain.py uses
 API_TOKEN_FILE = "api-token"
@@ -55,6 +58,49 @@ def _main_dir() -> Path | None:
     main = sys.modules.get("__main__")
     f = getattr(main, "__file__", None)
     return Path(f).resolve().parent if f else None
+
+
+def _norm(path: str | os.PathLike[str]) -> str:
+    return os.path.normcase(os.path.realpath(path))
+
+
+def _inside_python(path: Path) -> bool:
+    """True when ``path`` lies in a Python installation's own folders (stdlib, site-packages, Scripts/bin) - e.g.
+    ``python -m pytest`` makes ``__main__`` live in site-packages; a home there would be lost on the next update."""
+    keys = ("stdlib", "platstdlib", "purelib", "platlib", "scripts")
+    roots = {v for k, v in sysconfig.get_paths().items() if k in keys}
+    try:
+        import site
+        # only the real package folders: on Windows getsitepackages() also lists sys.prefix itself, and an app
+        # may well sit next to its own (embedded) python.exe
+        roots.update(p for p in [*site.getsitepackages(), site.getusersitepackages()]
+                     if Path(p).name.lower() in ("site-packages", "dist-packages"))
+    except (AttributeError, OSError):  # pragma: no cover - some embedded interpreters lack these
+        pass
+    target = _norm(path)
+    for root in filter(None, roots):
+        r = _norm(root)
+        try:
+            if os.path.commonpath([target, r]) == r:
+                return True
+        except ValueError:  # another drive
+            continue
+    return False
+
+
+def _abs(path: str | os.PathLike[str]) -> Path:
+    """Absolute, user-expanded (a relative path would mean something else in a child started with cwd=home)."""
+    return Path(path).expanduser().resolve()
+
+
+def _port(value: Any, what: str, low: int = 0) -> int:
+    try:
+        port = int(value)
+    except (TypeError, ValueError):
+        port = -1
+    if not low <= port <= 65535:
+        raise ConfigError(f"{what} must be a port number ({low}-65535), not {value!r}")
+    return port
 
 
 @dataclass
@@ -128,50 +174,62 @@ class Config:
 
     # ---- resolution ---------------------------------------------------------------------------------
 
+    def env_layer(self) -> Mapping[str, str]:
+        """The env this Config reads: ``env``; in legacy mode without one the process env (as kiko-lite always
+        read it); otherwise nothing."""
+        if self.env is not None:
+            return self.env
+        return os.environ if self.legacy else {}
+
     def _env(self, name: str) -> str | None:
-        if self.env is None:
-            return None
-        v = self.env.get(name)
+        if self.legacy and name in NEW_ENV:
+            return None  # kiko-lite serve never read these: they must not move a legacy server
+        v = self.env_layer().get(name)
         return v if v not in (None, "") else None
+
+    def allowed_hosts(self) -> list[str]:
+        """Extra Host names (``KIKO_ALLOWED_HOSTS`` of the env layer) for a non-loopback bind."""
+        return [h.strip() for h in (self._env(ALLOWED_HOSTS_ENV) or "").split(",") if h.strip()]
 
     def resolve_home(self) -> Path:
         if self.legacy:
-            return kconfig.config_dir(self.env if self.env is not None else {})
+            return _abs(kconfig.config_dir(self.env_layer()))
         if self.home is not None:
-            return Path(self.home).expanduser()
+            return _abs(self.home)
         if self._env(HOME_ENV):
-            return Path(self._env(HOME_ENV)).expanduser()  # type: ignore[arg-type]
-        app = Path(self.app_dir) if self.app_dir is not None else _main_dir()
+            return _abs(self._env(HOME_ENV))  # type: ignore[arg-type]
+        if self.app_dir is not None:
+            return _abs(Path(self.app_dir) / HOME_SUBDIR)
+        app = _main_dir()
         if app is None:
             raise ConfigError(f"no kiko home: pass home=..., set env {HOME_ENV}, or run from an app folder "
                               f"(the home is then <app>/{HOME_SUBDIR})")
-        return app / HOME_SUBDIR
+        if _inside_python(app):
+            raise ConfigError(f"no kiko home: the main script runs from a Python installation ({app}); pass "
+                              f"home=... / --home or set env {HOME_ENV} (a home there would be lost on an update)")
+        return _abs(app / HOME_SUBDIR)
 
     def resolve(self, lookup_master: bool = True) -> Resolved:
         home = self.resolve_home()
         cenv = None if self.legacy else {kconfig.CONFIG_DIR_ENV: str(home)}
-        file_env = self.env if self.legacy and self.env is not None else (cenv or {})
+        file_env = self.env_layer() if self.legacy else cenv
         toml = kconfig.load_config(file_env)
 
-        if self.db_path is not None:
-            db_path = Path(self.db_path)
+        if self.db_path:  # "" (e.g. --db "") = not given
+            db_path = _abs(self.db_path)
         elif self.legacy:
-            db_path = kconfig.database_path(env=self.env if self.env is not None else {})
+            db_path = _abs(kconfig.database_path(env=self.env_layer()))
         else:
-            db_path = kconfig.database_path(toml, env=cenv)
+            db_path = _abs(kconfig.database_path(toml, env=cenv))
 
         host = self.host or self._env(HOST_ENV) or kconfig.proxy_host(toml)
         if self.port is not None:
-            port = int(self.port)
+            port = _port(self.port, "port")
         elif self._env(PORT_ENV):
-            try:
-                port = int(self._env(PORT_ENV))  # type: ignore[arg-type]
-                if not 0 <= port <= 65535:
-                    raise ValueError
-            except ValueError:
-                raise ConfigError(f"{PORT_ENV} must be a port number (0-65535)") from None
+            port = _port(self._env(PORT_ENV), PORT_ENV)
         else:
-            port = kconfig.proxy_port(toml)
+            port = _port(kconfig.proxy_port(toml), "[proxy] port")
+        cli_port = _port(self.claude_cli_port, "claude_cli_port", low=1)
 
         # any layer may switch home mode on (as kiko-lite always did)
         no_auth = bool(self.no_auth or (self._env(AUTH_ENV) or "").strip().lower() == "none"
@@ -206,18 +264,17 @@ class Config:
             env_path=home / kconfig.ENV_NAME, log_dir=home / kconfig.LOG_DIR_NAME,
             log_file=kconfig.log_file(toml, file_env), host=host, port=port, no_auth=no_auth, master_key=master,
             api_token=token, upstream_timeout=upstream, probe_timeout=probe, log_level=level,
-            claude_cli=Path(cli) if cli else None,
-            claude_cli_token_file=(Path(self.claude_cli_token_file) if self.claude_cli_token_file
+            claude_cli=_abs(cli) if cli else None, claude_cli_port=cli_port,
+            claude_cli_token_file=(_abs(self.claude_cli_token_file) if self.claude_cli_token_file
                                    else home / CLAUDE_CLI_TOKEN_FILE),
-            config_env=cenv, toml=toml)
+            config_env=cenv, toml=toml, allowed_hosts=tuple(self.allowed_hosts()))
 
     def _find_master(self, home: Path) -> tuple[str | None, bool]:
         """(master key, did the keystore time out). Legacy: env MASTER_KEY, then the OS keystore (kiko-lite).
         Otherwise: the env layer's MASTER_KEY, then ``<home>/masterkey`` - never the OS keystore."""
         if self.legacy:
             before = keystore.timeout_count()
-            env = self.env if self.env is not None else {}
-            value = env.get(MASTER_ENV) or keystore.get_secret(MASTER_ENV)
+            value = self.env_layer().get(MASTER_ENV) or keystore.get_secret(MASTER_ENV)
             return value, keystore.timeout_count() > before
         if self._env(MASTER_ENV):
             return self._env(MASTER_ENV), False
@@ -258,9 +315,11 @@ class Resolved:
     probe_timeout: float
     log_level: int
     claude_cli: Path | None
+    claude_cli_port: int
     claude_cli_token_file: Path
     config_env: Mapping[str, str] | None = field(repr=False)
     toml: dict[str, Any] = field(repr=False)
+    allowed_hosts: tuple[str, ...] = ()
 
     def where(self) -> str:
         """One line for stderr: the home and where config, DB and logs are (paths only, never a value)."""

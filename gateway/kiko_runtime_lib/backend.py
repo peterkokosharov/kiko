@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import IO, Any
 
@@ -36,20 +37,75 @@ def port_open(host: str, port: int, timeout: float = 0.5) -> bool:
         return False
 
 
-def read_or_create_token(path: Path) -> str:
-    """First line of ``path``; a new random token (0600 where the OS has modes) when missing or empty."""
+def _first_line(path: Path) -> str | None:
     try:
-        value = path.read_text(encoding="utf-8").splitlines()[0].strip()
-        if value:
-            return value
-    except (OSError, IndexError):
-        pass
-    path.parent.mkdir(parents=True, exist_ok=True)
-    value = secrets.token_hex(32)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    return (lines[0].strip() or None) if lines else None
+
+
+def _private(path: Path) -> None:
+    if sys.platform != "win32":
+        try:
+            os.chmod(path, 0o600)  # an older, wider file too
+        except OSError:
+            pass
+
+
+def _write_new(path: Path, value: str, flags: int) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | flags, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(value + "\n")
+
+
+def read_or_create_token(path: Path, *, memory_ok: bool = False) -> str:
+    """First line of ``path`` (made 0600 on POSIX); else a new random token written with O_EXCL (0600). When
+    another process creates the file at the same moment, its token wins. When the file cannot be written:
+    ``memory_ok`` -> the new token, only for this process, with a warning; else the OSError."""
+    value = _first_line(path)
+    if value:
+        _private(path)
+        return value
+    value = secrets.token_hex(32)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            _write_new(path, value, os.O_EXCL)
+        except FileExistsError:
+            for _ in range(20):  # the other writer may not have written its line yet
+                other = _first_line(path)
+                if other:
+                    _private(path)
+                    return other
+                time.sleep(0.025)
+            _write_new(path, value, os.O_TRUNC)  # an empty file left from before
+            _private(path)
+    except OSError as e:
+        if not memory_ok:
+            raise
+        logger.warning("cannot write %s (%s): the token is kept in memory for this run only", path,
+                       type(e).__name__)
     return value
+
+
+_SECRET_NAMES = {"MASTER_KEY", "CGW_TOKEN"}
+
+
+def _is_secret(name: str) -> bool:
+    n = name.upper()
+    if n.startswith("CLAUDE_"):
+        return False  # the Claude CLI's own settings (CLAUDE_CONFIG_DIR, CLAUDE_CODE_*) stay
+    return (n in _SECRET_NAMES or n.endswith("_API_KEY")
+            or (n.startswith("KIKO_") and ("TOKEN" in n or n.endswith("_KEY"))))
+
+
+def child_env(environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The backend's env: this process's env minus kiko's secrets (MASTER_KEY, every ``*_API_KEY`` incl.
+    ANTHROPIC_API_KEY, KIKO_* tokens and keys, CGW_TOKEN). PATH, HOME / USERPROFILE, APPDATA, LOCALAPPDATA,
+    SYSTEMROOT, TEMP and the CLAUDE_* variables the claude CLI needs are kept."""
+    src = os.environ if environ is None else environ
+    return {k: v for k, v in src.items() if not _is_secret(k)}
 
 
 class BackendProcess:
@@ -58,9 +114,11 @@ class BackendProcess:
     def __init__(self, script: Path, port: int, token_file: Path, log_dir: Path, *, python: str | None = None,
                  host: str = "127.0.0.1", cwd: Path | None = None, ready_timeout: float = 60.0,
                  name: str = "claude-cli-gateway") -> None:
-        self.script, self.port, self.token_file = Path(script), int(port), Path(token_file)
-        self.log_dir, self.python, self.host = Path(log_dir), python or sys.executable, host
-        self.cwd, self.ready_timeout, self.name = cwd, ready_timeout, name
+        # absolute: the child runs with cwd=<home>, where a relative path would point somewhere else
+        self.script, self.port, self.token_file = Path(script).resolve(), int(port), Path(token_file).resolve()
+        self.log_dir, self.python, self.host = Path(log_dir).resolve(), python or sys.executable, host
+        self.cwd = Path(cwd).resolve() if cwd is not None else None
+        self.ready_timeout, self.name = ready_timeout, name
         self._proc: subprocess.Popen[bytes] | None = None
         self._log: IO[bytes] | None = None
 
@@ -79,7 +137,11 @@ class BackendProcess:
             raise BackendError(f"{self.name}: script not found: {self.script}")
         if port_open(self.host, self.port):
             raise BackendError(f"{self.name}: port {self.port} is already in use")
-        self.token()
+        try:
+            self.token()  # the child reads it from the file: an unwritable file is a start failure
+        except OSError as e:
+            raise BackendError(f"{self.name}: cannot write the token file {self.token_file} "
+                               f"({type(e).__name__})") from None
         self.log_dir.mkdir(parents=True, exist_ok=True)
         self._log = open(self.log_dir / LOG_NAME, "ab")
         kw: dict[str, Any] = {}
@@ -87,8 +149,13 @@ class BackendProcess:
             kw["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
         else:
             kw["start_new_session"] = True  # own process group: stop() reaches the claude children too
-        self._proc = subprocess.Popen(self.command(), stdin=subprocess.DEVNULL, stdout=self._log,
-                                      stderr=subprocess.STDOUT, cwd=str(self.cwd or self.log_dir.parent), **kw)
+        try:
+            self._proc = subprocess.Popen(self.command(), stdin=subprocess.DEVNULL, stdout=self._log,
+                                          stderr=subprocess.STDOUT, cwd=str(self.cwd or self.log_dir.parent),
+                                          env=child_env(), **kw)
+        except OSError as e:
+            self._close_log()
+            raise BackendError(f"{self.name}: could not start {self.python} ({type(e).__name__}: {e})") from None
         end = time.monotonic() + self.ready_timeout
         while time.monotonic() < end:
             code = self._proc.poll()
@@ -107,32 +174,40 @@ class BackendProcess:
         return self._proc is not None and self._proc.poll() is None
 
     def stop(self, timeout: float = 10.0) -> None:
-        """Stop the process tree (Windows: taskkill /T /F; POSIX: SIGTERM to the group, SIGKILL after timeout)."""
+        """Stop the process tree, also when the gateway itself already died (its claude children may live on).
+        POSIX: SIGTERM to the process group, SIGKILL to the group after ``timeout`` (the group outlives a dead
+        leader). Windows: taskkill /T /F; the children of a gateway that already exited cannot be found that way
+        (Windows keeps no tree of a dead parent) - see the README."""
         p = self._proc
         if p is None:
             return
-        if p.poll() is None:
-            if sys.platform == "win32":
-                subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
-            else:
-                import signal
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)  # we hold the handle:
+            # the PID cannot be reused by another process meanwhile
+        else:
+            self._killpg(p.pid, "SIGTERM")
+            if p.poll() is None:
                 try:
-                    os.killpg(p.pid, signal.SIGTERM)
-                except OSError:
                     p.terminate()
-            try:
-                p.wait(timeout)
-            except subprocess.TimeoutExpired:
-                if sys.platform != "win32":
-                    import signal
-                    try:
-                        os.killpg(p.pid, signal.SIGKILL)
-                    except OSError:
-                        pass
-                p.kill()
-                p.wait(5)
+                except OSError:
+                    pass
+        try:
+            p.wait(timeout)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait(5)
+        if sys.platform != "win32":
+            self._killpg(p.pid, "SIGKILL")  # whatever of the group ignored SIGTERM
         self._close_log()
         logger.info("%s stopped", self.name)
+
+    @staticmethod
+    def _killpg(pgid: int, name: str) -> None:
+        import signal
+        try:
+            os.killpg(pgid, getattr(signal, name))
+        except OSError:  # ProcessLookupError: the group is gone
+            pass
 
     def _close_log(self) -> None:
         if self._log is not None:
