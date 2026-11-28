@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """SQLite store shared with kiko-full: the SAME file (default ``~/.kiko/kiko.db``) and the same three tables.
 
 ``billing``, ``models`` and ``responses`` keep kiko-full's columns, so an existing kiko.db keeps working in both
-directions. kiko-lite adds only nullable columns and new tables, guarded by ``PRAGMA user_version`` (10):
+directions. kiko-lite adds only nullable columns and new tables, guarded by ``PRAGMA user_version`` (11):
 
 * ``models``  + ``price_in_per_mtok``, ``price_out_per_mtok``, ``price_cache_read_per_mtok``
 * ``models``  + ``thinking`` (v6; NULL = send nothing, else on / off / off-prompt, see ``THINKING_MODES``)
@@ -12,6 +13,9 @@ directions. kiko-lite adds only nullable columns and new tables, guarded by ``PR
 * ``models``  + ``toolshim`` (v8; NULL = off, "on" = turn tool calls written as text into real ones, see ``TOOLSHIM_MODES``)
 * ``models``  + ``context_window``, ``max_output`` (v9; tokens, NULL = unknown)
 * ``models``  + ``display_name`` (v10; human name for the catalog export, NULL = the alias is shown)
+* ``models``  + ``key_ref`` (v11; where the key lives: ``[env:|keystore:|dotenv:]NAME``, see ``keys.parse_key_ref``;
+  NULL = not set, ``api_key_env`` is used), ``last_ping_at`` (UTC ISO), ``last_ping_ok`` (1/0), ``last_ping_ms``,
+  ``last_ping_error`` (short, redacted). The migration writes ``key_ref = api_key_env`` for every valid key NAME.
 * ``model_roles(model_id, class_name)`` (v10): the roles (classes) a model serves. ``models.model_class`` stays
   the PRIMARY role (display, sort, kiko-full compatibility); a class alias such as ``opus`` or ``coder`` picks
   its candidates among the models that HAVE that role, then by status and priority as before. A model without
@@ -49,7 +53,7 @@ from urllib.parse import quote
 from kikolib import config as kconfig
 from kikolib import posix
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 # Per-model "thinking" switch for OpenAI-compatible upstreams (NULL in the column = default = send nothing):
 # on / off use the chat_template_kwargs enable_thinking body field, off-prompt adds a "/no_think" system line.
 THINKING_MODES = ("default", "on", "off", "off-prompt")
@@ -183,6 +187,11 @@ _COLUMNS = (
     ("models", "context_window", "INTEGER"),
     ("models", "max_output", "INTEGER"),
     ("models", "display_name", "TEXT"),
+    ("models", "key_ref", "TEXT"),
+    ("models", "last_ping_at", "TEXT"),
+    ("models", "last_ping_ok", "INTEGER"),
+    ("models", "last_ping_ms", "INTEGER"),
+    ("models", "last_ping_error", "TEXT"),
     ("billing", "attempts", "INTEGER"),
     ("billing", "latency_ms", "INTEGER"),
     ("billing", "upstream_model", "TEXT"),
@@ -429,6 +438,11 @@ class Database:
             if version < 10:  # every model keeps its current class as its first (primary) role
                 con.execute("INSERT OR IGNORE INTO model_roles(model_id, class_name)"
                             " SELECT id, model_class FROM models")
+            if version < 11:  # today's key resolution written down: the key NAME (no keystore call here)
+                from .resolver import valid_key_name  # late: resolver imports this module
+                for mid, name in con.execute("SELECT id, api_key_env FROM models WHERE key_ref IS NULL").fetchall():
+                    if valid_key_name(name) and len(name) <= 64:
+                        con.execute("UPDATE models SET key_ref=? WHERE id=?", (name, mid))
             con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             con.commit()
         except BaseException:
@@ -620,12 +634,17 @@ class Database:
         with self._write() as con:
             return self._upsert_in(con, *args, **kwargs)
 
-    def upsert_models(self, items: list[dict[str, Any]]) -> list[bool]:
+    def upsert_models(self, items: list[dict[str, Any]], delete: Any = ()) -> list[bool]:
         """Upsert several models in ONE transaction: all or none (a ValueError rolls everything back). Each item holds
         the keyword arguments of ``_upsert_in`` (``alias``, ``provider``, ``api_key_env``, ...). One bool per item:
-        True if new."""
+        True if new. ``delete``: aliases removed in the same transaction (an import with prune)."""
         with self._write() as con:
-            return [self._upsert_in(con, **item) for item in items]
+            out = [self._upsert_in(con, **item) for item in items]
+            for alias in delete:
+                con.execute("DELETE FROM model_roles WHERE model_id IN (SELECT id FROM models WHERE alias=?)",
+                            (alias,))
+                con.execute("DELETE FROM models WHERE alias=?", (alias,))
+            return out
 
 
     def _upsert_in(self, con: sqlite3.Connection, alias: str, provider: str, api_key_env: str, api_base: str | None = None,
@@ -634,7 +653,7 @@ class Database:
                      enabled: bool | None = None, status: str | None = None,
                      thinking: str | None = None, timeout: float | str | None = None, toolshim: str | None = None,
                      context_window: int | None = None, max_output: int | None = None,
-                     roles: Any = None, display_name: str | None = None) -> bool:
+                     roles: Any = None, display_name: str | None = None, key_ref: str | None = None) -> bool:
         """Insert or update by alias (id, status, enabled and given prices are kept on update). True if new.
 
         ``thinking``: one of ``THINKING_MODES``; None keeps the stored value on update ("default" clears it).
@@ -644,8 +663,16 @@ class Database:
         ``context_window`` / ``max_output``: tokens (positive int); None keeps the stored value on update.
         ``roles``: classes the model serves (list or "A,B"); ``model_class`` is the primary and is always one of
         them. None keeps the stored roles on update (a changed ``model_class`` replaces the old primary role).
-        ``display_name``: human name for the catalog export; None keeps it on update, "" clears it."""
+        ``display_name``: human name for the catalog export; None keeps it on update, "" clears it.
+        ``key_ref``: where the key lives (``keys.parse_key_ref``; its NAME must be ``api_key_env``); None keeps the
+        stored one on update, a new row gets ``api_key_env`` when that is a valid NAME."""
         check_display_name(display_name)
+        if key_ref is not None:
+            from .keys import parse_key_ref, format_key_ref  # late: keys imports nothing of this module at load
+            source, ref_name = parse_key_ref(key_ref)
+            if ref_name != api_key_env:
+                raise ValueError("the NAME in key_ref must be the model's API key name")
+            key_ref = format_key_ref(source, ref_name)
         for name, val in (("context_window", context_window), ("max_output", max_output)):
             if val is not None and (isinstance(val, bool) or not isinstance(val, int) or val <= 0):
                 raise ValueError(f"{name} must be a positive integer (tokens)")
@@ -696,6 +723,12 @@ class Database:
         else:
             final = []
         self._store_roles(con, mid, [cls] + [r for r in final if r != cls])
+        if key_ref is not None:
+            con.execute("UPDATE models SET key_ref=? WHERE id=?", (key_ref, mid))
+        elif not existed:
+            from .resolver import valid_key_name  # late: resolver imports this module
+            if valid_key_name(api_key_env) and len(api_key_env) <= 64:
+                con.execute("UPDATE models SET key_ref=? WHERE id=?", (api_key_env, mid))
         return not existed
 
     @staticmethod
@@ -743,6 +776,24 @@ class Database:
             con.execute("PRAGMA secure_delete=ON")
             found = con.execute("UPDATE models SET api_key_env=? WHERE alias=?", (name, alias)).rowcount > 0
         return found, self.checkpoint()
+
+    def set_key_ref(self, alias: str, ref: str) -> bool:
+        """Set where the key of a model lives (``keys.parse_key_ref``; ValueError for a bad one). ``api_key_env``
+        becomes its NAME, so the gateway uses that key. True if the row exists."""
+        from .keys import format_key_ref, parse_key_ref  # late, as above
+        source, name = parse_key_ref(ref)
+        with self._write() as con:
+            return con.execute("UPDATE models SET key_ref=?, api_key_env=? WHERE alias=?",
+                               (format_key_ref(source, name), name, alias)).rowcount > 0
+
+    def record_ping(self, alias: str, ok: bool, ms: int | None, error: str | None, ts: str | None = None) -> bool:
+        """Store the result of one ping (management API / doctor). ``error`` is cut to 200 characters (the caller
+        redacts it). True if the row exists."""
+        text = None if ok or not error else str(error)[:200]
+        with self._write() as con:
+            return con.execute("UPDATE models SET last_ping_at=?, last_ping_ok=?, last_ping_ms=?, last_ping_error=?"
+                               " WHERE alias=?", (ts or now_iso(), int(bool(ok)),
+                                                  None if ms is None else int(ms), text, alias)).rowcount > 0
 
     def set_enabled(self, alias: str, enabled: bool) -> bool:
         with self._write() as con:

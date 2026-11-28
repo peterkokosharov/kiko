@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """TASK #132: toolshim turns tool calls a weak model wrote as text into real tool_use blocks (per-model switch
 models.toolshim, schema 8). Fully offline: fake upstreams are kikolib.server Apps on 127.0.0.1:0; the config dir and
 the DB are in tmp."""
@@ -99,7 +100,7 @@ def test_a_bad_block_stays_as_text_next_to_a_good_one():
 
 def test_schema_column_and_upsert_semantics(tmp_path):
     d = Database(tmp_path / "k.db")
-    assert kdb.SCHEMA_VERSION == 10 and d.schema_version() == 10
+    assert kdb.SCHEMA_VERSION >= 10 and d.schema_version() == kdb.SCHEMA_VERSION
     kw = dict(api_base="http://127.0.0.1:1/v1")
     d.upsert_model("m", "acme/x", "KEY_X", **kw)
     assert d.get_model("m")["toolshim"] is None

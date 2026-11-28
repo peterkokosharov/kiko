@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Author: Peter Kokosharov <peter.kokosharov@gmail.com> -->
-<!-- AI models: claude-sonnet-5-5 -->
+<!-- AI models: claude-sonnet-5-5, claude-opus-5-5 -->
 <!--
   Schema of the kiko model catalog written by `kiko-lite export-models` (xml format) and
   GET /kiko/v1/models.xml (docs/MODELS.md). Version "1". Child elements of <model> may come in any order,
@@ -76,6 +76,27 @@
             <xs:enumeration value="on"/>
           </xs:restriction>
         </xs:simpleType>
+      </xs:element>
+      <!-- where the key lives (schema v11): SOURCE:NAME, SOURCE env | keystore | dotenv, NAME the same as <key>;
+           written only when it is not just the bare <key>; absent on import = keep the stored one -->
+      <xs:element name="key_ref" minOccurs="0">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:pattern value="(env|keystore|dotenv):[A-Za-z_][A-Za-z0-9_]{0,63}"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+      <!-- the last ping (management API / doctor); informational, never imported. Text = short error when not ok -->
+      <xs:element name="last_ping" minOccurs="0">
+        <xs:complexType>
+          <xs:simpleContent>
+            <xs:extension base="xs:string">
+              <xs:attribute name="at" type="xs:string" use="required"/>
+              <xs:attribute name="ok" type="xs:boolean" use="required"/>
+              <xs:attribute name="ms" type="xs:nonNegativeInteger" use="optional"/>
+            </xs:extension>
+          </xs:simpleContent>
+        </xs:complexType>
       </xs:element>
     </xs:all>
     <!-- the database alias (unique) -->

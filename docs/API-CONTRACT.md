@@ -33,9 +33,17 @@ by `/kiko/v1/*`. A gateway that predates this module still degrades gracefully: 
 
 ### GET /kiko/v1/models
 ```json
-{"models":[{"name":"opus-4","class":"OPUS","roles":["OPUS","EYES","CODER"],"roles_text":"OPUS, EYES, CODER","enabled":true,"status":"ok","context_window":1000000,"max_output":64000},
-           {"name":"haiku-3","class":"HAIKU","roles":["HAIKU"],"roles_text":"HAIKU","enabled":false,"status":"unknown","context_window":null,"max_output":null}]}
+{"models":[{"name":"opus-4","class":"OPUS","roles":["OPUS","EYES","CODER"],"roles_text":"OPUS, EYES, CODER","enabled":true,"status":"ok","context_window":1000000,"max_output":64000,
+            "key_ref":"keystore:ANTHROPIC_API_KEY","key_present":true,"key_hint":"WXYZ",
+            "last_ping_at":"2026-11-28T10:00:00+00:00","last_ping_ok":true,"last_ping_ms":412,"last_ping_error":null},
+           {"name":"haiku-3","class":"HAIKU","roles":["HAIKU"],"roles_text":"HAIKU","enabled":false,"status":"unknown","context_window":null,"max_output":null,
+            "key_ref":"GEMINI_API_KEY","key_present":false,"key_hint":null,
+            "last_ping_at":null,"last_ping_ok":null,"last_ping_ms":null,"last_ping_error":null}]}
 ```
+`key_ref` (schema v11) says where the key lives: `NAME` (env, then the OS keystore, then the kiko `.env`: today's
+order), `env:NAME`, `keystore:NAME` or `dotenv:NAME`; `null` when the row has no valid key NAME. `key_present` honours the
+source. `key_hint` is the last 4 characters of the value when it has at least 16, else `null` - never more of it.
+The `last_ping_*` fields are the last ping through `/ping`, `/enabled` or the doctor (`null` = never pinged).
 `class` is the PRIMARY class (a class name from `/kiko/v1/classes`); `roles` are all classes the model serves
 (schema v10, primary first, at least one); `roles_text` is the same joined with `", "` for tables (the tray Models panel
 shows it in its Roles column). `status` is a free short word (`ok`, `down`, `unknown`). `context_window` / `max_output` are token counts
@@ -72,6 +80,58 @@ not a boolean or not JSON. Disabling is immediate. Enabling a disabled model fir
 target is tested even while it is disabled; at most 40 s; shown in billing with route `probe`) and answers `409`
 `{"error":{"code":"ping_failed","message":"... left disabled"}}` when it does not answer 200 (also on 429 or an odd
 reply); the model then stays disabled. Used by the tk tray "Edit models" tab (its POST timeout is 60 s).
+
+### POST /kiko/v1/models/{name}/ping
+Body ignored (send `{}`). Sends one minimal request (`max_tokens` 1) straight to the model's own upstream through the
+gateway's probe - the same path and the same 40 s limit as enabling - and stores the result. Reply `200`
+`{"name":"haiku-3","ok":false,"ms":40012,"error":"no answer","at":"2026-11-28T10:00:00+00:00"}`; `error` is `null` when
+`ok`, else a short redacted reason (at most 200 characters). `404` unknown model; `409`
+`{"error":{"code":"cap_reached",...}}` for a paid model while the monthly cap refuses traffic (nothing sent, nothing
+stored). The ping is billed with route `probe` like the health probes. Enabling (`/enabled`) stores its ping too.
+
+### POST /kiko/v1/models/{name}/key_ref
+Request `{"key_ref":"keystore:ANTHROPIC_API_KEY"}`. Reply `200` `{"name":"opus-4","key_ref":"keystore:ANTHROPIC_API_KEY",
+"key_present":true}`; the model's key NAME (`api_key_env`) becomes the NAME of the reference, so the gateway uses that key at
+once. `400` for another form, a NAME longer than 64 characters or text shaped like a key VALUE (the message never repeats
+it); `404` unknown model. The key value itself is never sent over this API.
+
+### GET /kiko/v1/export?format=xml|yaml|litellm
+The model list as a file (`Content-Disposition: attachment`): `xml` = the catalog of `/models.xml` (schema
+`docs/schema/kiko-models.xsd`), `yaml` = the same content as kiko YAML, `litellm` = a LiteLLM proxy `config.yaml` that runs
+as it is (`litellm --config config.yaml`; the header comment lists the environment variables to set; `api_key:
+os.environ/NAME`; `general_settings.master_key: os.environ/LITELLM_MASTER_KEY`). Mapping and losses:
+`docs/design/2026-11-28-kiko-models-keys-ping-exchange.md`. `400` unknown format. No key value is ever in it.
+
+### POST /kiko/v1/import?format=xml|yaml|litellm&dry_run=1|0[&allow_retarget=1][&prune=1]
+Body = the file. `dry_run` defaults to `1` (nothing written). Reply:
+```json
+{"format":"yaml","dry_run":true,"applied":false,"backup":null,
+ "added":[{"name":"newbie","model":"groq/llama-4-scout","roles":["HAIKU"]}],
+ "changed":[{"name":"fast","fields":["priority"]}],"unchanged":["ultra"],"removed":["old"],
+ "losses":[],"errors":[]}
+```
+`dry_run=0` writes everything in one transaction after a backup next to the DB (`backup` = its file name). New models are
+added DISABLED (enable them with `/enabled`, which pings first). A model whose model id, key or api_base would change is
+refused unless `allow_retarget=1` (then it is changed and disabled). `removed` = in the DB but not in the file; they are
+deleted only with `prune=1`. `losses` = what the format could not carry (LiteLLM). Any error (invalid file, an unknown YAML
+construct or key - `line N: ...` -, a key value in the file, a refused re-point) answers `400` with the same body and
+writes nothing.
+
+### GET /kiko/v1/doctor[?ping=1]
+The model-list report for the wizard:
+```json
+{"generated_at":"...","schema_version":11,"live_ping":false,
+ "summary":{"models":5,"enabled":4,"keys_missing":1,"errors":1,"warnings":2},
+ "models":[{"name":"fast","enabled":true,"provider":"gemini/gemini-flash-lite-latest","class":"HAIKU",
+            "key_ref":"GEMINI_API_KEY","key_present":true,"key_source":"env","mappable":true,
+            "last_ping":{"at":"...","ok":true,"ms":412,"error":null},"live_ping":null,"problems":[]}],
+ "problems":[{"model":"slow","code":"key_missing","severity":"error","message":"key NVIDIA_API_KEY is not found"}]}
+```
+Codes: `duplicate_name`, `unknown_provider`, `bad_key_ref`, `key_missing` (error); `ping_failed`, `missing_key_ref`,
+`key_ref_stale`, `key_not_in_source`, `keystore_no_answer` (warning); `never_pinged`, `no_price` (info). `ping=1` first
+pings every mappable model whose key is present, 4 at a time (as `/ping`; a paid model is skipped while the monthly cap is
+reached: its `live_ping` is `{"skipped":"<reason>"}`), so it can take about 40 s per 4 models that do not answer. Also
+`kiko-lite doctor --json [--ping]`.
 
 ### GET /kiko/v1/keys
 Names and presence only:

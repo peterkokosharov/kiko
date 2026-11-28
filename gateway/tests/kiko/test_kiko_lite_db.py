@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """kiko_lite.db / resolver / billing / monthly cap: offline, temp DB files only (never ~/.kiko)."""
 import asyncio
 import importlib
@@ -95,7 +96,7 @@ def db(tmp_path):
 
 def test_fresh_db_created_with_all_tables_and_version(tmp_path):
     d = kdb.Database(tmp_path / "sub" / "kiko.db")
-    assert d.path.exists() and d.schema_version() == 10  # the one literal pin: bump it with the schema
+    assert d.path.exists() and d.schema_version() == 11  # the one literal pin: bump it with the schema
     con = sqlite3.connect(d.path)
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"billing", "models", "responses", "aliases", "settings"} <= tables

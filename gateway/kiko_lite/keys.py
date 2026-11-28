@@ -89,3 +89,86 @@ def key_source(name: str, env_file: Mapping[str, str] | None = None) -> str | No
     if env_file and env_file.get(name):
         return "dotenv"
     return None
+
+
+# ---- key references (schema v11, docs/design/2026-11-28-kiko-models-keys-ping-exchange.md) --------------------
+
+KEY_REF_SOURCES = ("env", "keystore", "dotenv")  # a bare NAME = today's order: env, then keystore, then .env
+KEY_REF_MAX = 64
+HINT_MIN_LENGTH = 16  # a shorter value gets no hint (4 of 15 characters would say too much)
+
+
+def parse_key_ref(text: object) -> tuple[str | None, str]:
+    """``[SOURCE:]NAME`` -> (source or None, NAME). ValueError for anything else: an unknown source, a NAME that is
+    not a key name, longer than 64 characters, or shaped like a key VALUE. The message never repeats the text."""
+    from .resolver import key_name_problem  # late: resolver -> db -> keys
+    if not isinstance(text, str):
+        raise ValueError("key_ref must be text: NAME, env:NAME, keystore:NAME or dotenv:NAME")
+    raw = text.strip()
+    source, sep, name = raw.partition(":")
+    if not sep:
+        source, name = None, raw
+    elif source not in KEY_REF_SOURCES:
+        raise ValueError(f"key_ref source must be one of {', '.join(KEY_REF_SOURCES)} (or none)")
+    problem = key_name_problem(name) if len(name) <= KEY_REF_MAX else "name"
+    if problem == "value":
+        raise ValueError("key_ref looks like a key VALUE; give the NAME of the key, never the key itself")
+    if problem is not None:
+        raise ValueError(f"key_ref NAME must be letters, digits and _ (not starting with a digit, at most "
+                         f"{KEY_REF_MAX} characters)")
+    return source, name
+
+
+def format_key_ref(source: str | None, name: str) -> str:
+    return f"{source}:{name}" if source else name
+
+
+def effective_key_ref(row: Mapping[str, object]) -> str | None:
+    """The key_ref that applies to a model row: the stored one when its NAME is the row's ``api_key_env``, else
+    (not set, broken, or stale because another writer changed the name) the bare ``api_key_env`` if it is a valid
+    NAME; None when there is no valid NAME at all."""
+    name = row.get("api_key_env")
+    stored = row.get("key_ref")
+    if isinstance(stored, str) and stored:
+        try:
+            source, ref_name = parse_key_ref(stored)
+            if ref_name == name:
+                return format_key_ref(source, ref_name)
+        except ValueError:
+            pass
+    try:
+        return format_key_ref(*parse_key_ref(name)) if isinstance(name, str) else None
+    except ValueError:
+        return None
+
+
+def _lookup_value(source: str | None, name: str, env_file: Mapping[str, str] | None) -> tuple[str | None, str | None]:
+    """(value, where) for one reference; the value never leaves this module except as ``key_status``'s hint."""
+    if source in (None, "env"):
+        v = os.environ.get(name) or os.environ.get(name.upper())
+        if v:
+            return v, "env"
+    if source in (None, "keystore"):
+        v = keystore.get_secret(name, env={})
+        if v:
+            return v, "store"
+    if source in (None, "env", "dotenv") and env_file:
+        v = env_file.get(name)
+        if v:
+            return v, "dotenv"
+    return None, None
+
+
+def key_status(ref: str | None, env_file: Mapping[str, str] | None = None) -> dict[str, object]:
+    """``{"present", "source", "hint", "no_answer"}`` for a key reference, honouring its source. ``hint`` is the
+    last 4 characters of the value when it has at least 16, else None; ``no_answer`` = the keystore timed out
+    (then "not present" may be wrong). Never the value; nothing is logged."""
+    try:
+        source, name = parse_key_ref(ref)
+    except ValueError:
+        return {"present": False, "source": None, "hint": None, "no_answer": False}
+    before = keystore.timeout_count()
+    value, where = _lookup_value(source, name, env_file)
+    hint = value[-4:] if value and len(value) >= HINT_MIN_LENGTH else None
+    return {"present": bool(value), "source": where, "hint": hint,
+            "no_answer": not value and keystore.timeout_count() > before}

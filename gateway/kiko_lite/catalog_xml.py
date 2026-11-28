@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-sonnet-5-5
+# AI models: claude-sonnet-5-5, claude-opus-5-5
 """The model catalog as XML (``kiko-lite export-models --xml``, ``GET /kiko/v1/models.xml``).
 
 One ``<model id="ALIAS" enabled="true|false" status="ok|error|unknown">`` per row, ordered by alias:
@@ -15,6 +15,10 @@ One ``<model id="ALIAS" enabled="true|false" status="ok|error|unknown">`` per ro
   model is a free-tier provider's with no stored price (see ``FREE_TIER_PROVIDERS``; a stored 0 / 0 is written
   as <in>0</in><out>0</out>); empty = unknown
 * ``<priority>`` always; ``<thinking>``, ``<timeout>``, ``<toolshim>`` only when set
+* ``<key_ref>``     where the key lives (``env:NAME``, ``keystore:NAME``, ``dotenv:NAME``), only when it is not just the
+  bare ``<key>`` NAME (so an unchanged database exports as before); absent on import = keep the stored one
+* ``<last_ping at=".." ok="true|false" ms="..">error</last_ping>`` only when the model was pinged; informational,
+  never imported (like ``status``)
 
 The schema is ``docs/schema/kiko-models.xsd`` (documented in docs/MODELS.md). Standard library only.
 
@@ -48,6 +52,7 @@ from kikolib import posix
 from . import app as lite
 from . import providers as ptable
 from .db import CLASSES, THINKING_MODES, Database, check_timeout, ro_uri
+from .keys import effective_key_ref, parse_key_ref
 from .resolver import _LOCAL, MappingError, check_api_base, custom_provider_names, key_name_problem, map_row, show_name
 
 FORMAT_VERSION = "1"
@@ -118,6 +123,16 @@ def model_element(row: Mapping[str, Any]) -> ET.Element:
         _text(el, "timeout", num(row["timeout"]))
     if row.get("toolshim"):
         _text(el, "toolshim", str(row["toolshim"]))
+    ref = effective_key_ref(row)
+    if ref and ref != row.get("api_key_env"):
+        _text(el, "key_ref", ref)
+    if row.get("last_ping_at"):
+        attrs = {"at": str(row["last_ping_at"]), "ok": "true" if row.get("last_ping_ok") else "false"}
+        if isinstance(row.get("last_ping_ms"), int):
+            attrs["ms"] = str(row["last_ping_ms"])
+        ping = ET.SubElement(el, "last_ping", attrs)
+        if row.get("last_ping_error") and not row.get("last_ping_ok"):
+            ping.text = str(row["last_ping_error"])
     return el
 
 
@@ -144,7 +159,7 @@ CLASS = re.compile(r"[A-Z][A-Z0-9_]{0,31}\Z")
 # Text that is the start of a well-known API key format: a file holding one is refused whole.
 VALUE_LIKE = re.compile(r"(?:sk-|sk_|rk-|gh[pousr]_|AIza|xox[baprs]-|nvapi-|gsk_|xai-|pplx-|hf_|AKIA)[A-Za-z0-9_\-]{8,}")
 MODEL_CHILDREN = ("alias", "name", "key", "api_base", "roles", "context", "max_output", "price", "priority",
-                  "thinking", "timeout", "toolshim")
+                  "thinking", "timeout", "toolshim", "key_ref", "last_ping")
 REQUIRED = ("alias", "name", "key", "roles", "context", "max_output", "price", "priority")
 
 
@@ -169,6 +184,7 @@ class Entry:
     toolshim: str | None = None
     display_name: str | None = None
     enabled: bool = False
+    key_ref: str | None = None  # None: the file does not say (keep the stored one; a new row gets the bare key)
     errors: list[str] = field(default_factory=list, repr=False)
 
 
@@ -336,6 +352,16 @@ def _parse_model(el: ET.Element, classes: Collection[str], custom: Collection[st
             errors.append("<toolshim> must be on (leave the element out for off)")
         else:
             e.toolshim = "on"
+    if "key_ref" in kids:
+        try:
+            source, ref_name = parse_key_ref(text("key_ref"))
+        except ValueError as ex:
+            errors.append(f"<key_ref>: {ex}")
+        else:
+            if key and ref_name != key:
+                errors.append("<key_ref> must name the same key as <key>")
+            elif source:
+                e.key_ref = f"{source}:{ref_name}"
     human = text("alias")
     if "alias" in kids:
         if not human or len(human) > 200 or any(ord(ch) < 32 for ch in human):
@@ -441,6 +467,7 @@ def plan_changes(existing: Mapping[str, Mapping[str, Any]], entries: list[Entry]
             ("timeout", (row.get("timeout") or None) != e.timeout),
             ("toolshim", (row.get("toolshim") or None) != e.toolshim),
             ("display name", (row.get("display_name") or None) != e.display_name),
+            ("key_ref", e.key_ref is not None and effective_key_ref(row) != e.key_ref),
         )
         d = [name for name, differs in checks if differs]
         out.append(Change(e, "changed" if d else "unchanged", d))
@@ -469,15 +496,22 @@ def upsert_args(c: Change, row: Mapping[str, Any] | None = None) -> dict[str, An
                 enabled=False if c.action == "added" or retargets(c) else None, thinking=e.thinking or "default",
                 timeout=e.timeout if e.timeout is not None else "default", toolshim=e.toolshim or "off",
                 context_window=e.context, max_output=e.max_output, roles=e.roles,
-                display_name=e.display_name or "")
+                display_name=e.display_name or "", key_ref=e.key_ref)
 
 
 def backup_database(path: Path, tag: str = "import") -> Path:
     """Copy the database next to itself (``kiko.db.bak-YYYYMMDD-HHMMSS-import``) with the SQLite backup API."""
-    target = path.with_name(f"{path.name}.bak-{time.strftime('%Y%m%d-%H%M%S')}-{tag}")
+    stamp = time.strftime('%Y%m%d-%H%M%S')
     src = sqlite3.connect(ro_uri(path.resolve()), uri=True)
     try:
-        os.close(os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o600))
+        for n in range(1, 100):  # two imports within the same second get -2, -3, ...
+            target = path.with_name(f"{path.name}.bak-{stamp}-{tag}" + (f"-{n}" if n > 1 else ""))
+            try:
+                os.close(os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o600))
+                break
+            except FileExistsError:
+                if n == 99:
+                    raise
         dst = sqlite3.connect(target)
         try:
             src.backup(dst)

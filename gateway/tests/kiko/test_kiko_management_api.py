@@ -28,8 +28,18 @@ def _get(srv, path, headers=None, method="GET", body=None):
         c.close()
 
 
+# The contract fields of schema v10; v11 added key_ref / key_present / key_hint / last_ping_* (tested in
+# test_kiko_models_keys_ping_exchange.py).
+V10_FIELDS = ("name", "class", "roles", "roles_text", "enabled", "status", "context_window", "max_output")
+
+
+def v10(models):
+    return [{k: m[k] for k in V10_FIELDS} for m in models]
+
+
 @pytest.fixture
-def srv(tmp_path):
+def srv(tmp_path, monkeypatch):
+    monkeypatch.setattr(keys.keystore, "get_secret", lambda *a, **k: None)  # never the real OS key store
     db = Database(tmp_path / "kiko.db")
     db.upsert_model("fast", "gemini/gemini-flash-lite-latest", "GEMINI_API_KEY",
                     model_class="HAIKU", status="ok")
@@ -67,12 +77,13 @@ def test_models_and_classes_match_the_contract_shapes(srv):
     status, body = _get(s, "/kiko/v1/models")
     assert status == 200, body
     # Database order is model_class, priority, id: HAIKU before SONNET.
-    assert body == {"models": [
+    assert set(body) == {"models"}
+    assert v10(body["models"]) == [
         {"name": "fast", "class": "HAIKU", "roles": ["HAIKU"], "roles_text": "HAIKU", "enabled": True,
          "status": "ok", "context_window": None, "max_output": None},
         {"name": "slow", "class": "SONNET", "roles": ["SONNET"], "roles_text": "SONNET", "enabled": False,
          "status": "error", "context_window": None, "max_output": None},
-    ]}
+    ]
     status, body = _get(s, "/kiko/v1/classes")
     assert status == 200, body
     assert any(c["name"] == "HAIKU" and c["keyword"] == "haiku" for c in body["classes"])
@@ -126,7 +137,7 @@ def test_set_class_is_visible_to_the_next_request_and_validates_input(srv):
     status, body = _get(s, "/kiko/v1/models")
     assert status == 200, body
     assert {"name": "fast", "class": "OPUS", "roles": ["OPUS"], "roles_text": "OPUS", "enabled": True,
-            "status": "ok", "context_window": None, "max_output": None} in body["models"]
+            "status": "ok", "context_window": None, "max_output": None} in v10(body["models"])
     status, body = _get(s, "/kiko/v1/models/fast/class", method="POST",
                         body=json.dumps({"class": "NOPE"}))
     assert status == 400 and body["error"]["code"] == "bad_request", body

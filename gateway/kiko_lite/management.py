@@ -23,8 +23,9 @@ from kikolib import config as kconfig
 from kikolib import server
 from kikolib.server import JsonResponse, Request, StreamResponse
 
-from . import catalog_xml
+from . import catalog_xml, doctor, exchange
 from . import keys as key_names
+from .db import now_iso
 
 TOKEN_FILE = "api-token"  # ~/.kiko/api-token, mode 0600, first line
 TOKEN_ENV = "KIKO_API_TOKEN"
@@ -137,7 +138,9 @@ class ManagementAPI:
         self.token, self.env_file, self.page = token, env_file, page
         self.started = time.time()
         # Enabling pings first; ``install`` wires the gateway's direct probe, tests may replace it.
-        self.pinger: Callable[[str], tuple[bool, str]] = lambda _alias: (False, "no gateway in this process")
+        self.pinger: Callable[..., tuple[bool, str]] = lambda _alias, timeout=None: (False, "no gateway in this process")
+        # ``install``: the gateway's monthly-cap gate (a message while it refuses traffic, else None)
+        self.capped: Callable[[], str | None] = lambda: None
         self.on_change: Callable[[], None] = lambda: None  # ``install``: drop the gateway's cached catalog
         # None: kiko.toml / [logs] file of the process config dir; a mapping {"KIKO_CONFIG_DIR": dir}: that dir only
         self.config_env: Any | None = None
@@ -161,13 +164,128 @@ class ManagementAPI:
     @_guarded
     def models(self, req: Request) -> JsonResponse:
         out = []
+        seen: dict[str, dict[str, Any]] = {}  # one keystore lookup per distinct key reference
         for r in self.db.models():
             roles = r.get("roles") or [r.get("model_class") or "SONNET"]
+            ref = key_names.effective_key_ref(r)
+            if ref is not None and ref not in seen:
+                seen[ref] = key_names.key_status(ref, self.env_file)
+            st = seen.get(ref) if ref is not None else None
             out.append({"name": r["alias"], "class": r.get("model_class") or "SONNET",
                         "roles": roles, "roles_text": ", ".join(roles),
                         "enabled": bool(r.get("enabled")), "status": r.get("status") or "unknown",
-                        "context_window": r.get("context_window"), "max_output": r.get("max_output")})
+                        "context_window": r.get("context_window"), "max_output": r.get("max_output"),
+                        "key_ref": ref, "key_present": bool(st and st["present"]),
+                        "key_hint": st["hint"] if st else None,
+                        "last_ping_at": r.get("last_ping_at"),
+                        "last_ping_ok": None if r.get("last_ping_ok") is None else bool(r["last_ping_ok"]),
+                        "last_ping_ms": r.get("last_ping_ms"), "last_ping_error": r.get("last_ping_error")})
         return JsonResponse({"models": out})
+
+    def ping_and_store(self, alias: str, timeout: float | None = None) -> dict[str, Any] | None:
+        """One ping through ``pinger`` (the gateway's probe, as ``enabled`` uses it), stored with ``record_ping``;
+        returns ``{"name","ok","ms","error","at"}``. None (nothing sent, nothing stored) for an unknown model or a
+        paid one while the monthly cap refuses traffic. The error text is redacted and at most 200 characters."""
+        row = self.db.get_model(alias)
+        if row is None or (doctor._paid(row) and self.capped()):
+            return None
+        t0 = time.perf_counter()
+        try:
+            ok, note = self.pinger(alias) if timeout is None else self.pinger(alias, timeout)
+        except Exception as e:  # a ping must never break the route
+            ok, note = False, type(e).__name__
+        ms = int((time.perf_counter() - t0) * 1000)
+        error = None if ok else _redact(str(note or "no answer"))[:200]
+        at = now_iso()
+        self.db.record_ping(alias, bool(ok), ms, error, ts=at)
+        return {"name": alias, "ok": bool(ok), "ms": ms, "error": error, "at": at}
+
+    @_guarded
+    def ping(self, req: Request) -> JsonResponse:
+        """``POST /kiko/v1/models/{name}/ping``: one minimal request to the model's own upstream (as ``enabled``
+        does: no routing, also for a disabled model, at most 40 s), stored and returned. 409 cap_reached for a paid
+        model while the monthly cap is reached (nothing sent, nothing stored)."""
+        name = req.params.get("name", "")
+        if not _NAME.fullmatch(name):
+            return _err(400, "bad_request", "invalid model name")
+        row = self.db.get_model(name)
+        if not row:
+            return _err(404, "not_found", f"unknown model {name}")
+        cap = self.capped() if doctor._paid(row) else None
+        res = None if cap else self.ping_and_store(name)
+        if res is None:
+            return _err(409, "cap_reached", f"{name} is a paid model and the monthly cap is reached; not pinged")
+        return JsonResponse(res, headers={"Cache-Control": "no-store"})
+
+    @_guarded
+    def set_key_ref(self, req: Request) -> JsonResponse:
+        """``POST /kiko/v1/models/{name}/key_ref`` ``{"key_ref": "keystore:NAME"}``: where the key lives. The key
+        value itself never travels over this API."""
+        name = req.params.get("name", "")
+        if not _NAME.fullmatch(name):
+            return _err(400, "bad_request", "invalid model name")
+        body = req.json()
+        try:
+            source, key = key_names.parse_key_ref(body.get("key_ref") if isinstance(body, dict) else None)
+            ref = key_names.format_key_ref(source, key)
+            found = self.db.set_key_ref(name, ref)
+        except ValueError as e:
+            return _err(400, "bad_request", str(e))
+        if not found:
+            return _err(404, "not_found", f"unknown model {name}")
+        self.on_change()  # the gateway uses the new key NAME at once
+        st = key_names.key_status(ref, self.env_file)
+        return JsonResponse({"name": name, "key_ref": ref, "key_present": bool(st["present"])})
+
+    def _upstream_timeout(self) -> float:
+        try:
+            v = float(kconfig.value("proxy.upstream_timeout") if self.config_env is None
+                      else kconfig.value("proxy.upstream_timeout", self._toml()))
+        except (TypeError, ValueError):
+            return exchange.DEFAULT_TIMEOUT
+        return v if v > 0 else exchange.DEFAULT_TIMEOUT
+
+    @_guarded
+    def export(self, req: Request) -> Any:
+        """``GET /kiko/v1/export?format=xml|yaml|litellm``: the model list as a file; key NAMES only."""
+        fmt = req.query.get("format", "xml")
+        if fmt not in exchange.FORMATS:
+            return _err(400, "bad_request", f"format must be one of {', '.join(exchange.FORMATS)}")
+        from .resolver import custom_provider_names  # late: resolver is heavy and only needed here
+        data = exchange.export(self.db.models(), fmt, classes=self.db.classes(),
+                               custom=custom_provider_names(self.db), upstream_timeout=self._upstream_timeout())
+        filename = {"xml": "kiko-models.xml", "yaml": "kiko-models.yaml", "litellm": "config.yaml"}[fmt]
+        return StreamResponse([data], headers={"Cache-Control": "no-store",
+                                               "Content-Disposition": 'attachment; filename="' + filename + '"'},
+                              content_type=exchange.CONTENT_TYPES[fmt])
+
+    @_guarded
+    def import_(self, req: Request) -> JsonResponse:
+        """``POST /kiko/v1/import?format=..&dry_run=1|0[&allow_retarget=1][&prune=1]``: body = the file. Dry run is
+        the default; the reply is the diff and what was applied. 400 with the same body when it is refused."""
+        fmt = req.query.get("format", "xml")
+        if fmt not in exchange.FORMATS:
+            return _err(400, "bad_request", f"format must be one of {', '.join(exchange.FORMATS)}")
+        flags: dict[str, bool] = {}
+        for flag, default in (("dry_run", "1"), ("allow_retarget", "0"), ("prune", "0")):
+            raw = req.query.get(flag, default)
+            if raw not in ("0", "1"):
+                return _err(400, "bad_request", f"{flag} must be 0 or 1")
+            flags[flag] = raw == "1"
+        res = exchange.run_import(self.db_path, req.body or b"", fmt, **flags)
+        if res["applied"]:
+            self.on_change()
+        return JsonResponse(res, status=400 if res["errors"] else 200, headers={"Cache-Control": "no-store"})
+
+    @_guarded
+    def doctor(self, req: Request) -> JsonResponse:
+        """``GET /kiko/v1/doctor[?ping=1]``: the report of ``kiko_lite.doctor``; ``ping=1`` pings every mappable
+        model whose key is present, 4 at a time (results stored; paid ones skipped while the cap is reached)."""
+        raw = req.query.get("ping", "0")
+        if raw not in ("0", "1"):
+            return _err(400, "bad_request", "ping must be 0 or 1")
+        rep = doctor.report(self.db, self.env_file, ping=self.ping_and_store, live=raw == "1", capped=self.capped)
+        return JsonResponse(rep, headers={"Cache-Control": "no-store"})
 
     @_guarded
     def models_xml(self, req: Request) -> StreamResponse:
@@ -234,7 +352,8 @@ class ManagementAPI:
         if not row:
             return _err(404, "not_found", f"unknown model {name}")
         if want and not row.get("enabled"):
-            ok, note = self.pinger(name)
+            res = self.ping_and_store(name)  # stored like a ping from the Ping button
+            ok, note = (res["ok"], res["error"]) if res is not None else (False, "monthly cap reached")
             if not ok:
                 return _err(409, "ping_failed", f"{name} did not answer a test request ({note}); left disabled")
         self.db.set_enabled(name, want)
@@ -324,12 +443,12 @@ def gateway_pinger(app: Any) -> tuple[Callable[[str], tuple[bool, str]], Callabl
     if gateway is None or catalog is None or not callable(getattr(gateway, "probe", None)):
         return (lambda _alias: (False, "no gateway in this process")), (lambda: None)
 
-    def ping(alias: str) -> tuple[bool, str]:
+    def ping(alias: str, timeout: float | None = ENABLE_PING_TIMEOUT) -> tuple[bool, str]:
         catalog.invalidate()  # the row as it is now (key / target may have been edited a moment ago)
         info = catalog.snapshot().by_alias.get(alias)
         if info is None or info.mapped is None:
             return False, f"cannot be mapped: {info.error if info is not None else 'unknown model'}"
-        verdict = gateway.probe(info.pname, info.mapped.model_id, timeout=ENABLE_PING_TIMEOUT)
+        verdict = gateway.probe(info.pname, info.mapped.model_id, timeout=timeout)
         if verdict is True:
             return True, "answered"
         return False, ("no answer" if verdict is False else "no clear answer (rate limited or an odd reply)")
@@ -345,6 +464,9 @@ def install(app: Any, db: Any, db_path: Path, port: int,
     api = ManagementAPI(db, db_path, port, token or token_for(Path(db_path)), env_file, page)
     api.config_env = config_env
     api.pinger, api.on_change = gateway_pinger(app)
+    gate = getattr(getattr(app, "gateway", None), "gate_message", None)
+    if callable(gate):
+        api.capped = gate
     app.route("GET", "/kiko/v1/status")(api.status)
     app.route("GET", "/kiko/v1/models")(api.models)
     app.route("GET", "/kiko/v1/models.xml")(api.models_xml)
@@ -352,6 +474,11 @@ def install(app: Any, db: Any, db_path: Path, port: int,
     app.route("POST", "/kiko/v1/models/{name}/class")(api.set_class)
     app.route("POST", "/kiko/v1/models/{name}/roles")(api.set_roles)
     app.route("POST", "/kiko/v1/models/{name}/enabled")(api.set_enabled)
+    app.route("POST", "/kiko/v1/models/{name}/ping")(api.ping)
+    app.route("POST", "/kiko/v1/models/{name}/key_ref")(api.set_key_ref)
+    app.route("GET", "/kiko/v1/export")(api.export)
+    app.route("POST", "/kiko/v1/import")(api.import_)
+    app.route("GET", "/kiko/v1/doctor")(api.doctor)
     app.route("GET", "/kiko/v1/keys")(api.keys)
     app.route("GET", "/kiko/v1/costs")(api.costs)
     app.route("GET", "/kiko/v1/logs")(api.logs)

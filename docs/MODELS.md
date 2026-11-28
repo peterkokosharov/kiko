@@ -220,3 +220,21 @@ and upserts models by alias (`<model id="...">`):
 * Round trip: export, import into an empty database (every pinged model answers), export again gives byte-identical
   XML (covered by a test). Health `status` is operational state and is not carried by the file.
 
+## Key references, ping, exchange and doctor (schema v11, 2026-11-28)
+
+Design and the full mapping: [`docs/design/2026-11-28-kiko-models-keys-ping-exchange.md`](design/2026-11-28-kiko-models-keys-ping-exchange.md);
+routes: [`docs/API-CONTRACT.md`](API-CONTRACT.md).
+
+* **key_ref** per model: where its key lives - `NAME` (env, then OS keystore, then the kiko `.env`; what every model had
+  before, written down by the v11 migration), `env:NAME`, `keystore:NAME` or `dotenv:NAME`. Set with
+  `POST /kiko/v1/models/{name}/key_ref`; the model list shows `key_present` and a 4-character `key_hint`, never the key.
+* **last ping** per model (`last_ping_at`, `_ok`, `_ms`, `_error`): written by `POST /kiko/v1/models/{name}/ping`, by
+  enabling a model and by the doctor.
+* **Exchange** (`kiko_lite/exchange.py`): `GET /kiko/v1/export?format=xml|yaml|litellm` and
+  `POST /kiko/v1/import?format=...&dry_run=1|0`. The XML above gains optional `<key_ref>` and `<last_ping>` (old files
+  stay importable); `yaml` is the same content as YAML; `litellm` is a LiteLLM proxy `config.yaml` a colleague runs as
+  it is (`litellm --config config.yaml`, keys as `os.environ/NAME`, one group per kiko class with kiko's fallback order).
+  An HTTP import is a dry-run diff (added / changed / unchanged / removed) until `dry_run=0`; new models start disabled,
+  re-pointing needs `allow_retarget=1`, deleting models that are not in the file needs `prune=1`.
+* **Doctor**: `GET /kiko/v1/doctor[?ping=1]` or `kiko-lite doctor --json [--ping]` - per model key present, last (or
+  live) ping and config problems (duplicate names, unknown provider, missing / stale key_ref) as JSON.

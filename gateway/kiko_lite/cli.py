@@ -37,7 +37,7 @@ from typing import Any
 
 from kikolib import config as kconfig, dotenv, factory, http as _http, keystore, logs as klogs, server as kserver, yaml_lite  # noqa: F401
 from . import app as lite
-from . import catalog_xml, management, prices, ui
+from . import catalog_xml, doctor, management, prices, ui
 from .keys import WatchedEnv, dotenv_values as _dotenv_values, key_source as _key_source
 from . import providers as ptable
 from .db import CLASSES, Database, SCHEMA_VERSION, THINKING_MODES, TOOLSHIM_MODES, check_timeout, default_path, fmt_timeout, fmt_tokens
@@ -705,9 +705,35 @@ def cmd_costs(args: argparse.Namespace) -> None:
         print(f"  {'TOTAL incl. probes':<33} {'':>6} {'':>6} {'':>10} {'':>11} {total + probe_cost:>12.6f}")
 
 
-def cmd_doctor(args: argparse.Namespace) -> None:
+def _doctor_json(args: argparse.Namespace, path: Path, env_file: Mapping[str, str]) -> int:
+    """``doctor --json [--ping]``: the model-list report of ``kiko_lite.doctor`` (the same as GET /kiko/v1/doctor).
+    Without --ping the DB is opened read-only; --ping builds the gateway in this process (no server, no port) and
+    pings every model whose key is present through its probe, 4 at a time, storing the results."""
+    if not path.exists():
+        print(json.dumps({"error": f"no database at {path}"}))
+        return 1
+    if not args.ping:
+        print(json.dumps(doctor.report(Database(path, readonly=True), env_file), indent=2))
+        return 0
+    db = Database(path)
+
+    def secret(name: str) -> str | None:
+        return keystore.get_secret(name) or env_file.get(name) or None
+
+    app = build_db_app(db, None, secret=secret, auth=False)
+    api = management.ManagementAPI(db, path, 0, "unused-in-process", env_file)
+    api.pinger, _ = management.gateway_pinger(app)
+    api.capped = app.gateway.gate_message
+    rep = doctor.report(db, env_file, ping=api.ping_and_store, live=True, capped=api.capped)
+    print(json.dumps(rep, indent=2))
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int | None:
     path = default_path(args.db)
     env_file = _dotenv_values(path)
+    if getattr(args, "json", False):
+        return _doctor_json(args, path, env_file)
     warnings = 0
     print(f"Python {platform.python_version()} on {sys.platform}")
     print("Implementations (kikolib factory):")
@@ -902,7 +928,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("alias")
     s = add("costs", cmd_costs, "cost summary from the billing table")
     s.add_argument("--days", type=int, default=30)
-    add("doctor", cmd_doctor, "check the installation (no network, never prints a secret)")
+    s = add("doctor", cmd_doctor, "check the installation (no network unless --ping, never prints a secret)")
+    s.add_argument("--json", action="store_true",
+                   help="the model-list report as JSON (keys present, last ping, config problems; for the trays)")
+    s.add_argument("--ping", action="store_true",
+                   help="with --json: ping every model whose key is present (4 at a time, minimal requests that may "
+                        "cost a little; paid models are skipped once the monthly cap is reached) and store the result")
     return p
 
 

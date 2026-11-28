@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-sonnet-5-5
+# AI models: claude-sonnet-5-5, claude-opus-5-5
 """One model, many roles (schema v10): migration, resolver by role, CLI, management API and web form.
 
 Offline; temp DB files only (never ~/.kiko)."""
@@ -72,7 +72,7 @@ def test_migration_v9_to_v10_copies_each_class_as_first_role(tmp_path):
     fill(d)
     downgrade_to_v9(p)
     d2 = kdb.Database(p)
-    assert d2.schema_version() == 10 == kdb.SCHEMA_VERSION
+    assert d2.schema_version() == kdb.SCHEMA_VERSION
     rows = d2.models()
     assert len(rows) == len(SHAPE)
     for r in rows:
@@ -288,8 +288,8 @@ def test_a_v10_database_without_the_triggers_gets_them_on_open(tmp_path):
     d.upsert_model("m", "gemini/gemini-3.5-flash-lite", "K", model_class="HAIKU")
     raw(p, "DROP TRIGGER models_role_follow_class")
     raw(p, "DROP TRIGGER models_roles_cleanup")
-    assert d.schema_version() == 10
-    kdb.Database(p)  # reopen: already v10, the triggers come back
+    assert d.schema_version() == kdb.SCHEMA_VERSION
+    kdb.Database(p)  # reopen: already current, the triggers come back
     raw(p, "UPDATE models SET model_class='SONNET' WHERE alias='m'")
     assert role_names(p, "m") == ["SONNET"]
     raw(p, "DELETE FROM models")
