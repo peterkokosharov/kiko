@@ -6,16 +6,23 @@ check box per item. ``CheckModel`` is the Tk-free logic (selection, text, refusa
 ``CheckDrop`` is the widget (Toplevel without a frame, positioned under the field, kept inside the work area of the
 monitor the field is on).
 
-Closing: click outside, Esc, Enter, focus loss, or a click on the field again. Keys: Up/Down move, Space toggles.
+The field is white and shows the ticked roles. The first click (or Tab) only gives it focus: it turns yellow with a
+2px border (removed on focus loss). The list opens on a second click while the field has focus, on Enter, Space or
+Down. Closing: click outside, Esc, Enter, focus loss, or a click on the field again. Keys: Up/Down move, Space toggles.
+``KIKO_TK_NO_FOCUS=1`` (or ``grab_focus=False``) makes open() skip focus_force, so tests never take desktop focus.
 """
 from __future__ import annotations
 
+import os
 import sys
 import tkinter as tk
 from tkinter import ttk
 from typing import Callable
 
 MAX_ROWS = 8  # more items than this: the list scrolls
+NO_FOCUS = os.environ.get("KIKO_TK_NO_FOCUS") == "1"  # module flag: open() does not call focus_force
+IDLE_BG, FOCUS_BG = "white", "#fde047"  # field background: normal / focused (yellow)
+RING = "#1f2937"  # colour of the 2px focus rectangle
 NOT_EMPTY = "a model keeps at least one role"
 
 
@@ -60,6 +67,12 @@ def work_area(widget: tk.Misc, x: int, y: int) -> tuple[int, int, int, int]:
     return 0, 0, widget.winfo_screenwidth(), widget.winfo_screenheight()
 
 
+def click_action(open_at_press: bool, had_focus: bool) -> str:
+    """What a mouse click on the field does (decided at press time): "close" an open list, "open" the list when the
+    field already had focus, else "focus" (the first click only gives focus)."""
+    return "close" if open_at_press else "open" if had_focus else "focus"
+
+
 class CheckModel:
     def __init__(self, items: list[str], selected: set[str] | list[str] = (), primary: str = "",
                  at_least_one: bool = True) -> None:
@@ -92,19 +105,27 @@ class CheckModel:
 class CheckDrop(ttk.Frame):
     def __init__(self, parent: tk.Misc, items: list[str], selected: set[str] | list[str], primary: str = "",
                  on_change: Callable[[], None] | None = None, on_refuse: Callable[[str], None] | None = None,
-                 width: int = 24) -> None:
+                 width: int = 24, grab_focus: bool | None = None) -> None:
         super().__init__(parent)
         self.model = CheckModel(items, selected, primary)
         self.on_change, self.on_refuse = on_change, on_refuse
         self.var = tk.StringVar(value=self.model.text())
-        self.button = ttk.Button(self, textvariable=self.var, width=width, command=self.toggle_popup)
+        self.grab_focus = (not NO_FOCUS) if grab_focus is None else grab_focus
+        self.button = tk.Label(self, textvariable=self.var, width=width, anchor="w", background=IDLE_BG, relief="solid",
+                               borderwidth=1, takefocus=1, highlightthickness=2, highlightbackground=IDLE_BG,
+                               highlightcolor=RING, padx=4, pady=2)
         self.button.pack(fill="x")
-        self.button.bind("<Down>", lambda _e: self.open())
+        self.has_focus = False
+        self.button.bind("<FocusIn>", lambda _e: self._look(True))
+        self.button.bind("<FocusOut>", lambda _e: self._focus_out())
+        for key in ("<Return>", "<KP_Enter>", "<space>", "<Down>"):
+            self.button.bind(key, self._key_open)
         # A mouse click on the field first activates the main window, so FocusOut may close the list before the
         # button command runs on release; the state at press time decides (else the click would reopen it).
         self.button.bind("<ButtonPress-1>", lambda _e: self._pressed(), add="+")
-        self.button.bind("<ButtonRelease-1>", lambda _e: self.after_idle(self._released), add="+")
+        self.button.bind("<ButtonRelease-1>", self._release, add="+")
         self._press_open: bool | None = None
+        self._press_focused = True
         self.popup: tk.Toplevel | None = None
         self.rows: list[tk.Checkbutton] = []
         self.vars: list[tk.BooleanVar] = []
@@ -140,15 +161,40 @@ class CheckDrop(ttk.Frame):
             self.on_change()
 
     # ---- popup ----------------------------------------------------------------------------------
+    def _key_open(self, _e: tk.Event | None = None) -> str:
+        self.open()
+        return "break"
+
+    def _look(self, focused: bool) -> None:
+        self.has_focus = focused
+        bg = FOCUS_BG if focused else IDLE_BG
+        self.button.configure(background=bg, highlightbackground=RING if focused else IDLE_BG)
+
+    def _focus_out(self) -> None:
+        if self.popup is None:  # the list took the focus: the field keeps its look until the list closes
+            self._look(False)
+
     def _pressed(self) -> None:
         self._press_open = self.popup is not None
+        self._press_focused = self.has_focus
+        self.button.focus_set()  # a label does not take focus on click by itself
+        self._look(True)  # also when the app is not active yet (the FocusIn comes later)
 
-    def _released(self) -> None:
-        self._press_open = None
+    def _release(self, e: tk.Event) -> None:
+        if 0 <= e.x < self.button.winfo_width() and 0 <= e.y < self.button.winfo_height():
+            self.toggle_popup()
+        else:
+            self._press_open, self._press_focused = None, True
 
     def toggle_popup(self) -> None:
-        was_open, self._press_open = (self.popup is not None if self._press_open is None else self._press_open), None
-        self.close() if was_open else self.open()
+        """The click on the field (on release; the state at press time decides). No press recorded = keyboard."""
+        pressed, self._press_open = self._press_open, None
+        had_focus, self._press_focused = self._press_focused, True
+        act = click_action(self.popup is not None if pressed is None else pressed, had_focus)
+        if act == "close":
+            self.close()
+        elif act == "open":
+            self.open()
 
     def open(self) -> None:
         if self.popup or not self.model.items:
@@ -192,7 +238,8 @@ class CheckDrop(ttk.Frame):
         x, y = place(bx, btop, btop + self.button.winfo_height(), w, h, work_area(top, bx, btop))
         top.geometry(f"{w}x{h}+{x}+{y}")
         top.deiconify()
-        top.focus_force()
+        if self.grab_focus:
+            top.focus_force()
         self.cursor = 0
         self._paint()
         for key, fn in (("<Escape>", self.close), ("<Return>", self.close), ("<KP_Enter>", self.close),
@@ -266,5 +313,6 @@ class CheckDrop(ttk.Frame):
             pass
         try:
             self.button.focus_set()
+            self._look(True)
         except tk.TclError:
             pass

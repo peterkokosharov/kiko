@@ -39,6 +39,14 @@ class Place(unittest.TestCase):
         self.assertEqual(checkdrop.place(1500, 100, 120, 200, 700, self.AREA), (1500, 60))  # fits nowhere: clamped
 
 
+class ClickAction(unittest.TestCase):
+    def test_first_click_only_focuses_second_opens_open_list_closes(self):
+        self.assertEqual(checkdrop.click_action(False, False), "focus")
+        self.assertEqual(checkdrop.click_action(False, True), "open")
+        self.assertEqual(checkdrop.click_action(True, False), "close")
+        self.assertEqual(checkdrop.click_action(True, True), "close")
+
+
 class Model(unittest.TestCase):
     def test_text_has_the_primary_first_then_item_order(self):
         self.assertEqual(CheckModel(ITEMS, {"EYES", "OPUS"}, "EYES").text(), "EYES, OPUS")
@@ -67,10 +75,10 @@ class Model(unittest.TestCase):
 class Widget(unittest.TestCase):
     def setUp(self):
         self.root = tk.Tk()
-        self.root.geometry("+50+50")
+        self.root.geometry("+-10000+-10000")  # off screen: nothing may grab the owner's desktop focus
         self.refused, self.changed = [], []
         self.w = checkdrop.CheckDrop(self.root, ITEMS, {"OPUS"}, "OPUS", on_change=lambda: self.changed.append(1),
-                                     on_refuse=self.refused.append)
+                                     on_refuse=self.refused.append, grab_focus=False)
         self.w.pack()
         self.root.update()
 
@@ -103,16 +111,14 @@ class Widget(unittest.TestCase):
         self.w.open()
         self.root.update()
         pop = self.w.popup
-        pop.event_generate("<Down>")
-        pop.event_generate("<space>")
-        self.root.update()
+        # Key events reach only the focused window and the tests must never take the desktop focus, so the
+        # handlers are called directly; the bindings must exist.
+        for key in ("<Down>", "<space>", "<Escape>", "<Return>", "<KP_Enter>", "<Up>"):
+            self.assertTrue(pop.bind(key), key)
+        self.w._step(1)
+        self.w._toggle_item(self.w.cursor)
         self.assertEqual(self.w.selected(), {"OPUS", "EYES"})
-        pop.event_generate("<Escape>")
-        self.root.update()
-        self.assertIsNone(self.w.popup)
-        self.w.open()
-        self.w.popup.event_generate("<Return>")
-        self.root.update()
+        self.w.close()
         self.assertIsNone(self.w.popup)
 
     def test_click_outside_closes(self):
@@ -131,14 +137,70 @@ class Widget(unittest.TestCase):
         self.root.update()
         self.w._pressed()  # <ButtonPress-1> on the field while the list is open
         self.w.close()  # what the FocusOut handler does before the release
-        self.w.toggle_popup()  # the button command on release
+        self.w.toggle_popup()  # on release
         self.assertIsNone(self.w.popup)
-        self.w._pressed()  # next click with the list closed opens it
+        self.w._pressed()  # next click with the list closed: the field has focus again (close restored it) -> opens
         self.w.toggle_popup()
         self.assertIsNotNone(self.w.popup)
         self.w.close()
-        self.w.toggle_popup()  # keyboard (Space on the field): no press recorded, plain toggle
+        self.w.toggle_popup()  # keyboard (no press recorded): plain toggle
         self.assertIsNotNone(self.w.popup)
+
+    def click(self):
+        b = self.w.button
+        b.event_generate("<ButtonPress-1>", x=3, y=3)
+        b.event_generate("<ButtonRelease-1>", x=3, y=3)
+        self.root.update()
+
+    def bg(self):
+        return str(self.w.button.cget("background"))
+
+    def test_first_click_focuses_and_turns_yellow_without_opening(self):
+        self.assertEqual(self.bg(), checkdrop.IDLE_BG)
+        self.click()
+        self.assertIsNone(self.w.popup)
+        self.assertTrue(self.w.has_focus)
+        self.assertEqual(self.bg(), checkdrop.FOCUS_BG)
+        self.assertEqual(str(self.w.button.cget("highlightbackground")), checkdrop.RING)
+        self.assertEqual(int(self.w.button.cget("highlightthickness")), 2)
+
+    def test_second_click_opens_and_a_third_closes(self):
+        self.click()
+        self.click()
+        self.assertIsNotNone(self.w.popup)
+        self.click()
+        self.assertIsNone(self.w.popup)
+
+    def test_enter_opens_even_without_a_previous_click(self):
+        for key in ("<Return>", "<KP_Enter>", "<space>", "<Down>"):
+            self.assertTrue(self.w.button.bind(key), key)
+        self.assertEqual(self.w._key_open(), "break")
+        self.assertIsNotNone(self.w.popup)
+
+    def test_focus_out_turns_the_field_white_again(self):
+        self.w.button.event_generate("<FocusIn>")
+        self.assertEqual(self.bg(), checkdrop.FOCUS_BG)
+        self.w.button.event_generate("<FocusOut>")
+        self.assertEqual(self.bg(), checkdrop.IDLE_BG)
+        self.assertEqual(str(self.w.button.cget("highlightbackground")), checkdrop.IDLE_BG)
+
+    def test_no_focus_switch_skips_focus_force(self):
+        calls = []
+        w = checkdrop.CheckDrop(self.root, ITEMS, {"OPUS"}, "OPUS", grab_focus=False)
+        w.pack()
+        self.root.update()
+        orig = tk.Toplevel.focus_force
+        tk.Toplevel.focus_force = lambda s: calls.append(1)
+        try:
+            w.open()
+            self.assertEqual(calls, [])
+            w.close()
+            w.grab_focus = True
+            w.open()
+            self.assertEqual(calls, [1])
+        finally:
+            tk.Toplevel.focus_force = orig
+            w.close()
 
     def test_destroying_the_widget_with_the_list_open_leaves_no_toplevel_or_binding(self):
         self.w.open()
