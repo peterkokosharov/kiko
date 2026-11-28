@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """The portable kiko-lite zip: file list and that it runs unpacked (no litellm, no __pycache__, standalone tests)."""
 import subprocess
 import sys
@@ -62,7 +63,8 @@ def test_bundle_contents_and_runs(tmp_path):
     for required in ("kiko-lite", "kiko-lite.cmd", "README.md", "LICENSE", "VERSION", "docs/LINUX-INSTALL.md",
                      "tests/kiko/conftest.py", "tests/kiko/test_kiko_lite_app.py", "docs/LINUX-KEYSTORE-TEST.md",
                      "docs/GITHUB-DEPLOY.md", "kiko-lite.service", "install-service.sh",
-                     "tools/linux_keystore_check.py", "kiko_lite/__main__.py", "kikolib/keystore.py"):
+                     "tools/linux_keystore_check.py", "kiko_lite/__main__.py", "kikolib/keystore.py",
+                     "kiko_runtime_lib/server.py"):  # kiko-lite serve is assembled from kiko_runtime_lib
         assert required in names
     for n in names:
         assert "__pycache__" not in n and not n.endswith(".pyc")
@@ -74,7 +76,7 @@ def test_bundle_contents_and_runs(tmp_path):
         assert ".bg." not in n and "/bg/" not in n, n  # Bulgarian docs are read separately, never zipped
         assert n in ("kiko-lite", "kiko-lite.cmd", "README.md", "LICENSE", "VERSION", "kiko-lite.service",
                      "install-service.sh") \
-            or n.split("/")[0] in {"kikolib", "kiko_lite", "tools", "docs", "tests"}
+            or n.split("/")[0] in {"kikolib", "kiko_lite", "kiko_runtime_lib", "tools", "docs", "tests"}
     assert "tests/kiko/test_kiko_lite_bundle.py" not in names
     assert "tests/kiko/test_kiko_contract_full_vs_lite.py" not in names
     assert "docs/KIKO-LITE-README.md" not in names and "docs/KIKO-LITE-LICENSE" not in names
