@@ -54,7 +54,13 @@ QIcon make_icon(kt_state st)
 
 QString s(const char *utf8) { return QString::fromUtf8(utf8 ? utf8 : ""); }
 
-void v_bind(void *, const kt_events *e) { g_events = e; }
+void v_bind(void *, const kt_events *e)
+{
+    g_events = e;
+    qt_edit_set_events(e);
+}
+
+void v_show_models_edit(void *, const kt_edit *e, int focus) { qt_edit_show(e, focus); }
 
 int v_claim_single_instance(void *)
 {
@@ -241,12 +247,15 @@ int qt_view_create(kt_view *out)
     out->post_to_ui = v_post_to_ui;
     out->run = v_run;
     out->quit = v_quit;
+    out->show_models_edit = v_show_models_edit;
     return 0;
 }
 
 void qt_view_destroy()
 {
     g_events = nullptr;   /* the presenter is already freed: no callbacks while closing */
+    qt_edit_set_events(nullptr);
+    qt_edit_close();
     for (QIcon &ic : g_icons) ic = QIcon();   /* global QIcons must not outlive QApplication */
     const QList<QDialog *> open = g_dialogs.values();
     for (QDialog *d : open) delete d;
