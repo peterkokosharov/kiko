@@ -127,6 +127,9 @@ class Config:
     claude_cli_port: int = CLAUDE_CLI_PORT
     claude_cli_token_file: str | os.PathLike[str] | None = None  # default <home>/gwtoken
     claude_cli_python: str | None = None  # default: this interpreter
+    # schema v13 managed backends: start the autostart ones and check them every 30 s. None = only in
+    # serve_forever (the app), not in an embedded start() (tests, hosts) unless asked for.
+    backends_autostart: bool | None = None
     log_level: str | int | None = None
     setup_logging: bool = False  # True: stderr + [logs] file handlers on the root logger (apps, not embedders)
     log_name: str = "kiko_runtime_lib"

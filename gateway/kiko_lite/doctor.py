@@ -12,6 +12,8 @@ the report does not even carry the hint).
 
 from __future__ import annotations
 
+import os
+
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -26,7 +28,11 @@ CONCURRENCY = 4
 SEVERITY = {"duplicate_name": "error", "unknown_provider": "error", "bad_key_ref": "error", "key_missing": "error",
             "ping_failed": "warning", "missing_key_ref": "warning", "key_ref_stale": "warning",
             "key_not_in_source": "warning", "keystore_no_answer": "warning", "never_pinged": "info",
-            "no_price": "info"}
+            "no_price": "info",
+            # v13 (docs/design/2026-11-28-backends-and-routing.md sec. 6)
+            "no_backend": "info", "backend_down": "warning", "profile_unset": "info",
+            "key_profile_mismatch": "error", "key_source_not_allowed": "error", "key_legacy_target": "warning",
+            "not_confidential": "error", "env_default_ignored": "info"}
 
 
 def _paid(row: Mapping[str, Any]) -> bool:
@@ -49,6 +55,8 @@ def report(db: Any, env_file: Mapping[str, str] | None = None, *,
     for r in rows:
         lower.setdefault(str(r["alias"]).strip().lower(), []).append(r["alias"])
     status_cache: dict[str, dict[str, Any]] = {}
+    backends = {b["name"]: b for b in db.list_backends()} if hasattr(db, "list_backends") else {}
+    has_backends = bool(backends)
 
     def add(entry: dict[str, Any], code: str, message: str) -> None:
         p = {"model": entry["name"], "code": code, "severity": SEVERITY[code], "message": message}
@@ -69,8 +77,26 @@ def report(db: Any, env_file: Mapping[str, str] | None = None, *,
         except MappingError as e:
             entry["mappable"] = False
             add(entry, "unknown_provider", f"kiko cannot serve it: {e}")
+        b = backends.get(r.get("backend") or "")
+        if has_backends and b is None and entry["mappable"]:
+            add(entry, "no_backend", "the model has no backend; it is routed by its legacy columns")
+        if b is not None:
+            entry["backend"] = b["name"]
+            if b.get("status") == "down":
+                add(entry, "backend_down", f"backend {b['name']} is down: {b.get('status_error') or 'no answer'}")
+            own = r.get("confidential_ok")
+            conf = bool(own) if own is not None else bool(b.get("confidential_ok", 1))
+            if b.get("profile") == "WORK" and not conf:
+                add(entry, "not_confidential", "a WORK model points to a place that may log or train on data")
         stored = r.get("key_ref")
-        ref = effective_key_ref(r)
+        ref = effective_key_ref(r, b.get("key_ref") if b else None)
+        if b is not None and ref is not None:
+            from .backends import BackendRuleError, check_key_for_backend
+            try:
+                check_key_for_backend(ref, b.get("profile"), b.get("allow_env_keys"))
+            except BackendRuleError as e:
+                if e.code in SEVERITY:
+                    add(entry, e.code, str(e))
         entry["key_ref"] = ref
         if stored in (None, ""):
             add(entry, "missing_key_ref", "key_ref is not set; the key NAME in api_key_env is used")
@@ -88,6 +114,9 @@ def report(db: Any, env_file: Mapping[str, str] | None = None, *,
             if st is None:
                 st = status_cache[ref] = key_status(ref, env_file)
             entry["key_present"], entry["key_source"] = bool(st["present"]), st["source"]
+            if st.get("legacy"):
+                add(entry, "key_legacy_target", "the key is found only at the old keystore target; move it to "
+                                                "its profile folder (kiko-lite move-keys)")
             if st["no_answer"]:
                 add(entry, "keystore_no_answer", "the OS keystore did not answer (locked? unlock prompt open?)")
             elif not st["present"]:
@@ -124,6 +153,16 @@ def report(db: Any, env_file: Mapping[str, str] | None = None, *,
             add(e, "never_pinged", "the model was never pinged")
         elif not lp.get("ok"):
             add(e, "ping_failed", f"the last ping failed: {lp.get('error') or 'no answer'}")
+    used = {r.get("backend") for r in rows}
+    for name, b in backends.items():
+        if name in used and not b.get("profile"):
+            problems.append({"model": f"backend:{name}", "code": "profile_unset", "severity": "info",
+                             "message": f"backend {name} has no profile (WORK, PERSONAL or FREE); it joins no "
+                                        "chain of another profile"})
+    for var in sorted(k for k in os.environ if k.upper().startswith("ANTHROPIC_DEFAULT_")
+                      and k.upper().endswith("_MODEL")):
+        problems.append({"model": "env", "code": "env_default_ignored", "severity": "info",
+                         "message": f"{var} is set but no longer read (v13: use the account switch or an alias)"})
     problems.sort(key=lambda p: (["error", "warning", "info"].index(p["severity"]), str(p["model"]), p["code"]))
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),

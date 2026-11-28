@@ -11,6 +11,7 @@ No endpoint returns a key value, and log lines are redacted before they leave th
 from __future__ import annotations
 
 import hmac
+import logging
 import os
 import re
 import secrets
@@ -27,6 +28,7 @@ from . import catalog_xml, doctor, exchange
 from . import keys as key_names
 from .db import now_iso
 
+logger = logging.getLogger("kiko_lite.management")
 TOKEN_FILE = "api-token"  # ~/.kiko/api-token, mode 0600, first line
 TOKEN_ENV = "KIKO_API_TOKEN"
 API_VERSION = 1
@@ -144,6 +146,8 @@ class ManagementAPI:
         self.on_change: Callable[[], None] = lambda: None  # ``install``: drop the gateway's cached catalog
         # None: kiko.toml / [logs] file of the process config dir; a mapping {"KIKO_CONFIG_DIR": dir}: that dir only
         self.config_env: Any | None = None
+        self.home: Any | None = None  # kiko home (config_dir rule); None = the config dir
+        self.supervisor: Any | None = None  # kiko_runtime_lib.supervisor.BackendSupervisor (start / stop / pid)
 
     def _toml(self) -> dict[str, Any] | None:
         return None if self.config_env is None else kconfig.load_config(self.config_env)
@@ -161,26 +165,41 @@ class ManagementAPI:
             "models_enabled": sum(1 for r in rows if r.get("enabled")),
         })
 
+    def _model_out(self, r: dict[str, Any], seen: dict[str, Any] | None = None,
+                   backends: dict[str, Any] | None = None) -> dict[str, Any]:
+        """One row of ``GET /kiko/v1/models``: the v11 fields plus (v13) alias, backend, upstream_model, full_id,
+        profile, confidential_ok, backend_status. Old trays ignore the new fields."""
+        seen = {} if seen is None else seen
+        if backends is None:
+            backends = {b["name"]: b for b in self.db.list_backends()}
+        b = backends.get(r.get("backend") or "")
+        roles = r.get("roles") or [r.get("model_class") or "SONNET"]
+        ref = key_names.effective_key_ref(r, b.get("key_ref") if b else None)
+        if ref is not None and ref not in seen:
+            seen[ref] = key_names.key_status(ref, self.env_file)
+        st = seen.get(ref) if ref is not None else None
+        own = r.get("confidential_ok")
+        conf = bool(own) if own is not None else bool(b.get("confidential_ok", 1)) if b else True
+        return {"name": r["alias"], "class": r.get("model_class") or "SONNET",
+                "roles": roles, "roles_text": ", ".join(roles),
+                "enabled": bool(r.get("enabled")), "status": r.get("status") or "unknown",
+                "context_window": r.get("context_window"), "max_output": r.get("max_output"),
+                "key_ref": ref, "key_present": bool(st and st["present"]),
+                "key_hint": st["hint"] if st else None, "key_legacy": bool(st and st.get("legacy")),
+                "last_ping_at": r.get("last_ping_at"),
+                "last_ping_ok": None if r.get("last_ping_ok") is None else bool(r["last_ping_ok"]),
+                "last_ping_ms": r.get("last_ping_ms"), "last_ping_error": r.get("last_ping_error"),
+                "alias": r["alias"], "backend": r.get("backend") if b else None,
+                "upstream_model": r.get("upstream_model"),
+                "full_id": f"{b['name']}/{r['upstream_model']}" if b and r.get("upstream_model") else None,
+                "profile": b.get("profile") if b else None, "confidential_ok": conf,
+                "backend_status": b.get("status") if b else None}
+
     @_guarded
     def models(self, req: Request) -> JsonResponse:
-        out = []
         seen: dict[str, dict[str, Any]] = {}  # one keystore lookup per distinct key reference
-        for r in self.db.models():
-            roles = r.get("roles") or [r.get("model_class") or "SONNET"]
-            ref = key_names.effective_key_ref(r)
-            if ref is not None and ref not in seen:
-                seen[ref] = key_names.key_status(ref, self.env_file)
-            st = seen.get(ref) if ref is not None else None
-            out.append({"name": r["alias"], "class": r.get("model_class") or "SONNET",
-                        "roles": roles, "roles_text": ", ".join(roles),
-                        "enabled": bool(r.get("enabled")), "status": r.get("status") or "unknown",
-                        "context_window": r.get("context_window"), "max_output": r.get("max_output"),
-                        "key_ref": ref, "key_present": bool(st and st["present"]),
-                        "key_hint": st["hint"] if st else None,
-                        "last_ping_at": r.get("last_ping_at"),
-                        "last_ping_ok": None if r.get("last_ping_ok") is None else bool(r["last_ping_ok"]),
-                        "last_ping_ms": r.get("last_ping_ms"), "last_ping_error": r.get("last_ping_error")})
-        return JsonResponse({"models": out})
+        backends = {b["name"]: b for b in self.db.list_backends()}
+        return JsonResponse({"models": [self._model_out(r, seen, backends) for r in self.db.models()]})
 
     def ping_and_store(self, alias: str, timeout: float | None = None) -> dict[str, Any] | None:
         """One ping through ``pinger`` (the gateway's probe, as ``enabled`` uses it), stored with ``record_ping``;
@@ -230,7 +249,7 @@ class ManagementAPI:
             ref = key_names.format_key_ref(source, key, profile)
             found = self.db.set_key_ref(name, ref)
         except ValueError as e:
-            return _err(400, "bad_request", str(e))
+            return _err(400, getattr(e, "code", "bad_request"), str(e))
         if not found:
             return _err(404, "not_found", f"unknown model {name}")
         self.on_change()  # the gateway uses the new key NAME at once
@@ -433,6 +452,244 @@ class ManagementAPI:
                 out = []
         return JsonResponse({"lines": [_redact(line) for line in out]})
 
+    # ---- v13: backends, v13 models, accounts (docs/design/2026-11-28-backends-and-routing.md sec. 6) -----------
+
+    def _home(self) -> Path:
+        if self.home is not None:
+            return Path(self.home)
+        if self.config_env is not None and self.config_env.get(kconfig.CONFIG_DIR_ENV):
+            return Path(self.config_env[kconfig.CONFIG_DIR_ENV])
+        return kconfig.config_dir()
+
+    def _backend_out(self, b: dict[str, Any], seen: dict[str, Any]) -> dict[str, Any]:
+        ref = b.get("key_ref")
+        if ref and ref not in seen:
+            seen[ref] = key_names.key_status(ref, self.env_file)
+        st = seen.get(ref) if ref else None
+        info = self.supervisor.info(b["name"]) if self.supervisor is not None else {"pid": None}
+        return {k: b.get(k) for k in ("name", "kind", "provider_type", "base_url", "quirks", "launcher", "port",
+                                      "config_dir", "auth", "key_ref", "vendor", "profile", "status", "status_at",
+                                      "status_error", "status_ms", "note", "sort")} | {
+            "managed": bool(b.get("managed")), "autostart": bool(b.get("autostart")),
+            "allow_env_keys": bool(b.get("allow_env_keys")), "confidential_ok": bool(b.get("confidential_ok")),
+            "enabled": bool(b.get("enabled")), "key_present": bool(st and st["present"]),
+            "key_legacy": bool(st and st.get("legacy")), "pid": info.get("pid"), "models": int(b.get("models") or 0)}
+
+    @staticmethod
+    def _rule(e: Exception) -> JsonResponse:
+        code = getattr(e, "code", "bad_request")
+        status = {"exists": 409, "in_use": 409, "not_found": 404}.get(code, 400)
+        return _err(status, code, _redact(str(e)))
+
+    @_guarded
+    def backends(self, req: Request) -> JsonResponse:
+        seen: dict[str, Any] = {}
+        return JsonResponse({"backends": [self._backend_out(b, seen) for b in self.db.list_backends()]},
+                            headers={"Cache-Control": "no-store"})
+
+    def _body(self, req: Request) -> dict[str, Any] | None:
+        try:
+            body = req.json()
+        except Exception:
+            return None
+        return body if isinstance(body, dict) else None
+
+    @_guarded
+    def create_backend(self, req: Request) -> JsonResponse:
+        """``POST /kiko/v1/backends`` ``{"name", ...fields}``; ``{"name": "claude-personal", "from_catalogue":
+        true}`` takes the catalogue defaults (fields in the body override them)."""
+        from . import backends as B
+        body = self._body(req)
+        if body is None or not isinstance(body.get("name"), str):
+            return _err(400, "bad_request", "body must be a JSON object with a name")
+        name = body.pop("name")
+        try:
+            fields = B.catalogue_fields(name) if body.pop("from_catalogue", False) else {}
+            fields.update(body)
+            row = self.db.create_backend(name, fields, home=self._home())
+        except ValueError as e:
+            return self._rule(e)
+        self.on_change()
+        return JsonResponse(self._backend_out(row, {}), status=201)
+
+    @_guarded
+    def update_backend(self, req: Request) -> JsonResponse:
+        name = req.params.get("name", "")
+        body = self._body(req)
+        if body is None:
+            return _err(400, "bad_request", "body must be a JSON object")
+        try:
+            row = self.db.update_backend(name, body, home=self._home())
+        except ValueError as e:
+            return self._rule(e)
+        if row is None:
+            return _err(404, "not_found", f"unknown backend {name}")
+        self.on_change()
+        return JsonResponse(self._backend_out(row, {}))
+
+    @_guarded
+    def delete_backend(self, req: Request) -> JsonResponse:
+        name = req.params.get("name", "")
+        body = self._body(req) or {}
+        if self.db.get_backend(name) is None:
+            return _err(404, "not_found", f"unknown backend {name}")
+        if self.supervisor is not None and self.supervisor.info(name).get("running"):
+            return _err(409, "backend_running", f"stop backend {name} first")
+        try:
+            self.db.delete_backend(name, disable_models=body.get("models") == "disable")
+        except ValueError as e:
+            return self._rule(e)
+        self.on_change()
+        return JsonResponse({"name": name, "deleted": True})
+
+    def _backend_key(self, b: dict[str, Any]) -> str | None:
+        """The backend's key value for one test request (never returned): a managed backend's token, else the
+        gateway's lookup of its reference (a path ref by its full path)."""
+        if self.supervisor is not None and b.get("managed"):
+            try:
+                return self.supervisor.token(b["name"]) if self.supervisor.token_file(b["name"]).is_file() else None
+            except OSError:
+                return None
+        ref = b.get("key_ref")
+        if not ref or b.get("auth") == "none":
+            return None
+        try:
+            src, prof, name = key_names.parse_key_ref(ref)
+        except ValueError:
+            return None
+        if prof:
+            return key_names.profile_get(prof, name) or key_names.legacy_get(name)
+        value, _ = key_names._lookup_value(src, name, self.env_file)
+        return value
+
+    @_guarded
+    def test_backend(self, req: Request) -> JsonResponse:
+        """``POST /kiko/v1/backends/{name}/test``: one ``GET <base>/models`` with the backend's key; stored as the
+        backend's status. ``{"ok","ms","error","upstream_models"}``."""
+        from .backend_probe import probe
+        name = req.params.get("name", "")
+        b = self.db.get_backend(name)
+        if b is None:
+            return _err(404, "not_found", f"unknown backend {name}")
+        res = probe(str(b.get("base_url") or ""), self._backend_key(b), timeout=15.0)
+        error = _redact(res["error"])[:200] if res["error"] else None
+        self.db.set_backend_status(name, res["status"], error, res["ms"])
+        self.on_change()
+        return JsonResponse({"name": name, "ok": res["ok"], "ms": res["ms"], "status": res["status"], "error": error,
+                             "upstream_models": res["upstream_models"]}, headers={"Cache-Control": "no-store"})
+
+    def _supervised(self, req: Request, action: str) -> JsonResponse:
+        name = req.params.get("name", "")
+        b = self.db.get_backend(name)
+        if b is None:
+            return _err(404, "not_found", f"unknown backend {name}")
+        if not b.get("managed"):
+            return _err(409, "not_managed", f"backend {name} is not managed by kiko")
+        if self.supervisor is None:
+            return _err(409, "no_supervisor", "this kiko runs no backend supervisor")
+        try:
+            info = getattr(self.supervisor, action)(name)
+        except Exception as e:  # SupervisorError carries code and status
+            return _err(getattr(e, "status", 409), getattr(e, "code", "failed"), _redact(str(e))[:300])
+        return JsonResponse(info)
+
+    @_guarded
+    def start_backend(self, req: Request) -> JsonResponse:
+        return self._supervised(req, "start")
+
+    @_guarded
+    def stop_backend(self, req: Request) -> JsonResponse:
+        return self._supervised(req, "stop")
+
+    @_guarded
+    def create_model(self, req: Request) -> JsonResponse:
+        """``POST /kiko/v1/models`` ``{alias, backend, upstream_model, roles, key_ref?, confidential_ok?,
+        context_window?, max_output?}``: added disabled (enabling pings first)."""
+        body = self._body(req)
+        if body is None:
+            return _err(400, "bad_request", "body must be a JSON object")
+        allowed = {"alias", "backend", "upstream_model", "roles", "key_ref", "confidential_ok", "context_window",
+                   "max_output", "priority"}
+        bad = sorted(set(body) - allowed)
+        if bad:
+            return _err(400, "bad_request", f"unknown field {', '.join(bad)}")
+        try:
+            self.db.create_model(body.get("alias"), body.get("backend"), body.get("upstream_model"),
+                                 roles=body.get("roles"), key_ref=body.get("key_ref"),
+                                 confidential_ok=body.get("confidential_ok"),
+                                 context_window=body.get("context_window"), max_output=body.get("max_output"),
+                                 priority=body.get("priority", 100))
+        except ValueError as e:
+            return self._rule(e)
+        self.on_change()
+        return JsonResponse(self._model_out(self.db.get_model(body["alias"]) or {}), status=201)
+
+    @_guarded
+    def update_model(self, req: Request) -> JsonResponse:
+        name = req.params.get("name", "")
+        if not _NAME.fullmatch(name):
+            return _err(400, "bad_request", "invalid model name")
+        body = self._body(req)
+        if body is None:
+            return _err(400, "bad_request", "body must be a JSON object")
+        try:
+            new = self.db.update_model(name, body)
+        except ValueError as e:
+            return self._rule(e)
+        if new is None:
+            return _err(404, "not_found", f"unknown model {name}")
+        self.on_change()
+        return JsonResponse(self._model_out(self.db.get_model(new) or {}))
+
+    @_guarded
+    def delete_model(self, req: Request) -> JsonResponse:
+        name = req.params.get("name", "")
+        if not _NAME.fullmatch(name):
+            return _err(400, "bad_request", "invalid model name")
+        if not self.db.delete_model(name):
+            return _err(404, "not_found", f"unknown model {name}")
+        self.on_change()
+        return JsonResponse({"name": name, "deleted": True})
+
+    @_guarded
+    def accounts(self, req: Request) -> JsonResponse:
+        """``GET /kiko/v1/accounts``: per vendor the active account and its backends (name, profile, status)."""
+        from . import backends as B
+        settings = self.db.settings()
+        out = []
+        for vendor in B.VENDORS:
+            rows = [b for b in self.db.list_backends() if b.get("vendor") == vendor]
+            out.append({"vendor": vendor, "active": settings.get(B.ACTIVE_KEY.format(vendor=vendor)) or None,
+                        "aliases": list(B.ACCOUNT_ALIASES[vendor]),
+                        "backends": [{"name": b["name"], "profile": b.get("profile"), "status": b.get("status"),
+                                      "enabled": bool(b.get("enabled"))} for b in rows]})
+        return JsonResponse({"accounts": out}, headers={"Cache-Control": "no-store"})
+
+    @_guarded
+    def set_account(self, req: Request) -> JsonResponse:
+        """``POST /kiko/v1/accounts/{vendor}/active`` ``{"backend": "claude-personal", "source": "tray"?}``: the
+        manual switch (400 wrong vendor, 409 disabled); one log line per switch. Nothing switches by itself."""
+        from . import backends as B
+        vendor = req.params.get("vendor", "")
+        if vendor not in B.VENDORS:
+            return _err(400, "bad_vendor", f"unknown vendor {vendor[:40]}")
+        body = self._body(req) or {}
+        name = body.get("backend")
+        source = body.get("source") if body.get("source") in ("tray", "api", "cli", "web") else "api"
+        b = self.db.get_backend(name) if isinstance(name, str) else None
+        if b is None:
+            return _err(400, "unknown_backend", "backend must name an existing backend")
+        if b.get("vendor") != vendor:
+            return _err(400, "bad_vendor", f"backend {name} is not a {vendor} account")
+        if not b.get("enabled"):
+            return _err(409, "backend_disabled", f"backend {name} is disabled")
+        key = B.ACTIVE_KEY.format(vendor=vendor)
+        old = self.db.settings().get(key) or "-"
+        self.db.set_setting(key, name)
+        logger.info("account switch %s: %s -> %s (%s)", vendor, old, name, source)
+        self.on_change()
+        return JsonResponse({"vendor": vendor, "active": name, "previous": None if old == "-" else old})
+
 
 def gateway_pinger(app: Any) -> tuple[Callable[[str], tuple[bool, str]], Callable[[], None]]:
     """(pinger, invalidate) for ``set_enabled``. The pinger sends one minimal request to the model's OWN upstream
@@ -482,4 +739,16 @@ def install(app: Any, db: Any, db_path: Path, port: int,
     app.route("GET", "/kiko/v1/keys")(api.keys)
     app.route("GET", "/kiko/v1/costs")(api.costs)
     app.route("GET", "/kiko/v1/logs")(api.logs)
+    app.route("GET", "/kiko/v1/backends")(api.backends)
+    app.route("POST", "/kiko/v1/backends")(api.create_backend)
+    app.route("POST", "/kiko/v1/backends/{name}")(api.update_backend)
+    app.route("POST", "/kiko/v1/backends/{name}/delete")(api.delete_backend)
+    app.route("POST", "/kiko/v1/backends/{name}/test")(api.test_backend)
+    app.route("POST", "/kiko/v1/backends/{name}/start")(api.start_backend)
+    app.route("POST", "/kiko/v1/backends/{name}/stop")(api.stop_backend)
+    app.route("POST", "/kiko/v1/models")(api.create_model)
+    app.route("POST", "/kiko/v1/models/{name}")(api.update_model)
+    app.route("POST", "/kiko/v1/models/{name}/delete")(api.delete_model)
+    app.route("GET", "/kiko/v1/accounts")(api.accounts)
+    app.route("POST", "/kiko/v1/accounts/{vendor}/active")(api.set_account)
     return api

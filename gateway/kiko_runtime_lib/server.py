@@ -132,6 +132,7 @@ class Server:
         self.resolved: Resolved | None = None
         self.app: Any = None
         self.backend: BackendProcess | None = None
+        self.supervisor: Any = None  # db mode: the managed backends (schema v13), see supervisor.py
         self.token: str | None = None  # management token (also guards /kiko/v1/shutdown)
         self.mode: str | None = None  # "db" | "table"
         self._lock = threading.RLock()
@@ -190,10 +191,15 @@ class Server:
         return secret
 
     def _with_backend_token(self, secret: Callable[[str], str | None]) -> Callable[[str], str | None]:
-        """The backend's token answers ``CGW_TOKEN`` first - also in front of a ``Config(secret=...)``."""
+        """The backend's token answers ``CGW_TOKEN`` first - also in front of a ``Config(secret=...)``; then the
+        token of a managed (supervised) backend whose key reference names ``name``."""
         def lookup(name: str) -> str | None:
             if self.backend is not None and name == CLAUDE_CLI_KEY:
                 return self.backend.token()
+            if self.supervisor is not None:
+                value = self.supervisor.key_value(name)
+                if value:
+                    return value
             return secret(name)
 
         version = getattr(secret, "version", None)
@@ -245,6 +251,9 @@ class Server:
             self.mode = "db"
             db = Database(r.db_path)
             self._db = db
+            from .supervisor import BackendSupervisor
+            self.supervisor = BackendSupervisor(db, r.home, r.log_dir, cgw_script=r.claude_cli,
+                                                python=cfg.claude_cli_python)
             env_file = WatchedEnv(r.db_path) if cfg.legacy else WatchedEnv(r.db_path, env_path=r.env_path)
             secret = self._with_backend_token(cfg.secret or self._secret_chain(r, env_file))
             self._setup_logging(r)
@@ -260,6 +269,8 @@ class Server:
                      else (r.api_token or read_or_create_token(r.home / API_TOKEN_FILE, memory_ok=True)))
             api = management.install(app, db, r.db_path, r.port, env_file, page, token=token,
                                      config_env=r.config_env)  # tray contract: /kiko/v1/* (own token)
+            api.home, api.supervisor = r.home, self.supervisor
+            self.supervisor.on_change = api.on_change
             self.app, self._page, self._api = app, page, api
             self.token = api.token
         if cfg.stop_endpoint:
@@ -276,6 +287,9 @@ class Server:
             days = lambda: kconfig.value("logs.retention_days", self._toml())  # noqa: E731
         self._pruner = klogs.Pruner(self._db.prune_logs, days)  # [logs] retention_days
         self._pruner.start()  # at start, then once a day
+        auto = self.config.backends_autostart
+        if self.supervisor is not None and (auto if auto is not None else self._forever):
+            self.supervisor.start_background()  # managed backends: autostart, then a health check every 30 s
 
     def _bound(self, port: int) -> None:
         """After the bind: the real port (port 0) for the status page and the management status, then the banner."""
@@ -302,6 +316,8 @@ class Server:
                 self.app.results.stop(5.0)  # write what is still queued (at most 5 s)
         finally:
             try:
+                if self.supervisor is not None:
+                    self.supervisor.stop_all()  # only what kiko started itself (adopted ones stay)
                 if self.backend is not None:
                     self.backend.stop()
             finally:
