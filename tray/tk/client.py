@@ -60,3 +60,27 @@ def fetch_status(base: str, key: str = "", timeout: float = TIMEOUT) -> dict[str
     if not isinstance(data, dict) or "models" not in data:
         raise Unreachable("unexpected answer from /ui/api/status")
     return data
+
+
+def post_json(base: str, path: str, body: Any, key: str = "", timeout: float = 60.0) -> Any:
+    """POST a JSON body (the management API); the server's error message is raised as ``Unreachable`` text.
+
+    The timeout is long because enabling a model pings it first."""
+    req = urllib.request.Request(base.rstrip("/") + path, data=json.dumps(body).encode("utf-8"), method="POST",
+                                 headers={"Accept": "application/json", "Content-Type": "application/json"})
+    if key:
+        req.add_header("x-api-key", key)
+    try:
+        with _OPENER.open(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise AuthNeeded(f"HTTP {e.code}") from e
+        msg = ""
+        try:
+            msg = json.loads(e.read().decode("utf-8")).get("error", {}).get("message", "")
+        except (OSError, ValueError, AttributeError):
+            pass
+        raise Unreachable(msg or f"HTTP {e.code}") from e
+    except (OSError, ValueError) as e:
+        raise Unreachable(str(getattr(e, "reason", e))) from e

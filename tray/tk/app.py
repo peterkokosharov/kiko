@@ -14,7 +14,7 @@ import webbrowser
 from tkinter import ttk
 from typing import Any
 
-from . import client, model
+from . import client, edit, model
 
 INTERVAL_MS = 5000
 TREES = {  # tab -> (columns, row builder, widths)
@@ -71,6 +71,7 @@ class App:
         self.icons = {s: make_icon(root, c) for s, c in model.COLORS.items()}
         self.trees: dict[str, ttk.Treeview] = {}
         self.has_tray = False
+        self.edit_classes: list[str] = []
         root.title("kiko-lite")
         root.geometry("1000x500")
         self.banner = tk.StringVar(value="waiting for kiko-lite ...")
@@ -80,6 +81,7 @@ class App:
         self.server_tree = self._tree(nb, "Status", ("field", "value"))
         for name, (cols, _) in TREES.items():
             self.trees[name] = self._tree(nb, name, cols)
+        self._edit_tab(nb)
         for name, text in MISSING.items():
             f = ttk.Frame(nb)
             ttk.Label(f, text=f"Not available: kiko-lite has no endpoint for {text}.").pack(padx=10, pady=10)
@@ -114,6 +116,11 @@ class App:
     def _worker(self) -> None:
         while not self.stop.is_set():
             self.q.put(poll(self.base, self.key))
+            try:  # all class names for the roles list box (a class without models would not show otherwise)
+                data = client.get_json(self.base, "/kiko/v1/classes", self.key)
+                self.edit_classes = [c["name"] for c in data.get("classes", []) if isinstance(c, dict) and c.get("name")]
+            except (client.Unreachable, client.AuthNeeded, AttributeError):
+                pass
             self.wake.wait(INTERVAL_MS / 1000)
             self.wake.clear()
 
@@ -141,6 +148,7 @@ class App:
         self._tray_update(state, tip)
         if status is None:
             return
+        self._edit_refresh(status)
         self._fill(self.server_tree, model.server_rows(status), lambda r: "")
         for name, (_, build) in TREES.items():
             self._fill(self.trees[name], build(status), TAGS[name])
@@ -150,6 +158,100 @@ class App:
         tree.delete(*tree.get_children())
         for r in rows:
             tree.insert("", "end", values=r, tags=(tag(r),))
+
+    # ---- "Edit models" tab --------------------------------------------------------------------
+    def _edit_tab(self, nb: ttk.Notebook) -> None:
+        """Roles as a multi-select list box, Enabled as a check box per model; nothing is written before Save."""
+        self.edit_state: edit.EditState | None = None
+        self.edit_rows: dict[str, tuple[tk.Listbox, tk.BooleanVar]] = {}
+        self.edit_msg = tk.StringVar(value="")
+        f = ttk.Frame(nb)
+        nb.add(f, text="Edit models")
+        bar = ttk.Frame(f)
+        bar.pack(side="bottom", fill="x", padx=4, pady=4)
+        ttk.Button(bar, text="Save changes", command=self.edit_save).pack(side="left")
+        ttk.Button(bar, text="Cancel", command=self.edit_cancel).pack(side="left", padx=6)
+        ttk.Label(bar, textvariable=self.edit_msg).pack(side="left", padx=6)
+        canvas = tk.Canvas(f, highlightthickness=0)
+        sb = ttk.Scrollbar(f, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        self.edit_body = ttk.Frame(canvas)
+        canvas.create_window((0, 0), window=self.edit_body, anchor="nw")
+        self.edit_body.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        self.edit_busy = False
+
+    def _edit_refresh(self, status: dict[str, Any]) -> None:
+        """Rebuild the panel from the poll, but only while the user has no unsaved edit (a poll must not eat them)."""
+        if self.edit_busy or (self.edit_state is not None and self._edit_collect()):
+            return
+        classes = [c for c in {m.get("class") for m in model._items(status, "models")} if c]
+        classes = sorted(set(classes) | set(self.edit_classes))
+        self.edit_state = edit.EditState(model._items(status, "models"), classes)
+        for w in self.edit_body.winfo_children():
+            w.destroy()
+        self.edit_rows.clear()
+        for r, (alias, e) in enumerate(self.edit_state.entries.items()):
+            ttk.Label(self.edit_body, text=alias).grid(row=r, column=0, sticky="nw", padx=6, pady=3)
+            var = tk.BooleanVar(value=e.enabled)
+            ttk.Checkbutton(self.edit_body, text="enabled", variable=var).grid(row=r, column=1, sticky="nw", padx=6)
+            lb = tk.Listbox(self.edit_body, selectmode="multiple", exportselection=False,
+                            height=min(6, max(2, len(self.edit_state.classes))), width=18)
+            for i, c in enumerate(self.edit_state.classes):
+                lb.insert("end", c)
+                if c in e.roles:
+                    lb.selection_set(i)
+                if c == e.primary:
+                    lb.itemconfig(i, foreground="#1d4ed8")  # primary role: blue (and first in the saved list)
+            lb.grid(row=r, column=2, sticky="nw", padx=6, pady=3)
+            self.edit_rows[alias] = (lb, var)
+
+    def _edit_collect(self) -> bool:
+        """Copy the widgets into the edit state; True when something differs from the stored state. An empty role
+        selection is refused here (the box goes back to the stored roles) with a message."""
+        st = self.edit_state
+        if st is None:
+            return False
+        for alias, (lb, var) in self.edit_rows.items():
+            chosen = {st.classes[i] for i in lb.curselection()}
+            why = st.set_roles(alias, chosen)
+            if why:
+                self.edit_msg.set(f"{alias}: {why}")
+                lb.selection_clear(0, "end")
+                for i, c in enumerate(st.classes):
+                    if c in st.entries[alias].roles:
+                        lb.selection_set(i)
+            st.set_enabled(alias, var.get())
+        return st.dirty()
+
+    def edit_cancel(self) -> None:
+        if self.edit_state is not None:
+            self.edit_state.reset()
+        self.edit_state = None  # the next poll rebuilds the panel from the DB
+        self.edit_msg.set("cancelled; nothing was written")
+        self.wake.set()
+
+    def edit_save(self) -> None:
+        if self.edit_state is None or not self._edit_collect():
+            self.edit_msg.set("nothing changed")
+            return
+        state, base, key = self.edit_state, self.base, self.key
+        self.edit_busy = True
+        self.edit_msg.set("saving ... (enabling a model pings it first)")
+
+        def work() -> None:
+            n, errs = state.save(lambda path, body: client.post_json(base, path, body, key))
+            text = f"{n} model{'s' if n != 1 else ''} changed" + (f"; {' | '.join(errs)}" if errs else "")
+            self.root.after(0, lambda: self._edit_saved(text))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _edit_saved(self, text: str) -> None:
+        self.edit_busy = False
+        self.edit_state = None
+        self.edit_msg.set(text)
+        self.wake.set()
 
     # ---- window / tray ------------------------------------------------------------------------
     def open_window(self) -> None:

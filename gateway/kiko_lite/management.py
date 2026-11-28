@@ -132,6 +132,7 @@ class ManagementAPI:
         self.db, self.db_path, self.port = db, Path(db_path), port
         self.token, self.env_file, self.page = token, env_file, page
         self.started = time.time()
+        self.pinger: Callable[[str], tuple[bool, str]] = catalog_xml.ping_model  # tests replace it
 
     @_guarded
     def status(self, req: Request) -> JsonResponse:
@@ -206,6 +207,27 @@ class ManagementAPI:
             return _err(404, "not_found", f"unknown model {name}")
         row = self.db.get_model(name) or {}
         return JsonResponse({"name": name, "class": row.get("model_class"), "roles": row.get("roles", [])})
+
+    @_guarded
+    def set_enabled(self, req: Request) -> JsonResponse:
+        """``POST /kiko/v1/models/{name}/enabled`` ``{"enabled": true|false}``. Disabling is immediate; enabling first
+        asks the model for one answer through kiko and is refused (409, with the reason) when it does not answer."""
+        name = req.params.get("name", "")
+        if not _NAME.fullmatch(name):
+            return _err(400, "bad_request", "invalid model name")
+        body = req.json()
+        want = body.get("enabled") if isinstance(body, dict) else None
+        if not isinstance(want, bool):
+            return _err(400, "bad_request", "enabled must be true or false")
+        row = self.db.get_model(name)
+        if not row:
+            return _err(404, "not_found", f"unknown model {name}")
+        if want and not row.get("enabled"):
+            ok, note = self.pinger(name)
+            if not ok:
+                return _err(409, "ping_failed", f"{name} did not answer a test request ({note}); left disabled")
+        self.db.set_enabled(name, want)
+        return JsonResponse({"name": name, "enabled": want})
 
     @_guarded
     def keys(self, req: Request) -> JsonResponse:
@@ -290,6 +312,7 @@ def install(app: Any, db: Any, db_path: Path, port: int,
     app.route("GET", "/kiko/v1/classes")(api.classes)
     app.route("POST", "/kiko/v1/models/{name}/class")(api.set_class)
     app.route("POST", "/kiko/v1/models/{name}/roles")(api.set_roles)
+    app.route("POST", "/kiko/v1/models/{name}/enabled")(api.set_enabled)
     app.route("GET", "/kiko/v1/keys")(api.keys)
     app.route("GET", "/kiko/v1/costs")(api.costs)
     app.route("GET", "/kiko/v1/logs")(api.logs)

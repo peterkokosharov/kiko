@@ -65,6 +65,12 @@ still listed, else the first role). Roles: a non-empty list of up to 64 class na
 `{"name":"opus-4","class":"OPUS","roles":["OPUS","EYES","CODER"]}`; `404` unknown model; `400` empty list or unknown class
 (a model keeps at least one role). Replaces the whole set; a class alias then picks the model by role membership.
 
+### POST /kiko/v1/models/{name}/enabled
+Request `{"enabled":true}` (a JSON boolean). Reply `200` `{"name":"haiku-3","enabled":true}`; `404` unknown model; `400`
+not a boolean. Disabling is immediate. Enabling a disabled model first sends one tiny test request to it through kiko
+(same as `enable-model` after an import) and answers `409` `{"error":{"code":"ping_failed","message":"... left disabled"}}`
+when it does not answer; the model then stays disabled. Used by the tk tray "Edit models" tab.
+
 ### GET /kiko/v1/keys
 Names and presence only:
 ```json

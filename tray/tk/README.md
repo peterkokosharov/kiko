@@ -8,6 +8,7 @@
 
 - `__main__.py`, `app.py`, `client.py`, `model.py`: the `kiko_tk` package (window with one tab per kiko-lite
   panel, plus a real system-tray icon through the Tk 9 `tk systray` command).
+- `edit.py`, `tests/test_edit.py`: the "Edit models" tab: roles as a multi-select list box (primary role blue), Enabled as a check box per model, Save changes / Cancel. Nothing is written before Save; Save posts to `/kiko/v1/models/{name}/roles` and `/enabled` (enabling pings the model first and may be refused; the message shows in the tab). At least one role stays selected. `edit.py` is Tk-free and tested.
 - `launcher.py`: staged by the installer as `kiko_tray_tk.pyw`; starts the tray hidden, logs start errors.
 - `tests/test_model.py`: unit tests of the model logic (state, tooltip, table rows); no Tk needed.
 - The Models tab ends its first columns with `context` and `max out` (`1M`, `262k`, `?` = unknown; `model.fmt_tokens`, a mirror of `kiko_lite.db.fmt_tokens`, data from `/ui/api/status`).

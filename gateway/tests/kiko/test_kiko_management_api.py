@@ -143,3 +143,28 @@ def test_token_file_is_created_private_and_read_back(tmp_path, monkeypatch):
     if os.name == "posix":  # Windows has no POSIX file modes: os.open(0o600) is ignored there (the profile ACL applies)
         assert oct(path.stat().st_mode & 0o777) == "0o600"
     assert management.token_for(tmp_path / "kiko.db") == first
+
+
+def test_set_enabled_pings_before_enabling_and_refuses_a_silent_model(srv):
+    s, api = srv
+    asked = []
+    api.pinger = lambda alias: (asked.append(alias) or False, "HTTP 502")
+    status, body = _get(s, "/kiko/v1/models/slow/enabled", method="POST", body=json.dumps({"enabled": True}))
+    assert status == 409 and body["error"]["code"] == "ping_failed" and "HTTP 502" in body["error"]["message"], body
+    assert asked == ["slow"] and not api.db.get_model("slow")["enabled"]
+    api.pinger = lambda alias: (True, "answered 'OK'")
+    status, body = _get(s, "/kiko/v1/models/slow/enabled", method="POST", body=json.dumps({"enabled": True}))
+    assert status == 200 and body == {"name": "slow", "enabled": True}
+    assert api.db.get_model("slow")["enabled"]
+
+
+def test_set_enabled_disable_needs_no_ping_and_bad_input_is_refused(srv):
+    s, api = srv
+    api.pinger = lambda alias: (_ for _ in ()).throw(AssertionError("no ping when disabling"))
+    status, body = _get(s, "/kiko/v1/models/fast/enabled", method="POST", body=json.dumps({"enabled": False}))
+    assert status == 200 and not api.db.get_model("fast")["enabled"]
+    for payload, want in (({"enabled": "yes"}, 400), ({}, 400)):
+        assert _get(s, "/kiko/v1/models/fast/enabled", method="POST", body=json.dumps(payload))[0] == want
+    assert _get(s, "/kiko/v1/models/nope/enabled", method="POST", body=json.dumps({"enabled": False}))[0] == 404
+    assert _get(s, "/kiko/v1/models/fast/enabled", method="POST", body=json.dumps({"enabled": True}),
+                {"Content-Type": "application/json"})[0] == 401
