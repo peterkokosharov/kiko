@@ -14,7 +14,8 @@ secret value is never stored in the DB, returned, logged or exported (keys-ping-
 `/kiko/v1/*` route is loopback + management token.
 
 Owner decisions (2026-11-28, second round), built into this version:
-* **OpenRouter is out.** It is not a backend; `openrouter/` stays refused as `resolver.py` says.
+* **OpenRouter stays available** ("if someone wants it, they can use it"): the block in `resolver.py` is lifted in
+  P1; backend `openrouter`, profile FREE by default (paid credits are possible, so the profile is user-editable).
 * Backends `claude-comp` (port 4100, WORK) and `claude-personal` (port 4101, PERSONAL). kiko on **4000 stays the
   only front door**: clients never talk to 4100/4101/4002 (loopback, per-backend token).
 * API-key free providers (nvidia, groq, gemini; more Google/GPT/NVIDIA later) = profile **FREE**, role
@@ -23,6 +24,22 @@ Owner decisions (2026-11-28, second round), built into this version:
   Accounts panel (sec. 2.1). No automatic balancing between accounts.
 
 ## 1. Data model (schema v13)
+
+### 1.0 Providers / backends catalogue (owner's list, the defaults kiko offers)
+
+| backend | kind | base_url | auth | default profile | managed |
+|---|---|---|---|---|---|
+| `nvidia` | provider (remote, OpenAI format) | `https://integrate.api.nvidia.com/v1` | key_ref `/free/NVIDIA_API_KEY` | FREE | external |
+| `gemini` | provider (remote, Google OpenAI compat) | `https://generativelanguage.googleapis.com/v1beta/openai/` | key_ref `/free/GEMINI_API_KEY` | FREE | external |
+| `openai` | provider (remote) | `https://api.openai.com/v1` | key_ref (e.g. `/free/OPENAI_API_KEY`) | FREE (editable) | external |
+| `openrouter` | openai_compat (remote) | `https://openrouter.ai/api/v1` | key_ref `/free/OPENROUTER_API_KEY` | FREE (editable: paid credits) | external |
+| `opencode` | openai_compat (remote, OpenCode Zen) | `https://opencode.ai/zen/v1` **[to verify: does Zen offer an OpenAI-compatible API]** | key_ref `/free/OPENCODE_API_KEY` | FREE | external |
+| `opencode-local` | cli_gateway over `opencode run` | `http://127.0.0.1:4002/v1` | managed_token | FREE | managed (launcher `opencode`) |
+| `claude-comp` (owner also says "claude-local") | cli_gateway (cgw), work account | `http://127.0.0.1:4100/v1` | managed_token | WORK | managed (launcher `cgw`) |
+| `claude-personal` | cli_gateway (cgw), personal account | `http://127.0.0.1:4101/v1` | managed_token | PERSONAL | managed (launcher `cgw`, own `CLAUDE_CONFIG_DIR`) |
+
+groq, mistral, deepseek, xai, azure and the local servers stay available as before (built-in providers). Base URLs
+other than nvidia, gemini, openai and the two cgw ports are from memory and are checked when the row is built.
 
 ### 1.1 `backends` (new table)
 
@@ -189,8 +206,9 @@ Several cgw instances = several rows: `claude-comp` (port 4100, default config f
 OpenCode is a second **cli_gateway**, not `opencode serve` (that is OpenCode's web UI server with its own auth,
 not an OpenAI API). The draft `docs/openrouter-local-proxy.md` (origin/main) wraps `opencode run --format json`
 as an OpenAI-compatible server on 127.0.0.1:4002: `/v1/models` from `opencode models` (cached 60 s), max 4
-processes, batch-then-SSE. It becomes backend `opencode` (port 4002, health `/health`); its upstream ids keep their
-own `/`, so alias `deepseek-flash` -> full id `opencode/opencode/deepseek-v4.1-flash-free` (split at the first
+processes, batch-then-SSE. It becomes backend `opencode-local` (port 4002, health `/health`; `opencode` is the
+remote Zen backend); its upstream ids keep their own `/`, so alias `deepseek-flash` -> full id
+`opencode-local/opencode/deepseek-v4.1-flash-free` (split at the first
 `/`). **Both gateways share one generic CLI-gateway core** (HTTP server, auth, host check, concurrency queue,
 messages -> prompt, tool-call JSON envelope, batch-then-SSE) with a small per-CLI adapter (argv, output parser,
 model list, status command): one source, not a copy of cgw per CLI. Where the core lives (rex or kiko) is decided
@@ -211,7 +229,8 @@ demand; `starting` until the first answer (max 60 s). External backends (managed
 | Name            Kind         Profile  Base / port              Managed  Status        |
 | claude-comp     cli_gateway  WORK     127.0.0.1:4100           auto     ok  12:04 18ms|
 | claude-personal cli_gateway  PERSONAL 127.0.0.1:4101           auto     down: not logged in |
-| opencode        cli_gateway  FREE     127.0.0.1:4002           auto     ok  12:02     |
+| opencode-local  cli_gateway  FREE     127.0.0.1:4002           auto     ok  12:02     |
+| openrouter      openai_compat FREE    openrouter.ai/api/v1     -        ok  12:01     |
 | nvidia          provider     FREE     integrate.api.nvidia.com -        ok  11:58     |
 +---------------------------------------------------------------------------------------+
 Edit backend: Name [claude-personal]  Kind (cli_gateway v)  Profile (PERSONAL v)
@@ -333,7 +352,7 @@ values may now be paths, which old trays show as text. `POST .../key_ref` accept
   written relative to the kiko home as `${KIKO_HOME}/...`; never a token or value). Version 1 files still import
   (backends derived as in the migration).
 * LiteLLM `config.yaml`: `model_name` = alias; `litellm_params.model` stays a **valid LiteLLM string** so the file
-  runs (`nvidia_nim/...`, else `openai/<upstream>` + `api_base`); the kiko form
+  runs (`nvidia_nim/...`, `openrouter/<upstream>`, else `openai/<upstream>` + `api_base`); the kiko form
   `<backend>/<upstream>` goes into `model_info.kiko_backend` / `kiko_upstream` / `kiko_profile` for a lossless way
   back. `api_key: os.environ/NAME` (a path ref exports its NAME; the header lists it). Managed and cli_gateway
   backends are exported with their loopback `api_base` and a header note that the colleague needs the same proxy
@@ -362,6 +381,7 @@ switch is logged, nothing switches on a 429; FREE never joins a chain; export v2
 
 **Phases.**
 * **P1**: schema v13 + migration; backends table and API; resolver with alias/full id/profile fallback; key paths;
+  lift the `openrouter/` block in `resolver.py` (backend `openrouter` from the catalogue, sec. 1.0);
   models API create/update/delete with alias + upstream; `kiko_chain` runs `claude-comp` through the supervisor
   (cgw launcher only, no restart extras); `claude-personal`; Accounts switch (API, CLI, tk tray menu + panel);
   tk tray Backends panel + chosen Models variant; CLI.
