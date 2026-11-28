@@ -21,6 +21,15 @@ sudo apt install -y ./dist/kiko_0.3.0_all.deb ./dist/kiko-tray-gtk3_0.1.0_amd64.
 See [`docs/INSTALL.md`](docs/INSTALL.md) for keys, Claude Code, the GTK3 build prerequisites and uninstall.
 See [`docs/KIKO-AND-CLI.md`](docs/KIKO-AND-CLI.md) (and `.bg.md`) for Claude Code, aider, goose, rex, OpenCode, Codex and Gemini through the gateway.
 
+## Upstream format policy
+
+kiko talks **only the OpenAI chat-completions format** to upstream providers; the client fronts (Anthropic
+`/v1/messages` for Claude Code, `/v1/chat/completions`, `/v1/responses`, the Gemini-CLI front) stay. Gemini goes
+through its OpenAI-compatible endpoint. The **native Gemini API was removed in the next version (planned 0.4.0)**;
+the last version with it is **0.3.0** (last tag before the change: `backup-before-depath-20261126`). The future
+C/OpenWrt kiko supports only the OpenAI format. Details: [`CHANGELOG.md`](CHANGELOG.md) and
+[`docs/design/2026-11-28-openai-only-upstream.md`](docs/design/2026-11-28-openai-only-upstream.md).
+
 ## Components
 
 | Folder | What |

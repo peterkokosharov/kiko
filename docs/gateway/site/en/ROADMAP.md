@@ -31,8 +31,9 @@ flowchart LR
 
 Providers should be updatable without reinstalling the program: one or 100 at once, reloaded without a reinstall.
 Each provider module will record the LiteLLM commit it was ported from, so we know what upstream fixes we have and
-what we do not. Today the provider table is a Python dict in `kiko_lite/providers/__init__.py` and the two
-translators are normal modules; no reload mechanism exists.
+what we do not. Today the provider table is a Python dict in `kiko_lite/providers/__init__.py`, the quirks are
+data in `kiko_lite/providers/quirks.py` and the one (OpenAI-format) translator is a normal module; no reload
+mechanism exists.
 
 ## The event-driven fix procedure (planned)
 

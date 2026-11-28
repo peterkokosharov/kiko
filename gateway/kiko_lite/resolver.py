@@ -153,6 +153,16 @@ def _host_provider(api_base: str) -> str | None:
         return "dashscope"
     if host == "api.openai.com":
         return "openai"
+    if host == ptable.GEMINI_NATIVE_HOST:
+        return "gemini"
+    if host == "api.deepseek.com":
+        return "deepseek"
+    if host == "api.x.ai":
+        return "xai"
+    if host == "api.mistral.ai":
+        return "mistral"
+    if host.endswith((".openai.azure.com", ".services.ai.azure.com")):
+        return "azure"
     return None
 
 
@@ -204,8 +214,16 @@ def map_row(row: Mapping[str, Any], custom: Collection[str] = ()) -> Mapped:
         host_hit = _host_provider(api_base)
         if host_hit is None:
             entry, canonical = generic, "custom"
+        elif host_hit == "gemini":  # the Gemini API host serves chat completions only under /v1beta/openai
+            canonical, entry = "gemini", dict(ptable.normalize_entry({**ptable.PROVIDERS["gemini"], "kind": "gemini",
+                                                                       "base_url": generic["base_url"]}))
         else:  # known host: that provider's quirks, but the row's own base URL (e.g. dashscope mainland)
             canonical, entry = host_hit, {**ptable.PROVIDERS[host_hit], "base_url": generic["base_url"]}
+    elif canonical in ptable.BASE_OVERRIDABLE:  # azure and the local servers: the row's base, else the default
+        base = api_base or str(ptable.PROVIDERS[canonical]["base_url"])
+        if not base:
+            raise MappingError(f"provider {canonical} needs an api_base (e.g. https://RESOURCE.openai.azure.com/openai/v1)")
+        entry = {**ptable.PROVIDERS[canonical], "base_url": _generic_entry(base)["base_url"]}
     else:
         entry = dict(ptable.PROVIDERS[canonical])
     if canonical == "openai" and _split(entry["base_url"]).hostname != "api.openai.com":

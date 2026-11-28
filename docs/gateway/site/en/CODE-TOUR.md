@@ -255,6 +255,7 @@ CREATE TABLE IF NOT EXISTS model_classes (
 ## Where to read next
 
 - [kiko_lite/app.py](../../../kiko_lite/app.py): `_Gateway`, `_plan`, `_stream`
-- [kiko_lite/providers/gemini.py](../../../kiko_lite/providers/gemini.py): the native Gemini translator
+- [kiko_lite/providers/openai_compat.py](../../../kiko_lite/providers/openai_compat.py): the one upstream translator
+- [kiko_lite/providers/quirks.py](../../../kiko_lite/providers/quirks.py): per-provider rules as data
 - [kikolib/server.py](../../../kikolib/server.py): the threaded server and SSE sending
 - [tests/kiko/](../../../tests/kiko/): `test_kiko_lite_*.py` show how each part is used

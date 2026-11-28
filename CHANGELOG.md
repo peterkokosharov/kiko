@@ -1,0 +1,45 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Author: Peter Kokosharov <peter.kokosharov@gmail.com> -->
+<!-- AI models: claude-opus-5-5 -->
+
+# Changelog
+
+kiko has no release tags yet; the package version is the one in `packaging/build-deb.sh` (0.3.0 until now).
+Release tags so far exist only for the libraries (`kikolib-v0.2.1`, `pkgkit-v0.1.0`).
+
+## Unreleased (next version, planned 0.4.0)
+
+### Policy: upstream = OpenAI chat-completions format only
+
+kiko talks **only the OpenAI chat-completions format** to upstream providers (owner decision 2026-11-28). The
+client-facing fronts stay: Anthropic `/v1/messages` (Claude Code), `/v1/chat/completions`, `/v1/responses` and
+the Gemini-CLI front (`/v1beta/models/...:generateContent`). "OpenAI only" is about the upstream side. The native
+Anthropic `/v1/messages` front keeps its full Anthropic semantics. The future C/OpenWrt kiko (kiko-wrt) supports
+only the OpenAI format upstream. Design: `docs/design/2026-11-28-openai-only-upstream.md`.
+
+### Removed
+
+- **Native Gemini API removed** (`gateway/kiko_lite/providers/gemini.py`, the `generateContent` translation).
+  **Last version with it: 0.3.0** (the last tag before this change is `backup-before-depath-20261126`; there is
+  no kiko release tag). Gemini now goes through its OpenAI-compatible endpoint
+  `https://generativelanguage.googleapis.com/v1beta/openai/` with the Gemini key as Bearer token. Model rows
+  `gemini/<id>` keep working unchanged.
+
+### Changed
+
+- The upstream request is no longer built from a whitelist: OpenAI fields a client sends (chat front, or
+  `kiko_openai` from the Anthropic front) pass through unchanged, minus a per-provider deny-list. Fields that
+  would steer the target or the key (`api_base`, `api_key`, `extra_headers`, `model` ...) are never forwarded.
+- Per-provider quirks are a data table (`providers/quirks.py`): Mistral (no `stream_options`, `any`, schema
+  strip), Groq (deny `logprobs`/`logit_bias`/`top_logprobs`/`name`, temperature 0 -> 1e-8), OpenAI/Azure
+  (`max_completion_tokens`), Ollama (no `tool_choice`), vLLM (explicit `tool_choice: auto`), llama.cpp
+  (`--jinja` note), xAI (grok-4 model rule), Azure (api-version for legacy deployment URLs), Gemini
+  (`extra_body.google`, thought signatures), DeepSeek (`thinking`).
+- Provider extras round-trip losslessly: Gemini `extra_content.google.thought_signature`, DeepSeek
+  `reasoning_content` (needed back with tools), OpenRouter-style `reasoning_details`. The Gemini-CLI front now
+  also keeps the signature on streamed function calls.
+- New providers: `deepseek`, `xai` (fixed base); `azure`, `ollama`, `vllm`, `llamacpp`, `lmstudio` (base from the
+  model row; local servers default to their usual localhost port and need no key).
+- Database schema v12 (automatic): native Gemini API bases in `providers` (and in custom model rows) move to the
+  OpenAI-compatible base; every changed value is recorded in `settings` key `migration.v12.gemini`. `gemini/`
+  model rows are untouched, so the LiteLLM export (`gemini/<id>`) stays valid.

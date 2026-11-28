@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """Models page: list, add/edit, enable/disable, delete. Key NAMES and where they are found; never key values."""
 
 from __future__ import annotations
@@ -209,8 +210,10 @@ def register(ui) -> None:  # ui: web.ui.WebUI
                 check_api_base(override)  # https, no credentials; kiko-full honours this column for every provider
                 if ptable.fixed_base_provider(prov["name"]):
                     raise ValueError(f"kiko fixes the API base for {prov['name']}; leave the override empty")
-            # A provider the resolver does not know by name needs its API base on the row (custom endpoint).
-            base = override or (prov["api_base"] if prov["name"] not in _PREFIX else None)
+            # A provider the resolver does not know by name needs its API base on the row (custom endpoint); so do
+            # azure and the local servers, whose base is the provider row's (openai keeps its own default).
+            own_base = prov["name"] not in _PREFIX or prov["name"] in ptable.BASE_OVERRIDABLE - {"openai"}
+            base = override or (prov["api_base"] if own_base else None)
             stored = f"{prov['name']}/{model_id}"
             try:
                 mapped = map_row({"provider": stored, "api_base": base, "api_key_env": key},

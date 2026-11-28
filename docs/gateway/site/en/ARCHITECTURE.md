@@ -18,7 +18,7 @@ models. **kiko_lite** is the application built on it.
 | kikolib | `tokens.py` | fallback token estimate for `count_tokens` |
 | kiko_lite | `app.py` | gateway: auth, plan, send with retry, stream/non-stream, error mapping, routes |
 | kiko_lite | `resolver.py` | class/alias resolution, DB catalog snapshot, billing writer, monthly cap gate |
-| kiko_lite | `providers/` | provider table + `gemini.py` (native translator) + `openai_compat.py` (OpenAI chat translator) |
+| kiko_lite | `providers/` | provider table + `openai_compat.py` (OpenAI chat translator, the only upstream format) + `quirks.py` (per-provider rules as data) |
 | kiko_lite | `db.py` | SQLite: models, model_classes, aliases, settings, billing; migrations |
 | kiko_lite | `cli.py` | `python -m kiko_lite <command>` |
 
@@ -38,7 +38,7 @@ flowchart LR
     subgraph kiko_lite
         APP["app: _Gateway"]
         RES["resolver: DBResolver + Catalog"]
-        GEM["providers/gemini (native translator)"]
+        GEM["providers/quirks (rules as data)"]
         OAI["providers/openai_compat"]
         DB[("db: SQLite")]
         CLI["cli"]
@@ -46,14 +46,14 @@ flowchart LR
     SRV --> APP
     APP --> RES
     RES --> DB
-    APP --> GEM
     APP --> OAI
+    OAI --> GEM
     APP --> RETRY
     RETRY --> HTTP
     APP --> KS
     KS --> FAC
     HTTP --> FAC
-    HTTP --> UP["Upstream: Gemini, NVIDIA, Groq, Qwen, OpenAI"]
+    HTTP --> UP["Upstream (OpenAI format): Gemini, NVIDIA, Groq, Qwen, OpenAI, Mistral, DeepSeek, local servers"]
     APP -->|"billing row"| DB
     CLI --> DB
     CLI --> DOT
@@ -142,10 +142,6 @@ classDiagram
         +feed(chunk)
         +finish()
     }
-    class GeminiStreamTranslator {
-        +feed(event)
-        +finish()
-    }
     Server --> App
     App --> _Gateway : routes
     _Gateway --> DBResolver
@@ -155,16 +151,16 @@ classDiagram
     _Gateway --> RequestResult
     _Gateway ..> BillingWriter : on_result
     _Plan --> OpenAIStreamTranslator
-    _Plan --> GeminiStreamTranslator
     DBResolver --> Catalog
     Catalog --> Snapshot
     Catalog --> Database
     BillingWriter --> Database
 ```
 
-Both translators are called `StreamTranslator` in their own module (`providers/openai_compat.py` and
-`providers/gemini.py`); the diagram gives them distinct names only to tell them apart. The provider table is plain
-data (`providers/__init__.py`, one dict per provider), not classes.
+The translator is `StreamTranslator` in `providers/openai_compat.py`. kiko talks only the OpenAI chat-completions
+format upstream (the native Gemini translator was removed after 0.3.0; Gemini goes through its OpenAI-compatible
+endpoint). The provider table (`providers/__init__.py`, one dict per provider) and the quirks table
+(`providers/quirks.py`, one rule set per provider) are plain data, not classes.
 
 ## One streaming request
 
@@ -182,7 +178,7 @@ sequenceDiagram
     S->>G: messages(req)
     G->>R: resolve(model name)
     R-->>G: provider and upstream model id
-    G->>G: _plan: key from keystore, to_openai or to_gemini
+    G->>G: _plan: key from keystore, to_openai + provider quirks
     G-->>CC: SSE ping at once
     G->>W: start worker
     loop send_with_retry

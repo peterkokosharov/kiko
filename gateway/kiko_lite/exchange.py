@@ -45,13 +45,18 @@ LITELLM_MASTER_KEY = "LITELLM_MASTER_KEY"
 DEFAULT_TIMEOUT = 300.0  # kiko [proxy] upstream_timeout default; the caller passes the configured one
 
 # kiko canonical provider -> LiteLLM prefix (docs.litellm.ai, 2026-11-28); "custom" = an OpenAI compatible endpoint
+# kiko's gemini/ rows stay LiteLLM gemini/ (LiteLLM's own native Gemini support), without an api_base.
 LITELLM_PREFIX = {"gemini": "gemini", "nvidia": "nvidia_nim", "openai": "openai", "groq": "groq",
-                  "dashscope": "dashscope", "mistral": "mistral", "custom": "openai"}
+                  "dashscope": "dashscope", "mistral": "mistral", "custom": "openai", "deepseek": "deepseek",
+                  "xai": "xai", "azure": "azure", "ollama": "ollama_chat", "vllm": "hosted_vllm",
+                  "llamacpp": "openai", "lmstudio": "lm_studio"}
 # LiteLLM always needs the api_base for these (nvidia: explicit is safer than LiteLLM's own default)
-LITELLM_NEEDS_BASE = frozenset({"nvidia", "dashscope", "custom"})
+LITELLM_NEEDS_BASE = frozenset({"nvidia", "dashscope", "custom", "azure", "ollama", "vllm", "llamacpp", "lmstudio"})
 # LiteLLM prefix -> kiko provider prefix
 FROM_LITELLM = {"gemini": "gemini", "nvidia_nim": "nvidia", "openai": "openai", "groq": "groq",
-                "dashscope": "dashscope", "mistral": "mistral"}
+                "dashscope": "dashscope", "mistral": "mistral", "deepseek": "deepseek", "xai": "xai",
+                "azure": "azure", "ollama_chat": "ollama", "ollama": "ollama", "hosted_vllm": "vllm",
+                "lm_studio": "lmstudio"}
 LITELLM_PARAMS_KEPT = ("model", "api_base", "api_key", "timeout")
 LITELLM_TOP = ("model_list", "litellm_settings", "router_settings", "general_settings", "environment_variables",
                "credential_list")
@@ -543,15 +548,15 @@ def _from_litellm_model(model: str, api_base: Any) -> tuple[str, str | None, str
     kiko = FROM_LITELLM.get(prefix.lower())
     if kiko is None:
         raise ValueError(f"provider '{prefix}' is not supported by kiko")
-    if kiko == "openai" and base:  # an OpenAI compatible endpoint: a provider kiko knows by its host?
-        for name, entry in ptable.PROVIDERS.items():
-            if name != "openai" and _host(entry["base_url"]) == _host(base):
+    fixed = ptable.fixed_base_names()
+    if kiko == "openai" and base:  # an OpenAI compatible endpoint: a fixed-base provider kiko knows by its host?
+        for name in fixed:
+            if _host(ptable.PROVIDERS[name]["base_url"]) == _host(base):
                 kiko = name
                 break
     note = None
-    if kiko != "openai":
-        default = str(ptable.PROVIDERS[kiko]["base_url"]).rstrip("/")
-        if base and base.rstrip("/") != default:
+    if kiko in fixed:
+        if base and _host(base) != _host(str(ptable.PROVIDERS[kiko]["base_url"])):
             note = f"api_base {base} dropped (kiko fixes the base of {kiko})"
         base = None
     return f"{kiko}/{rest}", base, note

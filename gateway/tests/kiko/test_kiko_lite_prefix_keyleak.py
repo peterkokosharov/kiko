@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """A models row with an unknown provider prefix must never reach api.openai.com; mistral/ is a real provider."""
 
 import io
@@ -199,14 +200,14 @@ def test_bad_api_base_does_not_break_add_model(tmp_path, capsys):
 
 def _body(provider_row, stream=False, tools=None, tool_choice=None):
     from kiko_lite.providers import openai_compat as oc
-    flags = map_row(provider_row).entry["flags"]
+    from kiko_lite.providers import quirks
+    rules = quirks.rules_for(map_row(provider_row).entry, "m")
     body = {"model": "m", "max_tokens": 5, "messages": [{"role": "user", "content": "x"}], "stream": stream}
     if tools:
         body["tools"] = tools
     if tool_choice:
         body["tool_choice"] = tool_choice
-    return oc.to_openai(body, "m", max_tokens_field=flags.get("max_tokens_field", "max_tokens"),
-                        stream_usage=flags.get("stream_usage", True), mistral=bool(flags.get("mistral")))
+    return oc.to_openai(body, "m", quirks=rules)
 
 
 def test_mistral_stream_body_has_no_stream_options_but_others_do():

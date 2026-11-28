@@ -32,7 +32,7 @@ The first plan (note of 2026-10-28) listed what to drop from LiteLLM. Summary, w
 
 | Part of LiteLLM | What it does | Why dropped |
 |---|---|---|
-| 147 provider adapters (about 990 files) | talk to every vendor | the owner's providers speak OpenAI-compatible, or Gemini natively; a table entry replaces a folder |
+| 147 provider adapters (about 990 files) | talk to every vendor | the owner's providers speak OpenAI-compatible (the only upstream format since after 0.3.0); a table entry plus a quirk rule set replaces a folder |
 | Integrations (Langfuse, OpenTelemetry, Datadog, S3, Slack) | logging and alerts | we log to our own SQLite |
 | Proxy server (FastAPI, teams, budgets, Postgres, SSO, MCP) | admin and multi-user | replaced by `kikolib/server.py`; keys and caps are in SQLite |
 | Router, caching, scheduler | load balancing, Redis cache, queue | one user; failover will be our own, see [ROADMAP](ROADMAP.md) |
@@ -46,13 +46,14 @@ The first plan (note of 2026-10-28) listed what to drop from LiteLLM. Summary, w
 
 The cut-list note was written before several decisions. Where it differs from the code, the code is right:
 
-- It says Gemini is reached through the OpenAI-compatible format. Today Gemini has its **own native translator**
-  (`kiko_lite/providers/gemini.py`), including thought signatures.
+- It says Gemini is reached through the OpenAI-compatible format. That is true again: the native translator
+  (`kiko_lite/providers/gemini.py`) existed up to 0.3.0 and was removed; thought signatures now travel as
+  `extra_content.google.thought_signature`.
 - It speaks of secrets read like kiko-full. Today keys go to the **OS key stores** (`kikolib/keystore.py`), with env
   first; the database holds only key names.
 - It speaks of TOML config. Today configuration is **SQLite** (`models`, `model_classes`, `aliases`, `settings`);
   a one-time `import` reads an old `kiko.yaml` with `kikolib/yaml_lite.py`.
 - It says Anthropic itself is not a provider: still true for the provider table in `providers/__init__.py`
-  (nvidia, groq, dashscope, openai, gemini).
+  (nvidia, groq, dashscope, openai, mistral, gemini, deepseek, xai, azure and local servers).
 
 Not verified here: the measurements were provided by the project owner's test runs; they were not re-run for this page.

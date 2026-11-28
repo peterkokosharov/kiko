@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """OpenAI chat completions translator (pure functions, hand-written fixtures)."""
 import json
 
@@ -138,7 +139,9 @@ def test_stop_sequence_when_text_still_ends_with_it():
 ])
 def test_reasoning_forms(message):
     out = oc.from_openai(_resp(message), "m")
-    assert out["content"] == [{"type": "thinking", "thinking": "because", "signature": ""},
+    field = next((k for k in ("reasoning_content", "reasoning") if k in message), None)
+    sig = "kiko." + field if field else ""  # the upstream field rides in the signature (sent back as that field)
+    assert out["content"] == [{"type": "thinking", "thinking": "because", "signature": sig},
                               {"type": "text", "text": "answer"}]
 
 
@@ -178,8 +181,8 @@ def test_error_object_raises():
 def test_providers_table_lookup():
     name, entry = lookup("Qwen")
     assert name == "dashscope" and entry["kind"] == "openai"
-    assert lookup("openai")[1]["flags"] == {"max_tokens_field": "max_completion_tokens"}
-    assert lookup("gemini")[1]["kind"] == "gemini"
+    assert lookup("openai")[1]["quirks"] == "openai"
+    assert lookup("gemini")[1]["kind"] == "openai"  # the native Gemini adapter was removed
     assert lookup("nope") is None
 
 

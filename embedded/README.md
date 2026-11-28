@@ -7,11 +7,15 @@ It is the little sibling of **kiko**, a Python LiteLLM-style gateway. It runs on
 keeps the provider API keys there, and lets LAN clients (rex, Layka, Sisi, Lassie, opencode, ...) talk
 OpenAI Chat Completions to one local endpoint. It forwards to:
 
-- OpenAI and any OpenAI-compatible upstream (passthrough), and
-- Google Gemini (request/response translation),
+- OpenAI and any OpenAI-compatible upstream (passthrough), including Google Gemini through its
+  OpenAI-compatible endpoint (`https://generativelanguage.googleapis.com/v1beta/openai/`),
 
 with SSE streaming both ways, tool/function calling, `/v1/models`, a LAN client token, per-model routing
 from UCI (`/etc/config/kiko-wrt`), a procd init script and syslog logging.
+
+Policy (owner decision 2026-11-28, same as kiko itself): **upstream = OpenAI chat-completions format only**. The
+native Gemini translation planned in [docs/SPEC.md](docs/SPEC.md) is superseded and will not be built; see
+[../docs/design/2026-11-28-openai-only-upstream.md](../docs/design/2026-11-28-openai-only-upstream.md).
 
 Targets: stripped binary < 300 KB, < 8 MB RAM idle, OpenWrt-native libraries only, packaged as `.ipk`
 (OpenWrt 24.10) and `.apk` (OpenWrt 25.x); also builds with CMake on desktop Linux for development.

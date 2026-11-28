@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus, claude-sonnet-5-5
+# AI models: claude-opus-5-5
 """kiko-lite app core: Anthropic ``POST /v1/messages`` served by translating to an upstream provider.
+
+Upstream, kiko talks only the OpenAI chat-completions format (``providers/openai_compat.py`` plus the quirks table
+``providers/quirks.py``); Gemini goes through its OpenAI-compatible endpoint. The fronts below stay.
 
 ``build_app`` returns a ``kikolib.server.App`` with:
 
@@ -25,8 +29,9 @@ cools down in memory (``Cooldowns``: Retry-After / Gemini RetryInfo, else 60 s) 
 Retries happen only before the first upstream byte. For ``stream: true`` the Anthropic SSE response starts
 at once (a ``ping``), more pings are sent while retrying or while the upstream is silent, and a failure
 after that is an SSE ``error`` event. Non-stream failures are Anthropic-shaped JSON errors (429 / 529 carry
-Retry-After). The client body is never forwarded as is: the translators build the upstream request from a
-whitelist (so api_base, extra_headers, ... from the client are ignored). Upstream 401/403 are answered as
+Retry-After). The client body is never forwarded as is: the translator builds the upstream request, OpenAI fields
+a client sent pass through only via ``kiko_openai`` and never api_base, api_key, extra_headers, model ... (see
+``openai_compat.GLOBAL_DENY``), then the provider's deny-list runs. Upstream 401/403 are answered as
 502 (they would look like a bad client key) with a generic message; other upstream messages are scrubbed
 of the API key and truncated. API keys are never logged or raised.
 """
@@ -54,8 +59,8 @@ from kikolib.server import HTTPError, JsonResponse, Request, StreamResponse
 
 from . import providers as ptable
 from . import chat_front, gemini_front, responses_front, toolshim
-from .providers import gemini
 from .providers import openai_compat as oc
+from .providers import quirks as pquirks
 
 logger = logging.getLogger("kiko_lite.app")
 
@@ -77,7 +82,7 @@ class _Cancelled(Exception):
 
 
 def valid_model_id(model_id: str, kind: str = "openai") -> bool:
-    """Safe upstream model id? Gemini ids are a single path segment (no '/')."""
+    """Safe model id? kind "gemini" = a Gemini-CLI front URL id: a single path segment (no '/')."""
     if not isinstance(model_id, str) or not _MODEL_ID.match(model_id):
         return False
     segments = model_id.split("/")
@@ -210,6 +215,8 @@ class MessageAssembler:
                 blk["text"] = blk.get("text", "") + str(d["text"])
             elif "thinking" in d:
                 blk["thinking"] = blk.get("thinking", "") + str(d["thinking"])
+            elif "signature" in d:
+                blk["signature"] = str(d["signature"])
             elif "partial_json" in d:
                 self._json.setdefault(i, []).append(str(d["partial_json"]))
         elif name == "message_delta":
@@ -304,7 +311,7 @@ def _exc_error(exc: Exception) -> tuple[int, str, str, dict[str, str]]:
 
 
 def _stream_exc_error(exc: Exception) -> tuple[str, str]:
-    if isinstance(exc, (oc.OpenAIStreamError, gemini.GeminiStreamError)):
+    if isinstance(exc, oc.OpenAIStreamError):
         code = str(getattr(exc, "code", "") or "").lower()
         kind = str(getattr(exc, "kind", "") or getattr(exc, "status", "") or "").lower()
         if code == "429" or "rate" in kind or "resource_exhausted" in kind:
@@ -626,7 +633,7 @@ class _Gateway:
         hit = ptable.lookup(target[0], self.providers)
         if hit is None:
             raise HTTPError(404, "not_found_error", f"model: {model[:100]}")
-        pname, entry = hit
+        pname, entry = hit[0], ptable.normalize_entry(hit[1])  # an old kind "gemini" entry: the compat endpoint
         upstream = target[1]
         if not valid_model_id(upstream, str(entry.get("kind", "openai"))):
             raise HTTPError(400, "invalid_request_error", "model: invalid upstream model id")
@@ -634,27 +641,20 @@ class _Gateway:
         cap = flags.get("max_tokens_cap")
         if isinstance(cap, int) and cap > 0 and isinstance(body.get("max_tokens"), int) and body["max_tokens"] > cap:
             body = {**body, "max_tokens": cap}
+        rules = pquirks.rules_for(entry, upstream)
         key = self._api_key(entry)
+        if not key and rules.get("key_optional"):
+            key = "kiko-local"  # a local server ignores the key but wants one
         if not key:
             raise HTTPError(503, "api_error", f"no API key configured for provider {pname}")
         stream = bool(body.get("stream"))
         stops = body.get("stop_sequences")
         try:  # safety net around the translation only (never around the upstream call)
-            if entry.get("kind") == "gemini":
-                payload = gemini.to_gemini({**body, "model": upstream})
-                url = gemini.endpoint(upstream, stream).replace(gemini.BASE, str(entry["base_url"]).rstrip("/"), 1)
-                headers = gemini.headers(key)
-                new_stream: Callable[[], Any] = lambda: gemini.StreamTranslator(model)
-                parse: Callable[[dict], dict] = lambda d: gemini.from_gemini(d, model)
-            else:
-                payload = oc.to_openai(body, upstream, max_tokens_field=flags.get("max_tokens_field", "max_tokens"),
-                                       stream_usage=flags.get("stream_usage", True),
-                                       mistral=bool(flags.get("mistral", False)),
-                                       thinking=flags.get("thinking"))
-                url = oc.endpoint(str(entry["base_url"]))
-                headers = oc.headers(key, str(entry.get("auth", "bearer")))
-                new_stream = lambda: oc.StreamTranslator(model, stops)
-                parse = lambda d: oc.from_openai(d, model, stops)
+            payload = oc.to_openai(body, upstream, quirks=rules, thinking=flags.get("thinking"))
+            url = oc.endpoint(str(entry["base_url"]), rules)
+            headers = oc.headers(key, str(entry.get("auth", "bearer")))
+            new_stream: Callable[[], Any] = lambda: oc.StreamTranslator(model, stops)
+            parse: Callable[[dict], dict] = lambda d: oc.from_openai(d, model, stops)
         except _TRANSLATE_ERRORS:
             logger.warning("request translation failed (%s); the client gets a 400", pname, exc_info=True)
             raise _bad("malformed request body") from None
@@ -1002,7 +1002,7 @@ class _Gateway:
     def _parsed(self, plan: _Plan, raw: bytes, body: dict, res: RequestResult) -> JsonResponse:
         try:
             message = plan.parse(json.loads(raw.decode("utf-8")))
-        except (oc.OpenAIStreamError, gemini.GeminiStreamError) as e:
+        except oc.OpenAIStreamError as e:
             typ, msg = _stream_exc_error(e)
             raise HTTPError(502, typ, _scrub(msg, plan.key)) from None
         except (ValueError, KeyError, TypeError, AttributeError):
@@ -1157,7 +1157,7 @@ class _Gateway:
                             if isinstance(chunk, dict):
                                 try:
                                     events = tr.feed(chunk)
-                                except (oc.OpenAIStreamError, gemini.GeminiStreamError) as e:
+                                except oc.OpenAIStreamError as e:
                                     typ, msg = _stream_exc_error(e)
                                     failed(typ, _scrub(msg, plan.key), 502)
                                     yield err(typ, _scrub(msg, plan.key))

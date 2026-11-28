@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """Providers page: list, add, edit, delete. The model form takes provider, API base and key NAME from here."""
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from .ui import redirect
 def register(ui) -> None:  # ui: web.ui.WebUI
     def form(sess, values: dict[str, str], is_new: bool, status: int = 200):
         key = values.get("api_key_env", "")
-        fixed = values.get("name", "") in ptable.PROVIDERS  # kiko-lite uses its own base for these
+        fixed = values.get("name", "") in ptable.fixed_base_names()  # kiko-lite uses its own base for these
         body = r.form(
             "/providers/save", sess.csrf,
             r.field("Name (lower case; the PROVIDER/ part of a stored model)", "name", values.get("name", ""),
@@ -34,7 +35,7 @@ def register(ui) -> None:  # ui: web.ui.WebUI
     def providers_list(req, sess):
         env_file = dotenv_values(ui.db.path)
         rows = [[p["name"], r.join([p["api_base"], r.tag("span", " (fixed by kiko for this provider)", class_="muted")
-                                    if p["name"] in ptable.PROVIDERS else ""]), _key_cell(p["api_key_env"], env_file), p["models"],
+                                    if p["name"] in ptable.fixed_base_names() else ""]), _key_cell(p["api_key_env"], env_file), p["models"],
                  r.join([r.link("Edit", r.url("/providers/edit", name=p["name"])), " ",
                          r.inline_post("/providers/delete", sess.csrf, "Delete", "danger", name=p["name"])])]
                 for p in ui.db.list_providers()]
@@ -57,7 +58,7 @@ def register(ui) -> None:  # ui: web.ui.WebUI
     def provider_save(req, sess, form_data):
         name = form_data.get("name", "").strip().lower()
         base, key = form_data.get("api_base", "").strip(), form_data.get("api_key_env", "").strip()
-        if name in ptable.PROVIDERS:  # kiko-lite ignores the base of its own providers: keep the known one
+        if name in ptable.fixed_base_names():  # kiko-lite ignores the base of these providers: keep the known one
             base = (ui.db.get_provider(name) or {}).get("api_base") or ptable.PROVIDERS[name]["base_url"]
         try:
             check_provider(base, key)

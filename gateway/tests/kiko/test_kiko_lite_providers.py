@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """The providers table (schema v4): seeding, the v3 -> v4 migration (also two processes at once), the Database
 methods and the CLI commands. Offline, temp DB only."""
 import sqlite3
@@ -16,7 +17,7 @@ from kiko_lite import providers as ptable
 from .test_kiko_lite_cli import run, store  # noqa: F401  (fixtures: temp DB + fake keystore)
 from .test_kiko_lite_planned_classes import _v2_db
 
-SEEDED = {"gemini": ("https://generativelanguage.googleapis.com", "GEMINI_API_KEY"),
+SEEDED = {"gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY"),
           "nvidia": ("https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY"),
           "openai": ("https://api.openai.com/v1", "OPENAI_API_KEY"),
           "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY"),
@@ -206,7 +207,7 @@ def test_resolver_prefixes_come_from_the_provider_table():
     assert set(ptable.PROVIDERS) <= set(resolver._PREFIX) and set(ptable.ALIASES) <= set(resolver._PREFIX)
     assert {"google", "qwen", "nvidia_nim"} <= set(resolver._PREFIX)
     assert ptable.lookup("nvidia_nim")[0] == "nvidia"
-    assert set(ptable.fixed_base_names()) == set(ptable.PROVIDERS) - {"openai"}
+    assert set(ptable.fixed_base_names()) == set(ptable.PROVIDERS) - ptable.BASE_OVERRIDABLE
     hint = ptable.fixed_base_hint()
     assert all(n in hint for n in ptable.fixed_base_names()) and "openai" not in hint
 

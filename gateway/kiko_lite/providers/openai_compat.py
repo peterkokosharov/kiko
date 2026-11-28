@@ -1,19 +1,32 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
-"""OpenAI chat completions (NVIDIA, Groq, DashScope, OpenAI ...) <-> Anthropic Messages translation.
+# AI models: claude-opus-5-5
+"""OpenAI chat completions (every upstream kiko talks to) <-> Anthropic Messages translation.
 
-Pure functions, no network. Choices worth knowing:
+Pure functions, no network. kiko talks only this format upstream (docs/design/2026-11-28-openai-only-upstream.md).
+Choices worth knowing:
 
-* Request fields are built from a whitelist, so unknown client fields (metadata, cache_control, betas,
-  api_base, extra_headers ...) never reach the upstream. ``thinking`` and ``top_k`` are not sent.
+* Request: the Anthropic fields are translated; Anthropic-only fields (metadata, cache_control, top_k, betas ...)
+  are not sent. Fields a client sent in OpenAI terms travel in the pivot key ``kiko_openai`` (the chat front puts
+  every field it does not translate there) and pass through unchanged, minus ``GLOBAL_DENY`` (fields that would
+  steer where kiko sends a request, which key it uses, or the body shape) and the provider's deny-list
+  (``providers/quirks.py``), which runs over the whole body last. ``extra_body`` is merged flat, or kept literal
+  for Gemini.
 * Tool call ids: the Anthropic id is ``toolu_`` + the upstream id; on the way back the prefix is removed,
-  so the mapping is reversible without state. Invalid JSON arguments become ``{"_raw": "<text>"}`` and an
-  input of exactly that shape is sent back as the raw argument string.
+  so the mapping is reversible without state. A Gemini thought signature
+  (``tool_calls[].extra_content.google.thought_signature``) rides in the id as ``__thought__<urlsafe b64>``
+  (Claude Code echoes ids verbatim) and is sent back only to providers with ``tool_signatures: google``.
+  Invalid JSON arguments become ``{"_raw": "<text>"}`` and an input of exactly that shape is sent back as the
+  raw argument string.
+* Provider extras on the assistant message survive the round trip: ``reasoning_content`` / ``reasoning`` become a
+  ``thinking`` block with the signature ``kiko.<field>`` (sent back as that field; DeepSeek needs it with tools);
+  ``reasoning_details`` (OpenRouter) travel in a ``redacted_thinking`` block whose data is ``kiko1.<b64 JSON>``.
 * tool_result blocks become ``role: tool`` messages placed before the rest of that user turn; images
   inside a tool_result are replaced by a text note (chat completions tool messages are text only).
 * Reasoning: ``reasoning_content`` / ``reasoning`` fields, or ``<think>...</think>`` at the very start of
-  the content, become a ``thinking`` block (empty signature). Thinking blocks from history are dropped.
+  the content, become a ``thinking`` block. Thinking blocks from history without a ``kiko.`` signature (real
+  Anthropic ones, ``<think>`` text) are dropped.
 * The upstream never says which stop sequence matched (and strips it); ``stop_sequence`` is reported only
   when the returned text still ends with one of the requested sequences.
 * Streaming: tool call arguments are streamed as they arrive for the call being built. A delta for a call
@@ -21,11 +34,30 @@ Pure functions, no network. Choices worth knowing:
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import json
+import logging
+import re
 import uuid
+from collections.abc import Mapping
 from typing import Any
 
+from . import quirks as qk
+
+logger = logging.getLogger("kiko_lite.openai_compat")
+
 ID_PREFIX = "toolu_"
+SIG_SEP = "__thought__"  # Gemini thought signature carried in a tool_use id (the proven id-suffix method)
+DUMMY_SIGNATURE = base64.b64encode(b"skip_thought_signature_validator").decode()  # Google's documented dummy
+REASONING_SIG = "kiko."  # thinking block signature "kiko.<field>": the upstream field the text came from
+EXTRAS_PREFIX = "kiko1."  # redacted_thinking data: carried assistant-message extras (JSON, urlsafe base64)
+CARRIED_FIELDS = ("reasoning_content", "reasoning")
+EXTRA_MESSAGE_FIELDS = ("reasoning_details",)
+# Never taken from a client: they would steer where kiko sends a request, which key it uses, or the body shape.
+GLOBAL_DENY = frozenset({"model", "messages", "stream", "stream_options", "tools", "tool_choice", "functions",
+                         "function_call", "api_key", "api_base", "base_url", "api_version", "extra_headers",
+                         "custom_llm_provider", "kiko_openai"})
 _THINK_OPEN, _THINK_CLOSE = "<think>", "</think>"
 _FINISH = {"stop": "end_turn", "length": "max_tokens", "tool_calls": "tool_use", "function_call": "tool_use",
            "content_filter": "refusal"}
@@ -39,9 +71,9 @@ class OpenAIStreamError(Exception):
         self.message, self.code, self.kind = message, code, kind
 
 
-def endpoint(base_url: str) -> str:
-    """Chat completions URL; the API key never goes in the URL."""
-    return base_url.rstrip("/") + "/chat/completions"
+def endpoint(base_url: str, rules: Mapping[str, Any] | None = None) -> str:
+    """Chat completions URL (plus the quirk set's query where it applies); the API key never goes in the URL."""
+    return qk.endpoint_url(base_url, rules or {})
 
 
 def headers(api_key: str, style: str = "bearer") -> dict[str, str]:
@@ -56,14 +88,56 @@ def headers(api_key: str, style: str = "bearer") -> dict[str, str]:
 
 # ---- ids ----------------------------------------------------------------------------------------
 
-def anthropic_id(upstream_id: str | None) -> str:
-    return ID_PREFIX + upstream_id if upstream_id else ID_PREFIX + uuid.uuid4().hex[:24]
+def anthropic_id(upstream_id: str | None, signature: str | None = None) -> str:
+    """``toolu_<upstream id>`` (a fresh one when the upstream gave none), plus ``__thought__<urlsafe b64>`` when a
+    Gemini thought signature has to travel with the call."""
+    tid = ID_PREFIX + upstream_id if upstream_id else ID_PREFIX + uuid.uuid4().hex[:24]
+    if signature:
+        tid += SIG_SEP + signature.replace("+", "-").replace("/", "_").rstrip("=")
+    return tid
+
+
+def tool_signature(tid: str) -> str | None:
+    """The thought signature carried in a tool_use id (standard base64 again), else None."""
+    _, sep, enc = (tid or "").partition(SIG_SEP)
+    if not sep or not enc:
+        return None
+    sig = enc.replace("-", "+").replace("_", "/")
+    return sig + "=" * (-len(sig) % 4)
 
 
 def upstream_id(tid: str) -> str:
+    """The upstream tool call id: prefix and signature suffix removed."""
+    tid = (tid or "").partition(SIG_SEP)[0] or tid
     if tid.startswith(ID_PREFIX) and len(tid) > len(ID_PREFIX):
         return tid[len(ID_PREFIX):]
     return tid
+
+
+def encode_extras(extras: Mapping[str, Any]) -> str:
+    """Assistant-message extras -> ``redacted_thinking`` data (``kiko1.`` + urlsafe base64 of the JSON)."""
+    raw = json.dumps(extras, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return EXTRAS_PREFIX + base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def decode_extras(data: Any) -> dict | None:
+    """``redacted_thinking`` data written by ``encode_extras`` -> the extras dict; anything else -> None."""
+    if not isinstance(data, str) or not data.startswith(EXTRAS_PREFIX):
+        return None
+    enc = data[len(EXTRAS_PREFIX):]
+    try:
+        value = json.loads(base64.urlsafe_b64decode(enc + "=" * (-len(enc) % 4)).decode("utf-8"))
+    except (ValueError, binascii.Error, UnicodeDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def reasoning_field(signature: Any) -> str | None:
+    """The upstream field a thinking block came from (signature ``kiko.<field>``), else None."""
+    if isinstance(signature, str) and signature.startswith(REASONING_SIG):
+        name = signature[len(REASONING_SIG):]
+        return name if name in CARRIED_FIELDS else None
+    return None
 
 
 # ---- request ------------------------------------------------------------------------------------
@@ -128,11 +202,19 @@ def _arguments(inp: Any) -> str:
     return json.dumps(inp if isinstance(inp, dict) else {}, ensure_ascii=False)
 
 
-def _assistant_message(content: Any) -> dict | None:
+def _gemini_major(model: str) -> int:
+    m = re.search(r"gemini-(\d+)", model or "")
+    return int(m.group(1)) if m else 0
+
+
+def _assistant_message(content: Any, rules: Mapping[str, Any], model: str) -> dict | None:
     if isinstance(content, str):
         return {"role": "assistant", "content": content} if content else None
     texts: list[str] = []
     calls: list[dict] = []
+    reasoning: dict[str, list[str]] = {}
+    extras: dict[str, Any] = {}
+    google = rules.get("tool_signatures") == "google"
     for b in content or []:
         if not isinstance(b, dict):
             continue
@@ -140,14 +222,35 @@ def _assistant_message(content: Any) -> dict | None:
         if t == "text" and b.get("text"):
             texts.append(b["text"])
         elif t == "tool_use":
-            calls.append({"id": upstream_id(str(b.get("id", ""))) or anthropic_id(None), "type": "function",
-                          "function": {"name": b.get("name", ""), "arguments": _arguments(b.get("input"))}})
-        # thinking / redacted_thinking / unknown: dropped
+            tid = str(b.get("id", ""))
+            call: dict[str, Any] = {"id": upstream_id(tid) or anthropic_id(None), "type": "function",
+                                    "function": {"name": b.get("name", ""), "arguments": _arguments(b.get("input"))}}
+            sig = tool_signature(tid)
+            if google and sig:
+                call["extra_content"] = {"google": {"thought_signature": sig}}
+            calls.append(call)
+        elif t == "thinking":
+            field = reasoning_field(b.get("signature"))
+            if field and isinstance(b.get("thinking"), str):
+                reasoning.setdefault(field, []).append(b["thinking"])
+        elif t == "redacted_thinking":
+            extras.update(decode_extras(b.get("data")) or {})
+        # real Anthropic thinking, unknown blocks: dropped
     if not texts and not calls:
         return None
     msg: dict[str, Any] = {"role": "assistant", "content": "\n".join(texts) or None}
     if calls:
         msg["tool_calls"] = calls
+        start = rules.get("dummy_signature_from")
+        if (google and start and _gemini_major(model) >= int(start)
+                and not any("extra_content" in c for c in calls)):
+            calls[0]["extra_content"] = {"google": {"thought_signature": DUMMY_SIGNATURE}}
+            logger.info("Gemini turn without a thought signature (history not from Gemini): dummy signature sent")
+    for field, parts in reasoning.items():
+        msg[field] = "".join(parts)
+    for k, v in extras.items():
+        if k in EXTRA_MESSAGE_FIELDS:
+            msg[k] = v
     return msg
 
 
@@ -164,27 +267,42 @@ def _tool_choice(tc: Any) -> Any:
     return None
 
 
-def _remove_schema_refs(schema: Any, depth: int = 10) -> Any:
-    """Drop ``$id`` and ``$schema`` at every depth (port of litellm/utils.py ``_remove_json_schema_refs``,
-    which Mistral needs: its grammar validation fails on them). Works on a copy."""
-    if depth <= 0:
-        return schema
-    if isinstance(schema, dict):
-        return {k: _remove_schema_refs(v, depth - 1) for k, v in schema.items() if k not in ("$id", "$schema")}
-    if isinstance(schema, list):
-        return [_remove_schema_refs(v, depth - 1) for v in schema]
-    return schema
+def _pass_through(out: dict[str, Any], extras: Any, rules: Mapping[str, Any]) -> None:
+    """Merge the client's OpenAI fields (``kiko_openai``) into the body: never over a field kiko built, never a
+    ``GLOBAL_DENY`` field; ``extra_body`` flat, or literal for Gemini (``extra_body.google``)."""
+    if not isinstance(extras, dict):
+        return
+    for k, v in extras.items():
+        if isinstance(k, str) and k not in GLOBAL_DENY and k not in ("extra_body", "google"):
+            out.setdefault(k, v)
+    eb = dict(extras["extra_body"]) if isinstance(extras.get("extra_body"), dict) else {}
+    if isinstance(extras.get("google"), dict):
+        inner = eb.get("google") if isinstance(eb.get("google"), dict) else {}
+        eb["google"] = {**extras["google"], **inner}
+    if not eb:
+        return
+    if rules.get("extra_body") == "nest":
+        out["extra_body"] = eb
+    else:
+        for k, v in eb.items():
+            if isinstance(k, str) and k not in GLOBAL_DENY:
+                out.setdefault(k, v)
 
 
-def to_openai(body: dict, upstream_model: str, *, max_tokens_field: str = "max_tokens",
-              stream_usage: bool = True, mistral: bool = False, thinking: str | None = None) -> dict:
+def to_openai(body: dict, upstream_model: str, *, quirks: Mapping[str, Any] | None = None,
+              max_tokens_field: str = "max_tokens", stream_usage: bool = True, mistral: bool = False,
+              thinking: str | None = None) -> dict:
     """Anthropic Messages request -> chat completions request body.
 
+    ``quirks``: the provider's rules (``providers.quirks.rules_for``); the keyword flags ``max_tokens_field``,
+    ``stream_usage`` and ``mistral`` are the older spelling of the same rules and are merged in.
     ``thinking`` (per-model, from the models table): None = send nothing; "on" / "off" = NVIDIA's documented
     ``chat_template_kwargs: {"enable_thinking": true|false}`` body field; "off-prompt" = a "/no_think" line at the
     end of the system message instead. Note: a model that keeps thinking on may spend the whole max_tokens on
     reasoning and answer with an empty text; the client still gets the thinking block, nothing is added.
     """
+    rules = qk._merge(dict(quirks or {}), qk._legacy({"max_tokens_field": max_tokens_field,
+                                                      "stream_usage": stream_usage, "mistral": mistral}))
     messages: list[dict] = []
     system = _text_of(body.get("system"))
     if system:
@@ -193,7 +311,7 @@ def to_openai(body: dict, upstream_model: str, *, max_tokens_field: str = "max_t
         if not isinstance(m, dict):
             continue
         if m.get("role") == "assistant":
-            a = _assistant_message(m.get("content"))
+            a = _assistant_message(m.get("content"), rules, upstream_model)
             if a:
                 messages.append(a)
         else:
@@ -211,8 +329,6 @@ def to_openai(body: dict, upstream_model: str, *, max_tokens_field: str = "max_t
         if not isinstance(tool, dict) or not isinstance(tool.get("input_schema"), dict):
             continue  # Anthropic server tools (web_search ...) have no chat completions equivalent
         params = {k: v for k, v in tool["input_schema"].items() if k != "$schema"}
-        if mistral:
-            params = _remove_schema_refs(params)
         params.setdefault("type", "object")
         tools.append({"type": "function", "function": {
             "name": tool.get("name", ""), "description": tool.get("description") or "", "parameters": params}})
@@ -220,11 +336,9 @@ def to_openai(body: dict, upstream_model: str, *, max_tokens_field: str = "max_t
         out["tools"] = tools
         choice = _tool_choice(body.get("tool_choice"))
         if choice is not None:
-            if mistral and choice not in ("auto", "none"):
-                choice = "any"  # Mistral has no "required" and no tool_choice object (LiteLLM _map_tool_choice)
             out["tool_choice"] = choice
     if body.get("max_tokens") is not None:
-        out[max_tokens_field] = body["max_tokens"]
+        out["max_tokens"] = body["max_tokens"]  # renamed by the quirks where needed
     for key in ("temperature", "top_p"):
         if body.get(key) is not None:
             out[key] = body[key]
@@ -233,9 +347,12 @@ def to_openai(body: dict, upstream_model: str, *, max_tokens_field: str = "max_t
         out["stop"] = [s for s in stops if isinstance(s, str)][:4]  # OpenAI allows at most 4
     if body.get("stream"):
         out["stream"] = True
-        if stream_usage:
-            out["stream_options"] = {"include_usage": True}
-    return out
+        out["stream_options"] = {"include_usage": True}  # removed by the quirks where the provider rejects it
+    th = body.get("thinking")
+    if rules.get("forward_thinking") and isinstance(th, dict) and isinstance(th.get("type"), str):
+        out["thinking"] = {"type": th["type"]}
+    _pass_through(out, body.get("kiko_openai"), rules)
+    return qk.apply(out, rules)
 
 
 # ---- response -----------------------------------------------------------------------------------
@@ -285,6 +402,14 @@ def _split_think(text: str) -> tuple[str, str]:
     return s[len(_THINK_OPEN):end].strip("\n"), s[end + len(_THINK_CLOSE):].lstrip("\n")
 
 
+def _call_signature(call: Any) -> str | None:
+    """``extra_content.google.thought_signature`` of an upstream tool call (Gemini), else None."""
+    ec = call.get("extra_content") if isinstance(call, dict) else None
+    g = ec.get("google") if isinstance(ec, dict) else None
+    sig = g.get("thought_signature") if isinstance(g, dict) else None
+    return sig if isinstance(sig, str) and sig else None
+
+
 def raise_if_error(obj: Any) -> None:
     if isinstance(obj, dict) and obj.get("error"):
         err = obj["error"]
@@ -301,18 +426,25 @@ def from_openai(resp: dict, model: str, stop_sequences: list[str] | tuple[str, .
     msg = choice.get("message") or {}
     content: list[dict] = []
     text = msg.get("content") if isinstance(msg.get("content"), str) else ""
-    thinking = msg.get("reasoning_content") or msg.get("reasoning")
-    if not isinstance(thinking, str) or not thinking:
+    signature = ""
+    for field in CARRIED_FIELDS:
+        if isinstance(msg.get(field), str) and msg[field]:
+            thinking, signature = msg[field], REASONING_SIG + field
+            break
+    else:
         thinking, text = _split_think(text)
     if thinking:
-        content.append({"type": "thinking", "thinking": thinking, "signature": ""})
+        content.append({"type": "thinking", "thinking": thinking, "signature": signature})
+    extras = {k: msg[k] for k in EXTRA_MESSAGE_FIELDS if msg.get(k)}
+    if extras:
+        content.append({"type": "redacted_thinking", "data": encode_extras(extras)})
     if text:
         content.append({"type": "text", "text": text})
     calls = msg.get("tool_calls") or []
     for c in calls:
         fn = (c.get("function") or {}) if isinstance(c, dict) else {}
-        content.append({"type": "tool_use", "id": anthropic_id(c.get("id")), "name": fn.get("name", ""),
-                        "input": parse_arguments(fn.get("arguments"))})
+        content.append({"type": "tool_use", "id": anthropic_id(c.get("id"), _call_signature(c)),
+                        "name": fn.get("name", ""), "input": parse_arguments(fn.get("arguments"))})
     if not content:
         content.append({"type": "text", "text": ""})  # Claude Code indexes content[0]
     stop, seq = _stop(choice.get("finish_reason"), bool(calls), text, tuple(stop_sequences or ()))
@@ -354,6 +486,8 @@ class StreamTranslator:
         self._strip_lead = False
         self._tail = ""
         self._emitted = False
+        self._think_field = ""  # the delta field the reasoning came from (reasoning_content | reasoning)
+        self._extras: dict[str, list] = {}  # reasoning_details collected over the stream
 
     @property
     def complete(self) -> bool:
@@ -373,10 +507,15 @@ class StreamTranslator:
     def _close(self) -> list[tuple[str, dict]]:
         if self._open is None:
             return []
+        ev: list[tuple[str, dict]] = []
         if self._open == "tool" and self._open_call is not None:
             self._calls[self._open_call]["closed"] = True
+        if self._open == "thinking" and self._think_field:
+            ev.append(self._delta({"type": "signature_delta", "signature": REASONING_SIG + self._think_field}))
+            self._think_field = ""
         self._open, self._open_call = None, None
-        return [("content_block_stop", {"type": "content_block_stop", "index": self._index})]
+        ev.append(("content_block_stop", {"type": "content_block_stop", "index": self._index}))
+        return ev
 
     def _begin(self, kind: str, block: dict) -> list[tuple[str, dict]]:
         ev = self._close()
@@ -449,8 +588,14 @@ class StreamTranslator:
                 idx = max(self._calls)
             else:
                 idx = len(self._calls)
-        call = self._calls.setdefault(idx, {"id": "", "name": "", "pending": "", "block": None, "closed": False})
+        call = self._calls.setdefault(idx, {"id": "", "name": "", "pending": "", "block": None, "closed": False,
+                                            "sig": None})
         fn = tc.get("function") or {}
+        sig = _call_signature(tc)
+        if sig and not call["sig"]:
+            if call["block"] is not None:
+                logger.warning("thought signature arrived after its tool call started; it cannot be carried")
+            call["sig"] = sig
         if tc.get("id") and not call["id"]:
             call["id"] = str(tc["id"])
             self._last_call_id = call["id"]
@@ -463,7 +608,7 @@ class StreamTranslator:
             call["pending"] += args
         ev: list[tuple[str, dict]] = []
         if call["block"] is None and call["name"] and not call["closed"]:
-            ev += self._begin("tool", {"type": "tool_use", "id": anthropic_id(call["id"]),
+            ev += self._begin("tool", {"type": "tool_use", "id": anthropic_id(call["id"], call["sig"]),
                                        "name": call["name"], "input": {}})
             call["block"], self._open_call = self._index, idx
         if call["block"] is not None and not call["closed"] and call["pending"]:
@@ -480,9 +625,17 @@ class StreamTranslator:
         choices = chunk.get("choices") or []
         choice = choices[0] if choices and isinstance(choices[0], dict) else {}
         delta = choice.get("delta") or {}
-        reasoning = delta.get("reasoning_content") or delta.get("reasoning")
-        if isinstance(reasoning, str) and reasoning:
-            ev += self._emit("thinking", reasoning)
+        for field in CARRIED_FIELDS:
+            reasoning = delta.get(field)
+            if isinstance(reasoning, str) and reasoning:
+                if self._open != "thinking":
+                    self._think_field = field
+                ev += self._emit("thinking", reasoning)
+                break
+        for field in EXTRA_MESSAGE_FIELDS:
+            items = delta.get(field)
+            if isinstance(items, list) and items:
+                self._extras.setdefault(field, []).extend(items)
         content = delta.get("content")
         if isinstance(content, str) and content:
             ev += self._content(content)
@@ -505,6 +658,8 @@ class StreamTranslator:
                 ev += self._emit("thinking", held)
             elif held.strip():
                 ev += self._emit("text", held)
+        if self._extras:
+            ev += self._begin("redacted", {"type": "redacted_thinking", "data": encode_extras(self._extras)})
         if not self._emitted:
             ev += self._begin("text", {"type": "text", "text": ""})
         ev += self._close()

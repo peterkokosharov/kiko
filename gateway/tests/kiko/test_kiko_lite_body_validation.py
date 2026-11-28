@@ -1,21 +1,22 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
-"""Malformed Anthropic bodies are a 400 invalid_request_error for openai- and gemini-backed models (no upstream call)."""
+# AI models: claude-opus-5-5
+"""Malformed Anthropic bodies are a 400 invalid_request_error for every upstream (plain OpenAI-compatible and Gemini
+through its OpenAI-compatible endpoint), with no upstream call."""
 import copy
 import json
 
 import pytest
 
 from kiko_lite import app as lite
-from kiko_lite.providers import gemini
+from kiko_lite.providers import openai_compat as oc
 from kikolib import http as khttp
 from kikolib import server
 
 MSG = [{"role": "user", "content": "hi"}]
 OAI = {"choices": [{"message": {"content": "yo"}, "finish_reason": "stop"}],
        "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
-GEM = {"candidates": [{"content": {"parts": [{"text": "yo"}]}, "finishReason": "STOP"}]}
 MODELS = ["fake/m", "fakeg/gemini-2.5-flash"]
 
 
@@ -32,14 +33,10 @@ def env(monkeypatch):
         hits.append(1)
         return server.JsonResponse(OAI)
 
-    @up.route("POST", "/v1beta/models/{mo}")
-    def gem(req):
-        hits.append(1)
-        return server.JsonResponse(GEM)
-
     upstream = server.Server(up, port=0).start()
     table = {"fake": {"base_url": upstream.url + "/v1", "kind": "openai", "key_names": ["K"], "auth": "bearer"},
-             "fakeg": {"base_url": upstream.url, "kind": "gemini", "key_names": ["K"], "auth": "header:x-goog-api-key"}}
+             "fakeg": {"base_url": upstream.url + "/v1", "kind": "openai", "key_names": ["K"], "auth": "bearer",
+                       "quirks": "gemini"}}
     resolver = lite.SimpleResolver(aliases={}, classes={}, env={}, providers=table)
     app = lite.build_app(resolver, "mk", providers=table, secret=lambda n: "sk")
     srv = server.Server(app, port=0).start()
@@ -157,13 +154,15 @@ def test_claude_code_shape_passes(env, model):
     assert env.hits == [1]
 
 
-def test_gemini_translator_is_defensive():
-    out = gemini.to_gemini({"model": "gemini-2.5-flash", "messages": ["x", {"role": "user", "content": "a"}],
-                            "stop_sequences": "x"})
-    assert out["contents"] == [{"role": "user", "parts": [{"text": "a"}]}]
-    assert out["generationConfig"]["stopSequences"] == ["x"]
-    gemini.to_gemini({"model": "gemini-3-pro", "messages": [{"role": "assistant", "content": [
-        {"type": "tool_use", "id": 5, "name": "t", "input": {}}]}]})
+def test_translator_is_defensive_with_gemini_quirks():
+    from kiko_lite.providers import quirks
+    rules = quirks.rules_for({"quirks": "gemini"}, "gemini-3-pro")
+    out = oc.to_openai({"model": "m", "messages": ["x", {"role": "user", "content": "a"}], "stop_sequences": "x"},
+                       "gemini-2.5-flash", quirks=rules)
+    assert out["messages"] == [{"role": "user", "content": "a"}] and "stop" not in out
+    oc.to_openai({"model": "m", "messages": [{"role": "assistant", "content": [
+        {"type": "tool_use", "id": 5, "name": "t", "input": {}}]}], "kiko_openai": {"extra_body": 3}},
+        "gemini-3-pro", quirks=rules)
 
 
 @pytest.mark.parametrize("model", MODELS)
@@ -171,7 +170,6 @@ def test_translator_exception_becomes_400(env, monkeypatch, model):
     def boom(*a, **k):
         raise AttributeError("'str' object has no attribute 'get'")
 
-    monkeypatch.setattr(gemini, "to_gemini", boom)
     monkeypatch.setattr(lite.oc, "to_openai", boom)
     st, data = env.post(req(model))
     assert st == 400 and data["error"]["type"] == "invalid_request_error"
@@ -221,7 +219,6 @@ def test_translator_failure_is_logged_at_warning_without_the_body(env, monkeypat
     def boom(*a, **k):
         raise KeyError("some-field")
 
-    monkeypatch.setattr(gemini, "to_gemini", boom)
     monkeypatch.setattr(lite.oc, "to_openai", boom)
     caplog.set_level("WARNING", logger="kiko_lite.app")
     secret_text = "PRIVATE-PROMPT-TEXT"

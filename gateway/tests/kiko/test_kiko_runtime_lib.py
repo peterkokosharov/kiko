@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus 4.8
+# AI models: claude-opus-5-5
 """kiko_runtime_lib: the in-process facade, driven against a fake upstream (no network, no kiko server)."""
 import json
 import threading
@@ -20,8 +21,8 @@ class FakeUpstream:
         self.lock = threading.Lock()
         app = server.App()
         app.route("POST", "/v1/chat/completions")(lambda req: self._play("openai", req))
-        app.route("POST", "/v1beta/models/{mo}")(lambda req: self._play("gemini", req))
-        app.route("POST", "/v1alpha/models/{mo}")(lambda req: self._play("gemini", req))
+        # Gemini's OpenAI-compatible endpoint (an old kind "gemini" table entry is sent here)
+        app.route("POST", "/v1beta/openai/chat/completions")(lambda req: self._play("gemini", req))
         self.server = server.Server(app, port=0).start()
 
     @property
@@ -33,7 +34,7 @@ class FakeUpstream:
 
     def _play(self, kind, req):
         with self.lock:
-            self.requests.append({"kind": kind, "body": req.json()})
+            self.requests.append({"kind": kind, "path": req.path, "headers": dict(req.headers), "body": req.json()})
             item = self.script[kind].pop(0) if self.script[kind] else {"status": 500, "json": {"error": "empty"}}
         if "sse" in item:
             frames = [f"data: {f if isinstance(f, str) else json.dumps(f)}\n\n" for f in item["sse"]]
@@ -109,13 +110,13 @@ def test_tools_passthrough(gw):
     assert gw._fake.requests[0]["body"]["tools"][0]["function"]["name"] == "f"
 
 
-def test_gemini_translation(gw):
-    gw._fake.add("gemini", **{"json": {"candidates": [{"content": {"parts": [{"text": "hi from gemini"}]},
-                                                       "finishReason": "STOP"}],
-                                       "usageMetadata": {"promptTokenCount": 2, "candidatesTokenCount": 3}}})
+def test_old_gemini_kind_entry_goes_to_the_openai_compat_endpoint(gw):
+    gw._fake.add("gemini", **oai("hi from gemini"))
     out = gw.chat({"model": "flash", "messages": [{"role": "user", "content": "hi"}]})
     assert out["choices"][0]["message"]["content"] == "hi from gemini"
-    assert gw._fake.requests[0]["kind"] == "gemini"  # it reached the native Gemini endpoint
+    up = gw._fake.requests[0]
+    assert up["kind"] == "gemini" and up["path"] == "/v1beta/openai/chat/completions"
+    assert up["headers"]["authorization"] == "Bearer sk" and up["body"]["model"] == "gemini-3.8-flash"
 
 
 def test_unknown_model_raises(gw):

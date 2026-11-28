@@ -5,7 +5,7 @@
 """SQLite store shared with kiko-full: the SAME file (default ``~/.kiko/kiko.db``) and the same three tables.
 
 ``billing``, ``models`` and ``responses`` keep kiko-full's columns, so an existing kiko.db keeps working in both
-directions. kiko-lite adds only nullable columns and new tables, guarded by ``PRAGMA user_version`` (11):
+directions. kiko-lite adds only nullable columns and new tables, guarded by ``PRAGMA user_version`` (12):
 
 * ``models``  + ``price_in_per_mtok``, ``price_out_per_mtok``, ``price_cache_read_per_mtok``
 * ``models``  + ``thinking`` (v6; NULL = send nothing, else on / off / off-prompt, see ``THINKING_MODES``)
@@ -16,6 +16,10 @@ directions. kiko-lite adds only nullable columns and new tables, guarded by ``PR
 * ``models``  + ``key_ref`` (v11; where the key lives: ``[env:|keystore:|dotenv:]NAME``, see ``keys.parse_key_ref``;
   NULL = not set, ``api_key_env`` is used), ``last_ping_at`` (UTC ISO), ``last_ping_ok`` (1/0), ``last_ping_ms``,
   ``last_ping_error`` (short, redacted). The migration writes ``key_ref = api_key_env`` for every valid key NAME.
+* (v12) kiko talks only OpenAI chat completions upstream: ``providers`` rows on the native Gemini API host get
+  the OpenAI-compatible base ``.../v1beta/openai``, and so do model rows of a custom provider on that host;
+  ``gemini/`` and ``google/`` model rows are left as they are (kiko-lite fixes their base, kiko-full reads them as
+  native LiteLLM ``gemini/`` models). Every changed value is recorded in ``settings`` key ``migration.v12.gemini``.
 * ``model_roles(model_id, class_name)`` (v10): the roles (classes) a model serves. ``models.model_class`` stays
   the PRIMARY role (display, sort, kiko-full compatibility); a class alias such as ``opus`` or ``coder`` picks
   its candidates among the models that HAVE that role, then by status and priority as before. A model without
@@ -36,6 +40,7 @@ writes are serialised by a lock, so one ``Database`` can be shared by all server
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -48,12 +53,12 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from kikolib import config as kconfig
 from kikolib import posix
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 # Per-model "thinking" switch for OpenAI-compatible upstreams (NULL in the column = default = send nothing):
 # on / off use the chat_template_kwargs enable_thinking body field, off-prompt adds a "/no_think" system line.
 THINKING_MODES = ("default", "on", "off", "off-prompt")
@@ -130,9 +135,10 @@ DEFAULT_CLASSES = _CLASSES_V2 + _CLASSES_V3
 CLASSES = tuple(c[0] for c in DEFAULT_CLASSES)  # the seeded names; the model_classes table is the truth
 CLASS_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,31}\Z")
 # (name, default api_base, conventional key NAME, sort): the providers kiko_lite.providers supports, with the
-# base URLs it already uses (schema v4). A provider the owner deleted later is not re-added.
+# base URLs it already uses (schema v4; gemini: the OpenAI-compatible base since v12). A provider the owner deleted
+# later is not re-added.
 _PROVIDERS_V4 = (
-    ("gemini", "https://generativelanguage.googleapis.com", "GEMINI_API_KEY", 10),
+    ("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", 10),
     ("nvidia", "https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY", 20),
     ("openai", "https://api.openai.com/v1", "OPENAI_API_KEY", 30),
     ("groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY", 40),
@@ -443,12 +449,44 @@ class Database:
                 for mid, name in con.execute("SELECT id, api_key_env FROM models WHERE key_ref IS NULL").fetchall():
                     if valid_key_name(name) and len(name) <= 64:
                         con.execute("UPDATE models SET key_ref=? WHERE id=?", (name, mid))
+            if version < 12:  # upstream = OpenAI chat completions only: native Gemini bases -> the compat base
+                Database._migrate_gemini_v12(con)
             con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             con.commit()
         except BaseException:
             if con.in_transaction:
                 con.rollback()
             raise
+
+    @staticmethod
+    def _migrate_gemini_v12(con: sqlite3.Connection) -> None:
+        """Schema v12 (inside the caller's transaction): see the module docstring. Nothing is deleted; every
+        changed value is recorded as JSON ``[{"table", "key", "old", "new"}, ...]`` in settings."""
+        from . import providers as ptable  # late: keep the module import light
+
+        def native(base: Any) -> bool:
+            if not isinstance(base, str) or not base.strip():
+                return False
+            try:
+                u = urlsplit(base.strip())
+            except ValueError:
+                return False
+            return (u.hostname or "").lower() == ptable.GEMINI_NATIVE_HOST and "/openai" not in u.path
+
+        new = ptable.GEMINI_OPENAI_BASE
+        changed: list[dict[str, str]] = []
+        for name, base in con.execute("SELECT name, api_base FROM providers").fetchall():
+            if native(base):
+                con.execute("UPDATE providers SET api_base=? WHERE name=?", (new, name))
+                changed.append({"table": "providers", "key": name, "old": base, "new": new})
+        for alias, provider, base in con.execute("SELECT alias, provider, api_base FROM models").fetchall():
+            prefix = str(provider or "").partition("/")[0].strip().lower()
+            if native(base) and ptable.prefix_table().get(prefix) != "gemini":
+                con.execute("UPDATE models SET api_base=? WHERE alias=?", (new, alias))
+                changed.append({"table": "models", "key": alias, "old": base, "new": new})
+        if changed:
+            con.execute("INSERT INTO settings(key, value) VALUES('migration.v12.gemini', ?)"
+                        " ON CONFLICT(key) DO UPDATE SET value=excluded.value", (json.dumps(changed),))
 
     def schema_version(self) -> int:
         with self._read() as con:

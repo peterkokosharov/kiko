@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """OpenAI chat completions FRONT of kiko-lite: ``POST /v1/chat/completions`` and ``GET /v1/models``.
 
 Pure functions and one small stream translator, no network, stdlib only. The OpenAI chat request is converted
@@ -11,10 +12,15 @@ log) runs unchanged on it, and the Anthropic result (a message, or the stream ev
   user turn (consecutive ones merged, order kept); assistant ``tool_calls`` -> ``tool_use`` blocks (invalid
   JSON arguments -> ``{"_raw": text}``); ``data:`` image URLs -> base64 image sources, http(s) -> url sources;
   ``max_completion_tokens`` or ``max_tokens`` -> ``max_tokens`` (omitted when the client sends none: the
-  upstream applies its own per-model default, so a small-output model never gets a too large limit); ``n`` > 1 is a 400; unknown
-  fields are ignored. Tool call ids keep the ``toolu_`` round trip of ``providers.openai_compat``.
+  upstream applies its own per-model default, so a small-output model never gets a too large limit); ``n`` > 1 is a 400.
+  Every other top-level field (``reasoning_effort``, ``response_format``, ``extra_body`` ...) is copied unchanged
+  into the pivot key ``kiko_openai`` and passes through to the upstream (minus the provider's deny-list).
+  Tool call ids keep the ``toolu_`` round trip of ``providers.openai_compat``.
+* Provider extras speak their OpenAI names on this front: ``tool_calls[].extra_content`` (Gemini thought
+  signature), ``reasoning_content`` / ``reasoning`` and ``reasoning_details`` on assistant messages, in requests,
+  responses and stream deltas; inside the pipeline they ride in the carriers of ``openai_compat``.
 * Stream chunks contain only ``id``, ``object``, ``created``, ``model``, ``choices`` (some clients raise on any
-  other key); every tool-call fragment carries ``id`` and ``type``; the optional usage chunk (stream_options.
+  other top-level key); every tool-call fragment carries ``id`` and ``type``; the optional usage chunk (stream_options.
   include_usage) has an empty ``choices`` list. Keepalives are SSE comment lines.
 """
 from __future__ import annotations
@@ -26,6 +32,9 @@ from typing import Any
 
 from .providers import openai_compat as oc
 
+# Fields this front translates itself; every other top-level field passes through in ``kiko_openai``.
+_TRANSLATED = frozenset({"model", "messages", "n", "max_completion_tokens", "max_tokens", "stop", "temperature",
+                         "top_p", "tools", "tool_choice", "stream", "stream_options"})
 _FINISH = {"end_turn": "stop", "stop_sequence": "stop", "max_tokens": "length", "tool_use": "tool_calls",
            "refusal": "content_filter"}
 # Anthropic error type -> (OpenAI error type, OpenAI code)
@@ -116,8 +125,22 @@ def _user_blocks(content: Any, where: str) -> list[dict]:
     return blocks
 
 
+def _call_signature(tc: dict) -> str | None:
+    ec = tc.get("extra_content")
+    g = ec.get("google") if isinstance(ec, dict) else None
+    sig = g.get("thought_signature") if isinstance(g, dict) else None
+    return sig if isinstance(sig, str) and sig else None
+
+
 def _assistant_blocks(m: dict, where: str) -> list[dict]:
     blocks: list[dict] = []
+    for field in oc.CARRIED_FIELDS:  # reasoning text the client echoes back (DeepSeek needs it with tools)
+        if isinstance(m.get(field), str) and m[field]:
+            blocks.append({"type": "thinking", "thinking": m[field], "signature": oc.REASONING_SIG + field})
+            break
+    extras = {k: m[k] for k in oc.EXTRA_MESSAGE_FIELDS if m.get(k)}
+    if extras:
+        blocks.append({"type": "redacted_thinking", "data": oc.encode_extras(extras)})
     text = _text_parts(m.get("content"), f"{where}.content")
     if text:
         blocks.append({"type": "text", "text": text})
@@ -130,7 +153,8 @@ def _assistant_blocks(m: dict, where: str) -> list[dict]:
             raise ChatRequestError(f"{where}.tool_calls.{j}.function.name: Field required",
                                    f"{where}.tool_calls.{j}")
         tid = tc.get("id")
-        blocks.append({"type": "tool_use", "id": oc.anthropic_id(tid if isinstance(tid, str) and tid else None),
+        blocks.append({"type": "tool_use",
+                       "id": oc.anthropic_id(tid if isinstance(tid, str) and tid else None, _call_signature(tc)),
                        "name": fn["name"], "input": oc.parse_arguments(fn.get("arguments"))})
     return blocks
 
@@ -238,6 +262,9 @@ def convert_request(body: Any) -> tuple[dict, dict]:
     stream = bool(body.get("stream"))
     if stream:
         a["stream"] = True
+    extras = {k: v for k, v in body.items() if k not in _TRANSLATED}
+    if extras:
+        a["kiko_openai"] = extras  # passes through to the upstream (openai_compat.to_openai)
     so = body.get("stream_options")
     include = bool(isinstance(so, dict) and so.get("include_usage"))
     return a, {"stream": stream, "include_usage": include, "model": model}
@@ -261,20 +288,44 @@ def new_id() -> str:
     return "chatcmpl-" + uuid.uuid4().hex[:24]
 
 
+def tool_call(block_id: str) -> dict[str, Any]:
+    """The OpenAI id (and ``extra_content`` for a carried Gemini signature) of a tool_use block id."""
+    out: dict[str, Any] = {"id": oc.upstream_id(block_id) or oc.upstream_id(oc.anthropic_id(None))}
+    sig = oc.tool_signature(block_id)
+    if sig:
+        out["extra_content"] = {"google": {"thought_signature": sig}}
+    return out
+
+
 def convert_response(message: dict, model: str) -> dict:
     """Anthropic message -> chat.completion."""
     texts: list[str] = []
     calls: list[dict] = []
+    reasoning: dict[str, list[str]] = {}
+    extras: dict[str, Any] = {}
     for b in message.get("content") or []:
         if not isinstance(b, dict):
             continue
         if b.get("type") == "text":
             texts.append(str(b.get("text") or ""))
         elif b.get("type") == "tool_use":
-            calls.append({"id": oc.upstream_id(str(b.get("id") or "")) or oc.upstream_id(oc.anthropic_id(None)),
-                          "type": "function",
-                          "function": {"name": b.get("name", ""), "arguments": oc._arguments(b.get("input"))}})
+            ids = tool_call(str(b.get("id") or ""))
+            call = {"id": ids["id"], "type": "function",
+                    "function": {"name": b.get("name", ""), "arguments": oc._arguments(b.get("input"))}}
+            if "extra_content" in ids:
+                call["extra_content"] = ids["extra_content"]
+            calls.append(call)
+        elif b.get("type") == "thinking" and isinstance(b.get("thinking"), str) and b["thinking"]:
+            field = oc.reasoning_field(b.get("signature")) or "reasoning_content"
+            reasoning.setdefault(field, []).append(b["thinking"])
+        elif b.get("type") == "redacted_thinking":
+            extras.update(oc.decode_extras(b.get("data")) or {})
     msg: dict[str, Any] = {"role": "assistant", "content": "".join(texts) if texts else None}
+    for field, parts in reasoning.items():
+        msg[field] = "".join(parts)
+    for k, v in extras.items():
+        if k in oc.EXTRA_MESSAGE_FIELDS:
+            msg[k] = v
     if calls:
         msg["tool_calls"] = calls
     reason = finish_reason(message.get("stop_reason"))
@@ -319,23 +370,32 @@ class ChatStream:
         if name == "content_block_start":
             blk = ev.get("content_block") or {}
             if blk.get("type") == "tool_use":
-                tool = {"index": len(self._tools),
-                        "id": oc.upstream_id(str(blk.get("id") or "")) or oc.upstream_id(oc.anthropic_id(None))}
+                ids = tool_call(str(blk.get("id") or ""))
+                tool = {"index": len(self._tools), "id": ids["id"]}
                 self._tools[ev.get("index", len(self._tools))] = tool
-                return [self._chunk({"tool_calls": [{"index": tool["index"], "id": tool["id"], "type": "function",
-                                                     "function": {"name": blk.get("name", ""), "arguments": ""}}]})]
+                frag = {"index": tool["index"], "id": tool["id"], "type": "function",
+                        "function": {"name": blk.get("name", ""), "arguments": ""}}
+                if "extra_content" in ids:
+                    frag["extra_content"] = ids["extra_content"]
+                return [self._chunk({"tool_calls": [frag]})]
+            if blk.get("type") == "redacted_thinking":
+                extras = {k: v for k, v in (oc.decode_extras(blk.get("data")) or {}).items()
+                          if k in oc.EXTRA_MESSAGE_FIELDS}
+                return [self._chunk(extras)] if extras else []
             return []
         if name == "content_block_delta":
             d = ev.get("delta") or {}
             if d.get("type") == "text_delta" and d.get("text"):
                 return [self._chunk({"content": str(d["text"])})]
+            if d.get("type") == "thinking_delta" and d.get("thinking"):
+                return [self._chunk({"reasoning_content": str(d["thinking"])})]
             if d.get("type") == "input_json_delta" and d.get("partial_json"):
                 tool = self._tools.get(ev.get("index"))
                 if tool is not None:
                     return [self._chunk({"tool_calls": [{"index": tool["index"], "id": tool["id"],
                                                          "type": "function",
                                                          "function": {"arguments": str(d["partial_json"])}}]})]
-            return []  # thinking deltas and the like are not part of chat completions
+            return []  # signature deltas and the like have no chat completions field
         if name == "message_delta":
             reason = finish_reason((ev.get("delta") or {}).get("stop_reason"))
             if self._tools and reason == "stop":

@@ -96,7 +96,7 @@ def db(tmp_path):
 
 def test_fresh_db_created_with_all_tables_and_version(tmp_path):
     d = kdb.Database(tmp_path / "sub" / "kiko.db")
-    assert d.path.exists() and d.schema_version() == 11  # the one literal pin: bump it with the schema
+    assert d.path.exists() and d.schema_version() == 12  # the one literal pin: bump it with the schema
     con = sqlite3.connect(d.path)
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"billing", "models", "responses", "aliases", "settings"} <= tables
@@ -357,7 +357,7 @@ def test_month_spent_counts_this_month_only(db):
 # ---- row -> provider mapping ----
 
 @pytest.mark.parametrize("provider,api_base,expect,base", [
-    ("gemini/gemini-3.8-flash", None, ("gemini", "gemini-3.8-flash"), "https://generativelanguage.googleapis.com"),
+    ("gemini/gemini-3.8-flash", None, ("gemini", "gemini-3.8-flash"), "https://generativelanguage.googleapis.com/v1beta/openai"),
     ("nvidia_nim/meta/llama-3.3-70b", None, ("nvidia", "meta/llama-3.3-70b"), "https://integrate.api.nvidia.com/v1"),
     ("groq/llama-3.3-70b-versatile", None, ("groq", "llama-3.3-70b-versatile"), "https://api.groq.com/openai/v1"),
     ("dashscope/qwen-plus", "", ("dashscope", "qwen-plus"), "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"),
@@ -416,7 +416,7 @@ def test_resolver_order_alias_then_class_then_env_then_name(db):
     assert r("gem") == ("db/gem", "gemini-3.8-flash")  # direct alias name
     assert r("groq/direct-id") == ("groq", "direct-id")  # direct provider/model form
     assert r("nonexistent") is None
-    assert prov["db/gem"]["kind"] == "gemini" and prov["groq"]["kind"] == "openai"
+    assert prov["db/gem"]["quirks"] == "gemini" and prov["groq"]["kind"] == "openai"
     assert "db/gem" in prov and "db/nope" not in prov
 
 

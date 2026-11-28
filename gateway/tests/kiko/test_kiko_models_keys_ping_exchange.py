@@ -80,7 +80,7 @@ def test_schema_v11_migrates_a_v10_file_without_data_loss(tmp_path):
     make_v10(p)
     before = {r["alias"]: r for r in kdb.Database(p, readonly=True).models()}
     d = kdb.Database(p)
-    assert d.schema_version() == kdb.SCHEMA_VERSION == 11
+    assert d.schema_version() == kdb.SCHEMA_VERSION >= 11
     rows = {r["alias"]: r for r in d.models()}
     assert set(rows) == set(before)
     for alias, old in before.items():

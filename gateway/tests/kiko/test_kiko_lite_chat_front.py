@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """kiko_lite.chat_front units: OpenAI chat request -> Anthropic body, Anthropic message / events -> OpenAI."""
 import json
 
@@ -19,7 +20,8 @@ def test_basic_defaults_and_system():
         {"role": "system", "content": "be brief"}, {"role": "developer", "content": [{"type": "text", "text": "dev"}]},
         {"role": "user", "content": "hi"}], "unknown_field": 1})
     assert a == {"model": "m", "system": "be brief\n\ndev",
-                 "messages": [{"role": "user", "content": [{"type": "text", "text": "hi"}]}]}
+                 "messages": [{"role": "user", "content": [{"type": "text", "text": "hi"}]}],
+                 "kiko_openai": {"unknown_field": 1}}  # untranslated fields pass through to the upstream
     assert opts == {"stream": False, "include_usage": False, "model": "m"}
 
 

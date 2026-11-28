@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """The server-rendered web UI (web/): login, CSRF, escaping, headers, key masking, stdlib-only. Temp DBs only."""
 import ast
 import http.client
@@ -755,7 +756,7 @@ def test_e2e_full_flow(real_server, host_header):
 
 
 # --- providers (schema v4) ---
-SEEDED = {"gemini": ("https://generativelanguage.googleapis.com", "GEMINI_API_KEY"),
+SEEDED = {"gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY"),
           "nvidia": ("https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY"),
           "openai": ("https://api.openai.com/v1", "OPENAI_API_KEY"),
           "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY"),
@@ -957,3 +958,17 @@ def test_model_form_hint_lists_the_fixed_providers_from_the_table(client):
     from kiko_lite import providers as ptable
     _, html = client.get("/models/new")
     assert f"fixed by kiko for {ptable.fixed_base_hint()};" in html
+
+
+# ---- web UI: azure and the local servers take their base from the providers table --------------------------
+
+def test_web_provider_with_own_base_is_editable_and_used_by_models(client, env):
+    db = env[0]
+    assert client.post("/providers/save", {"name": "ollama", "api_base": "http://localhost:11500/v1",
+                                           "api_key_env": "OLLAMA_API_KEY"})[0].status == 303
+    assert db.get_provider("ollama")["api_base"] == "http://localhost:11500/v1"  # not forced to a fixed base
+    form = {"alias": "local", "provider": "ollama", "model_id": "qwen3", "model_class": "SONNET", "priority": "5"}
+    assert client.post("/models/save", form)[0].status == 303
+    assert db.get_model("local")["api_base"] == "http://localhost:11500/v1"
+    _, html = client.get("/providers")
+    assert "fixed by kiko" in html  # still shown for the fixed-base providers (gemini, nvidia ...)

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: OpenCode Big Pickle
+# AI models: claude-opus-5-5
 """Gemini API FRONT of kiko-lite: ``/v1beta/models/{model}:generateContent`` and ``:streamGenerateContent``.
 
 This is the wire the Gemini CLI (the ``@google/genai`` SDK) speaks when ``GOOGLE_GEMINI_BASE_URL`` is set.
@@ -11,7 +12,9 @@ cooldowns, billing, text log) runs unchanged, and the result is converted back t
   ``generationConfig`` (temperature, topP, maxOutputTokens, stopSequences) and
   ``toolConfig.functionCallingConfig.mode`` are mapped. Gemini-only knobs (topK, thinkingConfig,
   safetySettings, responseMimeType, candidateCount > 1) are ignored or rejected — never forwarded.
-* Function calls keep the thought-signature id suffix of ``providers.gemini`` so a tool round trip survives.
+* Function calls keep their ``thoughtSignature`` in the tool_use id suffix of ``providers.openai_compat``
+  (``toolu_<id>__thought__<sig>``), so a tool round trip survives the pipeline; the upstream (Gemini through its
+  OpenAI-compatible endpoint) gets it as ``extra_content.google.thought_signature``.
 * Non-stream: one ``candidates[0].content.parts`` message, ``finishReason`` and ``usageMetadata``.
 * Stream: every frame is ``data: {json}`` with ``candidates[0].content.parts`` deltas; the last frame carries
   ``finishReason`` and ``usageMetadata``. No ``[DONE]``: the Gemini SDK stops when the stream closes.
@@ -23,7 +26,7 @@ import json
 import uuid
 from typing import Any
 
-from .providers import gemini as gp
+from .providers import openai_compat as oc
 
 _FINISH = {
     "end_turn": "STOP", "stop_sequence": "STOP", "tool_use": "STOP", "refusal": "SAFETY",
@@ -139,7 +142,8 @@ def _part_blocks(parts: Any, role: str, ids: dict[str, str], where: str) -> list
             fc = p["functionCall"]
             if not isinstance(fc, dict) or not isinstance(fc.get("name"), str):
                 raise GeminiRequestError(f"{where}.parts.{i}.functionCall: invalid")
-            tid = gp._new_id(p.get("thoughtSignature"))
+            sig = p.get("thoughtSignature")
+            tid = oc.anthropic_id(None, sig if isinstance(sig, str) and sig else None)
             ids.setdefault(fc["name"], tid)
             blocks.append({"type": "tool_use", "id": tid, "name": fc["name"],
                            "input": fc.get("args") if isinstance(fc.get("args"), dict) else {}})
@@ -149,7 +153,7 @@ def _part_blocks(parts: Any, role: str, ids: dict[str, str], where: str) -> list
             if not isinstance(fr, dict):
                 raise GeminiRequestError(f"{where}.parts.{i}.functionResponse: invalid")
             name = str(fr.get("name") or "")
-            tid = ids.get(name) or gp._new_id(None)
+            tid = ids.get(name) or oc.anthropic_id(None)
             resp = fr.get("response")
             text = json.dumps(resp, ensure_ascii=False) if not isinstance(resp, str) else resp
             blocks.append({"type": "tool_result", "tool_use_id": tid, "content": text})
@@ -250,7 +254,7 @@ def convert_response(message: dict, model: str) -> dict:
         if b.get("type") == "text" and b.get("text"):
             parts.append({"text": b["text"]})
         elif b.get("type") == "tool_use":
-            tid, sig = gp._split_id(str(b.get("id") or ""))
+            sig = oc.tool_signature(str(b.get("id") or ""))
             p: dict[str, Any] = {"functionCall": {"name": b.get("name", ""),
                                                   "args": b.get("input") if isinstance(b.get("input"), dict) else {}}}
             if sig:
@@ -299,7 +303,8 @@ class GeminiStream:
             if blk.get("type") == "text":
                 self._blocks[idx] = {"kind": "text"}
             elif blk.get("type") == "tool_use":
-                self._blocks[idx] = {"kind": "tool", "name": blk.get("name", ""), "args": []}
+                self._blocks[idx] = {"kind": "tool", "name": blk.get("name", ""), "args": [],
+                                     "sig": oc.tool_signature(str(blk.get("id") or ""))}
             return []
         if name == "content_block_delta":
             st = self._blocks.get(ev.get("index"))
@@ -317,7 +322,10 @@ class GeminiStream:
                     parsed = json.loads(args)
                 except ValueError:
                     parsed = {}
-                return [self._out([{"functionCall": {"name": st["name"], "args": parsed}}])]
+                part: dict[str, Any] = {"functionCall": {"name": st["name"], "args": parsed}}
+                if st.get("sig"):
+                    part["thoughtSignature"] = st["sig"]
+                return [self._out([part])]
             return []
         if name == "message_delta":
             self._finish = _finish((ev.get("delta") or {}).get("stop_reason"))

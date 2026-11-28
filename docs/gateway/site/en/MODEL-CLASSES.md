@@ -81,7 +81,7 @@ The providers a model can use live in the table `providers` (schema version 4): 
 
 | name | api_base | key name |
 |---|---|---|
-| gemini | https://generativelanguage.googleapis.com | GEMINI_API_KEY |
+| gemini | https://generativelanguage.googleapis.com/v1beta/openai (OpenAI-compatible; schema v12 moved the native base) | GEMINI_API_KEY |
 | nvidia | https://integrate.api.nvidia.com/v1 | NVIDIA_API_KEY |
 | openai | https://api.openai.com/v1 | OPENAI_API_KEY |
 | groq | https://api.groq.com/openai/v1 | GROQ_API_KEY |

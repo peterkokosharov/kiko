@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
+# AI models: claude-opus-5-5
 """kiko_lite app end to end, fully offline: a fake upstream (kikolib.server App on 127.0.0.1:0) plays scripted
 OpenAI and Gemini responses; the client is kikolib.http against the kiko_lite app."""
 import json
@@ -78,7 +79,9 @@ def env(monkeypatch):
     table = {
         "fake": {"base_url": fake.url + "/v1", "kind": "openai", "key_names": ["FAKE_KEY"], "auth": "bearer",
                  "flags": {"max_tokens_field": "max_completion_tokens"}},
-        "fakeg": {"base_url": fake.url, "kind": "gemini", "key_names": ["FAKEG_KEY"], "auth": "header:x-goog-api-key"},
+        # Gemini through its OpenAI-compatible endpoint (the native adapter was removed): quirk set "gemini"
+        "fakeg": {"base_url": fake.url + "/v1", "kind": "openai", "key_names": ["FAKEG_KEY"], "auth": "bearer",
+                  "quirks": "gemini"},
         "capped": {"base_url": fake.url + "/v1", "kind": "openai", "key_names": ["FAKE_KEY"],
                    "flags": {"max_tokens_cap": 10}},
         "nokey": {"base_url": fake.url + "/v1", "kind": "openai", "key_names": ["NOKEY_KEY"]},
@@ -231,9 +234,9 @@ def test_alias_class_resolution_end_to_end(env):
 def test_nonstream_reasoning_fields_and_think_tags(env):
     env.fake.add("openai", **oai("answer", reasoning_content="because"))
     env.fake.add("openai", **oai("<think>why</think>\nanswer"))
-    for want in ("because", "why"):
+    for want, sig in (("because", "kiko.reasoning_content"), ("why", "")):  # the field it came from rides along
         c = env.post("/v1/messages", req()).json()["content"]
-        assert c == [{"type": "thinking", "thinking": want, "signature": ""}, {"type": "text", "text": "answer"}]
+        assert c == [{"type": "thinking", "thinking": want, "signature": sig}, {"type": "text", "text": "answer"}]
 
 
 def test_nonstream_usage_fallback_estimate(env):
@@ -419,41 +422,42 @@ def test_stream_usage_fallback_estimate(env):
     assert u["input_tokens"] > 0 and u["output_tokens"] > 0
 
 
-# ---- gemini kind ----
+# ---- gemini (OpenAI-compatible endpoint) ----
 
-def test_gemini_nonstream_routed_to_native(env):
-    env.fake.add("gemini", json={"candidates": [{"content": {"parts": [{"text": "bonjour"}]}, "finishReason": "STOP"}],
-                                 "usageMetadata": {"promptTokenCount": 4, "candidatesTokenCount": 2}})
+def test_gemini_nonstream_goes_to_the_openai_compat_endpoint(env):
+    env.fake.add("openai", **oai("bonjour", usage={"prompt_tokens": 4, "completion_tokens": 2}))
     r = env.post("/v1/messages", req(model="fakeg/gemini-2.5-flash", system="s", max_tokens=33))
     assert r.status == 200
     msg = r.json()
     assert msg["content"] == [{"type": "text", "text": "bonjour"}] and msg["usage"] == {"input_tokens": 4,
                                                                                        "output_tokens": 2}
     up = env.fake.requests[0]
-    assert up["path"] == "/v1beta/models/gemini-2.5-flash:generateContent"
-    assert up["headers"]["x-goog-api-key"] == UPSTREAM_KEY and "authorization" not in up["headers"]
-    assert up["body"]["contents"] == [{"role": "user", "parts": [{"text": "hi"}]}]
-    assert up["body"]["generationConfig"] == {"maxOutputTokens": 33}
+    assert up["path"] == "/v1/chat/completions"
+    assert up["headers"]["authorization"] == "Bearer " + UPSTREAM_KEY and "x-goog-api-key" not in up["headers"]
+    assert up["body"]["messages"] == [{"role": "system", "content": "s"}, {"role": "user", "content": "hi"}]
+    assert up["body"]["max_tokens"] == 33 and up["body"]["model"] == "gemini-2.5-flash"
     assert UPSTREAM_KEY not in json.dumps(up["query"])
 
 
 def test_gemini_stream_and_tool_call(env):
-    env.fake.add("gemini", sse=[
-        {"candidates": [{"content": {"parts": [{"text": "let me"}]}}]},
-        {"candidates": [{"content": {"parts": [{"functionCall": {"name": "Bash", "args": {"cmd": "ls"}}}]},
-                         "finishReason": "STOP"}], "usageMetadata": {"promptTokenCount": 6, "candidatesTokenCount": 3}}])
+    env.fake.add("openai", sse=[
+        chunk({"role": "assistant", "content": "let me"}),
+        chunk({"tool_calls": [{"index": 0, "id": "fc1", "type": "function",
+                               "function": {"name": "Bash", "arguments": "{\"cmd\": \"ls\"}"},
+                               "extra_content": {"google": {"thought_signature": "c2ln"}}}]}),
+        chunk({}, finish="tool_calls"), chunk(None, usage={"prompt_tokens": 6, "completion_tokens": 3}), "[DONE]"])
     evs = env.events(req(model="fakeg/gemini-2.5-flash"))
-    up = env.fake.requests[0]
-    assert up["path"].endswith(":streamGenerateContent") and up["query"] == {"alt": "sse"}
+    assert env.fake.requests[0]["body"]["stream_options"] == {"include_usage": True}
     assert text_of(evs) == "let me"
     starts = [d["content_block"] for n, d in evs if n == "content_block_start"]
-    assert starts[1]["type"] == "tool_use" and starts[1]["name"] == "Bash" and starts[1]["id"].startswith("toolu_")
+    assert starts[1]["type"] == "tool_use" and starts[1]["name"] == "Bash" and starts[1]["id"].startswith("toolu_fc1")
+    assert "__thought__" in starts[1]["id"]
     assert json.loads(text_of(evs, "input_json_delta", "partial_json")) == {"cmd": "ls"}
     assert evs[-2][1]["delta"]["stop_reason"] == "tool_use" and evs[-2][1]["usage"]["input_tokens"] == 6
 
 
 def test_gemini_stream_error_event(env):
-    env.fake.add("gemini", sse=[{"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}}])
+    env.fake.add("openai", sse=[{"error": {"code": 429, "message": "quota", "type": "RESOURCE_EXHAUSTED"}}])
     evs = env.events(req(model="fakeg/gemini-2.5-flash"))
     assert evs[-1][1]["error"] == {"type": "rate_limit_error", "message": "quota"}
 
@@ -483,7 +487,7 @@ def test_sequential_requests_reuse_connections(env):
 
 @pytest.mark.parametrize("model", [
     "fakeg/../../v1beta/cachedContents?", "fakeg/foo?x=", "fakeg/foo#frag", "fakeg/%2e%2e", "fakeg/foo%3Fx",
-    "fakeg/foo bar", "fakeg/a/b", "fake/../x", "fake/./x", "fake/a//b", "fake/foo?x=1", "fake/foo\nbar",
+    "fakeg/foo bar", "fake/../x", "fake/./x", "fake/a//b", "fake/foo?x=1", "fake/foo\nbar",
     "fake/", "fakeg/.."])
 def test_hostile_model_ids_rejected_before_any_upstream_call(env, model):
     r = env.post("/v1/messages", req(model=model))
@@ -505,13 +509,6 @@ def test_valid_model_id_function():
     assert all(lite.valid_model_id(m) for m in ok)
     assert not any(lite.valid_model_id(m) for m in bad)
     assert not lite.valid_model_id("a/b", "gemini") and lite.valid_model_id("a-b", "gemini")
-
-
-def test_gemini_endpoint_quotes_model():
-    from kiko_lite.providers import gemini as g
-    url = g.endpoint("gemini-2.5-flash/../x?y#z", False)
-    assert url.endswith(":generateContent") and "?" not in url and "#" not in url
-    assert url.count("/") == g.BASE.count("/") + 3 and "%2F" in url
 
 
 # ---- review fixes: no re-sending after the response head ----
@@ -585,7 +582,7 @@ def test_done_without_finish_reason_still_completes(env):
 
 
 def test_gemini_stream_cut_without_finish_is_error_event(env):
-    env.fake.add("gemini", sse=[{"candidates": [{"content": {"parts": [{"text": "half"}]}}]}])
+    env.fake.add("openai", sse=[chunk({"content": "half"})])
     evs = env.events(req(model="fakeg/gemini-2.5-flash"))
     assert evs[-1][1]["error"]["message"] == "upstream stream ended unexpectedly"
 
