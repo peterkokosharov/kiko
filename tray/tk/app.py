@@ -15,7 +15,7 @@ import webbrowser
 from tkinter import ttk
 from typing import Any
 
-from . import checkdrop, client, edit, exchange, icons, keydialog, model, modelinfo, wizard
+from . import backendsui, backendsview, checkdrop, client, edit, exchange, icons, keydialog, model, modelinfo, wizard
 
 INTERVAL_MS = 5000
 TREES = {  # tab -> (columns, row builder, widths)
@@ -91,6 +91,14 @@ class App:
         self.ping_busy: set[str] = set()  # models whose Ping is running (row shows "pinging ...")
         self.ping_done: queue.Queue[tuple[str, str, dict[str, Any] | None]] = queue.Queue()
         self.wiz: wizard.Wizard | None = None
+        # schema v13 (variant A): the model list in server order, backends, accounts; jobs = (done, result)
+        self.models_list: list[dict[str, Any]] = []
+        self.backends_data: list[dict[str, Any]] = []
+        self.accounts_data: dict[str, Any] | None = None
+        self.jobs: queue.Queue[tuple[Any, Any]] = queue.Queue()
+        self.tray_menu: tk.Menu | None = None
+        self._acc_cache: dict[str, Any] = {}
+        self._acc_bar_cache: dict[str, Any] = {}
         root.title("kiko-lite")
         root.geometry("1000x500")
         self.banner = tk.StringVar(value="waiting for kiko-lite ...")
@@ -99,13 +107,20 @@ class App:
         ex = tk.Menu(menubar, tearoff=0)
         ex.add_command(label="Export / Import wizard ...", command=self.open_wizard)
         menubar.add_cascade(label="Export / Import", menu=ex)
+        self.acc_menu = tk.Menu(menubar, tearoff=0)  # the manual account switch (also in the tray menu)
+        menubar.add_cascade(label="Accounts", menu=self.acc_menu)
         root.configure(menu=menubar)
         nb = ttk.Notebook(root)
+        self.nb = nb
         nb.pack(fill="both", expand=True, padx=6, pady=3)
         self.server_tree = self._tree(nb, "Status", ("field", "value"))
         for name, (cols, _) in TREES.items():
             self.trees[name] = self._tree(nb, name, cols)
         self._edit_tab(nb)
+        self.models_panel = backendsui.ModelsPanel(nb, self)  # variant A: compact table + per-model dialog
+        nb.add(self.models_panel, text="Model list")
+        self.backends_panel = backendsui.BackendsPanel(nb, self)
+        nb.add(self.backends_panel, text="Backends")
         for name, text in MISSING.items():
             f = ttk.Frame(nb)
             ttk.Label(f, text=f"Not available: kiko-lite has no endpoint for {text}.").pack(padx=10, pady=10)
@@ -149,8 +164,16 @@ class App:
                 data = client.get_json(self.base, "/kiko/v1/models", self.token)
                 self.edit_models = {str(m["name"]): m for m in data.get("models", [])
                                     if isinstance(m, dict) and m.get("name")}
+                self.models_list = [m for m in data.get("models", []) if isinstance(m, dict) and m.get("name")]
             except (client.Unreachable, client.AuthNeeded, AttributeError):
                 pass
+            for path, attr, key in (("/kiko/v1/backends", "backends_data", "backends"),
+                                    ("/kiko/v1/accounts", "accounts_data", None)):
+                try:  # v13 routes; an older kiko answers 404 and the tabs stay empty
+                    data = client.get_json(self.base, path, self.token)
+                    setattr(self, attr, [b for b in data.get(key, []) if isinstance(b, dict)] if key else data)
+                except (client.Unreachable, client.AuthNeeded, AttributeError):
+                    pass
             self.wake.wait(INTERVAL_MS / 1000)
             self.wake.clear()
 
@@ -172,8 +195,15 @@ class App:
                 latest = None  # a poll queued during the save may predate it; the save woke a fresh one
             except queue.Empty:
                 pass
+            try:
+                while True:
+                    done, result = self.jobs.get_nowait()
+                    done(result)
+            except queue.Empty:
+                pass
             if latest is not None:
                 self.show(*latest)
+                self._v13_refresh()
             try:
                 self.banner.set(f"{self.base}  |  {self.notes.get_nowait()}")
             except queue.Empty:
@@ -443,6 +473,47 @@ class App:
                 pass
         self.root.destroy()
 
+    # ---- schema v13: Model list, Backends, Accounts -----------------------------------------------------
+
+    def run(self, work: Any, done: Any) -> None:
+        """``work()`` off the Tk thread; ``done(result or exception)`` back on it (through ``jobs``)."""
+        def job() -> None:
+            try:
+                res: Any = work()
+            except Exception as e:  # the server's message (client.ApiError) or unreachable
+                res = e
+            self.jobs.put((done, res))
+            self.wake.set()  # a fresh poll shows the change
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def note(self, text: str) -> None:
+        self.notes.put(text)
+
+    def _v13_refresh(self) -> None:
+        try:
+            self.models_panel.update_data(self.models_list, self.backends_data)
+            self.backends_panel.update_data(self.backends_data)
+            backendsui.account_submenus(self.acc_menu, self.accounts_data, self.switch_account, self._acc_bar_cache)
+            if self.tray_menu is not None:
+                backendsui.account_submenus(self.tray_menu, self.accounts_data, self.switch_account, self._acc_cache)
+        except tk.TclError:
+            pass
+
+    def switch_account(self, vendor: str, backend: str) -> None:
+        """The manual account switch (tray menu / Accounts menu); the server logs it. Nothing switches by itself."""
+        path, body = backendsview.switch_request(vendor, backend)
+        self.run(lambda: client.post_json(self.base, path, body, self.token),
+                 lambda res: self.note(f"account {vendor}: {res}" if isinstance(res, Exception)
+                                       else f"account {vendor} -> {backend}"))
+
+    def open_tab(self, panel: Any) -> None:
+        self.open_window()
+        try:
+            self.nb.select(panel)
+        except tk.TclError:
+            pass
+
     def _setup_tray(self) -> None:
         """Tk 9: ``tk systray create|configure|exists|destroy``. Tk 8.6 has none: no tray, window only."""
         try:
@@ -450,6 +521,9 @@ class App:
         except tk.TclError:
             return
         menu = tk.Menu(self.root, tearoff=0)
+        self.tray_menu = menu  # "<Vendor> account >" submenus are inserted at the top on each poll
+        menu.add_command(label="Models...", command=lambda: self.open_tab(self.models_panel))
+        menu.add_command(label="Backends...", command=lambda: self.open_tab(self.backends_panel))
         menu.add_command(label="Open window", command=self.open_window)
         menu.add_command(label="Open web UI in browser", command=self.open_web)
         if self.chain is not None:
