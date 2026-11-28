@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Sonnet
+# AI models: claude-sonnet-5-5
 """HTTP+JSON client for kiko-lite (blocking; call it from a worker thread, never from the Tk loop)."""
 from __future__ import annotations
 
@@ -14,6 +15,15 @@ TIMEOUT = 5.0
 
 class Unreachable(Exception):
     """kiko-lite did not answer (refused, timeout, DNS, bad JSON)."""
+
+
+class ApiError(Unreachable):
+    """The server answered an error status: ``status``, error ``code`` and ``body`` (parsed JSON or None; an
+    import refusal carries the whole report there). The text is the server's message."""
+
+    def __init__(self, message: str, status: int = 0, code: str = "", body: Any = None) -> None:
+        super().__init__(message)
+        self.status, self.code, self.body = status, code, body
 
 
 class AuthNeeded(Exception):
@@ -76,11 +86,39 @@ def post_json(base: str, path: str, body: Any, key: str = "", timeout: float = 6
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
             raise AuthNeeded(f"HTTP {e.code}") from e
-        msg = ""
-        try:
-            msg = json.loads(e.read().decode("utf-8")).get("error", {}).get("message", "")
-        except (OSError, ValueError, AttributeError):
-            pass
-        raise Unreachable(msg or f"HTTP {e.code}") from e
+        raise _api_error(e) from e
+    except (OSError, ValueError) as e:
+        raise Unreachable(str(getattr(e, "reason", e))) from e
+
+
+def _api_error(e: urllib.error.HTTPError) -> ApiError:
+    body: Any = None
+    try:
+        body = json.loads(e.read().decode("utf-8"))
+    except (OSError, ValueError):
+        pass
+    err = body.get("error") if isinstance(body, dict) else None
+    err = err if isinstance(err, dict) else {}
+    msg = str(err.get("message") or "")
+    return ApiError(msg or f"HTTP {e.code}", e.code, str(err.get("code") or ""), body)
+
+
+def request_raw(base: str, method: str, path: str, key: str = "", data: bytes | None = None,
+                content_type: str = "text/plain; charset=utf-8", timeout: float = 60.0) -> bytes:
+    """Any method with a raw body, the raw reply (file export / import); errors as in ``post_json``."""
+    req = urllib.request.Request(base.rstrip("/") + path, data=data, method=method)
+    if data is not None:
+        req.add_header("Content-Type", content_type)
+    if key:
+        req.add_header("x-api-key", key)
+    try:
+        with _OPENER.open(req, timeout=timeout) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise AuthNeeded(f"HTTP {e.code}") from e
+        if 300 <= e.code < 400:
+            raise Unreachable(f"redirect refused (HTTP {e.code})") from e
+        raise _api_error(e) from e
     except (OSError, ValueError) as e:
         raise Unreachable(str(getattr(e, "reason", e))) from e

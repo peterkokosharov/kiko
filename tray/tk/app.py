@@ -15,7 +15,7 @@ import webbrowser
 from tkinter import ttk
 from typing import Any
 
-from . import checkdrop, client, edit, icons, model
+from . import checkdrop, client, edit, exchange, icons, keydialog, model, modelinfo, wizard
 
 INTERVAL_MS = 5000
 TREES = {  # tab -> (columns, row builder, widths)
@@ -86,10 +86,20 @@ class App:
         self.trees: dict[str, ttk.Treeview] = {}
         self.has_tray = False
         self.edit_classes: list[str] = []
+        self.last_status: dict[str, Any] | None = None
+        self.edit_models: dict[str, dict[str, Any]] = {}  # /kiko/v1/models by name: key_ref, key_present, last_ping_*
+        self.ping_busy: set[str] = set()  # models whose Ping is running (row shows "pinging ...")
+        self.ping_done: queue.Queue[tuple[str, str, dict[str, Any] | None]] = queue.Queue()
+        self.wiz: wizard.Wizard | None = None
         root.title("kiko-lite")
         root.geometry("1000x500")
         self.banner = tk.StringVar(value="waiting for kiko-lite ...")
         ttk.Label(root, textvariable=self.banner).pack(fill="x", padx=6, pady=3)
+        menubar = tk.Menu(root)
+        ex = tk.Menu(menubar, tearoff=0)
+        ex.add_command(label="Export / Import wizard ...", command=self.open_wizard)
+        menubar.add_cascade(label="Export / Import", menu=ex)
+        root.configure(menu=menubar)
         nb = ttk.Notebook(root)
         nb.pack(fill="both", expand=True, padx=6, pady=3)
         self.server_tree = self._tree(nb, "Status", ("field", "value"))
@@ -135,6 +145,12 @@ class App:
                 self.edit_classes = [c["name"] for c in data.get("classes", []) if isinstance(c, dict) and c.get("name")]
             except (client.Unreachable, client.AuthNeeded, AttributeError):
                 pass
+            try:  # key_ref / key present / last ping of every model (the web-UI status has none of it)
+                data = client.get_json(self.base, "/kiko/v1/models", self.token)
+                self.edit_models = {str(m["name"]): m for m in data.get("models", [])
+                                    if isinstance(m, dict) and m.get("name")}
+            except (client.Unreachable, client.AuthNeeded, AttributeError):
+                pass
             self.wake.wait(INTERVAL_MS / 1000)
             self.wake.clear()
 
@@ -146,6 +162,11 @@ class App:
                     latest = self.q.get_nowait()
                 except queue.Empty:
                     break
+            try:
+                while True:
+                    self._ping_finished(*self.ping_done.get_nowait())
+            except queue.Empty:
+                pass
             try:
                 self._edit_saved(self.edit_done.get_nowait())
                 latest = None  # a poll queued during the save may predate it; the save woke a fresh one
@@ -167,6 +188,7 @@ class App:
         self._tray_update(state, tip)
         if status is None:
             return
+        self.last_status = status
         self._edit_refresh(status)
         self._fill(self.server_tree, model.server_rows(status), lambda r: "")
         for name, (_, build) in TREES.items():
@@ -213,7 +235,9 @@ class App:
         classes = [c for c in {m.get("class") for m in model._items(status, "models")} if c]
         classes = sorted(set(classes) | set(self.edit_classes))
         sig = repr(([(m.get("alias"), m.get("class"), m.get("roles"), m.get("enabled"))
-                     for m in model._items(status, "models")], classes))  # only what the panel shows
+                     for m in model._items(status, "models")], classes,
+                    sorted((n, modelinfo.key_cell(m), modelinfo.ping_text(m)) for n, m in self.edit_models.items()),
+                    sorted(self.ping_busy)))  # only what the panel shows
         if self.edit_state is not None and sig == self.edit_sig:
             return
         self.edit_sig = sig
@@ -221,15 +245,101 @@ class App:
         for w in self.edit_body.winfo_children():
             w.destroy()
         self.edit_rows.clear()
-        for r, (alias, e) in enumerate(self.edit_state.entries.items()):
+        for c, h in enumerate(("model", "enabled", "roles", "key", "", "ping", "")):
+            ttk.Label(self.edit_body, text=h, foreground="#6b7280").grid(row=0, column=c, sticky="w", padx=6)
+        for r, (alias, e) in enumerate(self.edit_state.entries.items(), start=1):
             ttk.Label(self.edit_body, text=alias).grid(row=r, column=0, sticky="nw", padx=6, pady=3)
             var = tk.BooleanVar(value=e.enabled)
             ttk.Checkbutton(self.edit_body, text="enabled", variable=var).grid(row=r, column=1, sticky="nw", padx=6)
+            self._key_ping_cells(r, alias)
             lb = checkdrop.CheckDrop(self.edit_body, self.edit_state.classes, e.roles, e.primary,
                                      on_change=lambda a=alias: self._edit_roles_changed(a),
                                      on_refuse=lambda why, a=alias: self.edit_msg.set(f"{a}: {why}"))
             lb.grid(row=r, column=2, sticky="nw", padx=6, pady=3)
             self.edit_rows[alias] = (lb, var)
+
+    def _key_ping_cells(self, r: int, alias: str) -> None:
+        """KEY (icon, key_ref, present mark, hint) + Key button, PING text + Ping button of one row."""
+        info = self.edit_models.get(alias, {})
+        ref, mark, hint = modelinfo.key_cell(info)
+        kf = ttk.Frame(self.edit_body)
+        kf.grid(row=r, column=3, sticky="nw", padx=6, pady=3)
+        ttk.Label(kf, text="\U0001F511").pack(side="left")
+        ttk.Label(kf, text=ref).pack(side="left", padx=3)
+        if mark:
+            ttk.Label(kf, text=mark, foreground="#15803d" if mark == "✓" else "#b91c1c",
+                      font=("TkDefaultFont", 10, "bold")).pack(side="left")
+        if hint:
+            ttk.Label(kf, text=hint, foreground="#6b7280").pack(side="left", padx=3)
+        ttk.Button(self.edit_body, text="Key ...", width=7,
+                   command=lambda a=alias: self.open_key_dialog(a)).grid(row=r, column=4, sticky="nw", padx=2, pady=2)
+        busy = alias in self.ping_busy
+        pt = "pinging ..." if busy else modelinfo.ping_text(info)
+        bad = not busy and info.get("last_ping_ok") is False
+        ttk.Label(self.edit_body, text=pt, foreground="#b91c1c" if bad else "", wraplength=300,
+                  justify="left").grid(row=r, column=5, sticky="nw", padx=6, pady=3)
+        b = ttk.Button(self.edit_body, text="Ping", width=6, command=lambda a=alias: self.ping_model(a))
+        b.grid(row=r, column=6, sticky="nw", padx=2, pady=2)
+        if busy:
+            b.state(["disabled"])
+
+    # ---- Key / Ping buttons -------------------------------------------------------------------
+    def open_key_dialog(self, alias: str) -> None:
+        base, tok = self.base, self.token
+
+        def submit(ref: str) -> str:
+            try:
+                client.post_json(base, f"/kiko/v1/models/{alias}/key_ref", {"key_ref": ref}, tok, timeout=15.0)
+            except client.Unreachable as e:
+                return str(e)  # the server's 400 text (it never echoes the input)
+            except client.AuthNeeded:
+                return "the management token was refused"
+            return ""
+
+        def done(_source: str) -> None:
+            self.edit_msg.set(f"{alias}: key reference set")
+            self.edit_sig = ""  # rebuild with the new key at the next poll
+            self.wake.set()
+
+        keydialog.KeyDialog(self.root, alias, self.edit_models.get(alias, {}).get("key_ref"), submit, done)
+
+    def ping_model(self, alias: str) -> None:
+        if alias in self.ping_busy:
+            return
+        self.ping_busy.add(alias)
+        self.edit_msg.set(f"{alias}: pinging ... (up to 40 s)")
+        self._edit_refresh_now()
+        base, tok = self.base, self.token
+
+        def work() -> None:
+            try:
+                rep = client.post_json(base, f"/kiko/v1/models/{alias}/ping", {}, tok, timeout=60.0)
+                self.ping_done.put((alias, modelinfo.ping_result_line(alias, rep), rep))
+            except client.ApiError as e:
+                self.ping_done.put((alias, modelinfo.ping_error_line(alias, e.status, e.code, str(e)), None))
+            except (client.Unreachable, client.AuthNeeded) as e:
+                self.ping_done.put((alias, f"{alias}: ping error - {e}", None))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _ping_finished(self, alias: str, text: str, rep: dict[str, Any] | None) -> None:
+        self.ping_busy.discard(alias)
+        if rep is not None and alias in self.edit_models:
+            modelinfo.merge_ping(self.edit_models[alias], rep)
+        self.edit_msg.set(text)
+        self._edit_refresh_now()
+        self.wake.set()
+
+    def _edit_refresh_now(self) -> None:
+        if self.last_status is not None:
+            self._edit_refresh(self.last_status)
+
+    # ---- Export / Import ----------------------------------------------------------------------
+    def open_wizard(self) -> None:
+        if self.wiz is not None and self.wiz.winfo_exists():
+            self.wiz.lift()
+            return
+        self.wiz = wizard.Wizard(self.root, exchange.Api.for_server(self.base, self.token))
 
     def _edit_roles_changed(self, alias: str) -> None:
         """A tick in a drop-down: take it into the state and show the primary role the save would send first."""
