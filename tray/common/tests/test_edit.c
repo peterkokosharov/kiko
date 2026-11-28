@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: MIT
  * Author: Peter Kokosharov <peter.kokosharov@gmail.com>
- * AI models: claude-sonnet-5-5
+ * AI models: claude-sonnet-5-5, claude-opus-5-5
  * Tests of the shared "Edit models" logic (kt_edit.c): dirty state, role rules, save plan, put-back.
  */
 #include <stdlib.h>
+#include <string.h>
 
 #include "kt_edit.h"
 #include "kt_json.h"
+#include "kt_util.h"
 #include "kt_test.h"
 
 static const char *MODELS =
@@ -232,12 +234,88 @@ static void test_safety(void)
     CHECK_INT(kt_edit_nmodels(NULL), 0);
 }
 
+/* A reload keeps only the PART the user edited: the other part follows the server (a save must not write back a
+ * stale value another client has changed meanwhile). */
+static void test_reload_keeps_only_edited_part(void)
+{
+    kt_edit *e = loaded();
+    kt_json *m, *c;
+    int n = 0;
+    kt_edit_call *calls;
+    kt_edit_set_enabled(e, 1, 1);                         /* haiku: only enabled edited */
+    kt_edit_set_role(e, 0, cls(e, "EYES"), 0);            /* opus: only roles edited */
+    m = J("{\"models\":["
+          "{\"name\":\"opus\",\"class\":\"OPUS\",\"roles\":[\"OPUS\",\"CODER\",\"EYES\"],\"enabled\":false},"
+          "{\"name\":\"haiku\",\"class\":\"HAIKU\",\"roles\":[\"HAIKU\",\"CODER\"],\"enabled\":false}]}");
+    c = J(CLASSES);
+    CHECK_INT(kt_edit_load(e, kt_json_get(m, "models"), kt_json_get(c, "classes")), 0);
+    kt_json_free(m);
+    kt_json_free(c);
+    CHECK_STR(kt_edit_roles_text(e, 0), "OPUS, CODER");   /* the roles edit survived */
+    CHECK_INT(kt_edit_enabled(e, 0), 0);                  /* the server's disable is taken (not edited here) */
+    CHECK_STR(kt_edit_roles_text(e, 1), "HAIKU, CODER");  /* the server's new roles are taken (not edited here) */
+    CHECK_INT(kt_edit_enabled(e, 1), 1);                  /* the enable edit survived */
+    calls = kt_edit_plan(e, &n);
+    CHECK(calls != NULL);
+    CHECK_INT(n, 2);
+    if (calls && n == 2) {
+        CHECK_STR(calls[0].path, "/kiko/v1/models/opus/roles");
+        CHECK_STR(calls[1].path, "/kiko/v1/models/haiku/enabled");
+    }
+    free(calls);
+    kt_edit_free(e);
+}
+
+/* A model name or a role list too long for the call buffers is never sent truncated: the call fails up front. */
+static void test_oversize_calls_prefailed(void)
+{
+    kt_edit *e = kt_edit_new();
+    kt_sb sb;
+    char *js, longname[201];
+    kt_json *m;
+    int i, n = 0;
+    kt_edit_call *calls;
+    memset(longname, 'm', 200);
+    longname[200] = '\0';
+    kt_sb_init(&sb);
+    kt_sb_printf(&sb, "{\"models\":[{\"name\":\"%s\",\"class\":\"OPUS\",\"roles\":[\"OPUS\"],\"enabled\":false},"
+                      "{\"name\":\"wide\",\"class\":\"OPUS\",\"roles\":[\"OPUS\"", longname);
+    for (i = 0; i < 60; i++) kt_sb_printf(&sb, ",\"CLASS_WITH_A_RATHER_LONG_NAME_%02d\"", i);
+    kt_sb_append(&sb, "],\"enabled\":true}]}");
+    js = kt_sb_take(&sb);
+    m = J(js);
+    free(js);
+    CHECK(m != NULL);
+    CHECK_INT(kt_edit_load(e, kt_json_get(m, "models"), NULL), 0);
+    kt_json_free(m);
+    CHECK_INT(kt_edit_nmodels(e), 2);
+    kt_edit_set_enabled(e, 0, 1);                                   /* the long name: enable */
+    CHECK_INT(kt_edit_set_role(e, 1, 0, 0), 0);                     /* wide: untick OPUS, 60 long roles left */
+    calls = kt_edit_plan(e, &n);
+    CHECK(calls != NULL);
+    CHECK_INT(n, 2);
+    if (calls && n == 2) {
+        CHECK_INT(calls[0].is_roles, 1);
+        CHECK(calls[0].err[0] != '\0');                             /* the body would not fit: failed up front */
+        CHECK_INT(calls[1].is_roles, 0);
+        CHECK(calls[1].err[0] != '\0');                             /* the name would not fit: failed up front */
+        CHECK_INT(kt_edit_finish(e, calls, n), 0);
+        CHECK_INT(kt_edit_enabled(e, 0), 0);                        /* put back */
+        CHECK_INT(kt_edit_dirty_count(e), 0);
+        CHECK(strstr(kt_edit_status(e), "too long") != NULL);
+    }
+    free(calls);
+    kt_edit_free(e);
+}
+
 int main(void)
 {
     test_load();
     test_roles_rules();
     test_plan_and_finish();
     test_reload_keeps_edits();
+    test_reload_keeps_only_edited_part();
+    test_oversize_calls_prefailed();
     test_safety();
     KT_TEST_DONE();
 }

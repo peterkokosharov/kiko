@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Author: Peter Kokosharov <peter.kokosharov@gmail.com>
- * AI models: unknown (before 2026-11-24), claude-sonnet-5-5
+ * AI models: unknown (before 2026-11-24), claude-sonnet-5-5, claude-opus-5-5
  */
 #include "kt_presenter.h"
 
@@ -889,6 +889,15 @@ static void save_run(void *arg)
         kt_edit_call *c = &j->calls[i];
         kt_json *out = NULL;
         api_rc rc;
+        if (c->err[0]) continue;   /* failed up front by the plan (too long to send) */
+        if (!stop) {               /* the tray is closing: do not hold its exit for the remaining (up to 60 s) calls */
+            kt_mutex_lock(&j->p->mu);
+            if (j->p->stop) {
+                stop = 1;
+                snprintf(stop_text, sizeof stop_text, "not sent: the tray is closing");
+            }
+            kt_mutex_unlock(&j->p->mu);
+        }
         if (stop) {
             snprintf(c->err, sizeof c->err, "%s", stop_text);
             continue;

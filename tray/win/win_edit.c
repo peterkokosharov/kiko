@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Author: Peter Kokosharov <peter.kokosharov@gmail.com>
- * AI models: claude-sonnet-5-5
+ * AI models: claude-sonnet-5-5, claude-opus-5-5
  *
  * win_edit.c - the native "Edit models" window.  A report-mode ListView (LVS_EX_CHECKBOXES: the check box of a row is
  * its Enabled flag) with the columns Enabled, Name, Roles, Status, Context, Max out.  The Roles cell is painted
@@ -44,11 +44,13 @@ typedef struct {
     unsigned char *has;       /* nrows * ncls: class ticked in the row */
     int   *primary;           /* per row: primary class index, -1 none */
     wchar_t **roles;          /* per row: the roles text */
+    char  **names;            /* per row: the model name (UTF-8) */
     int    busy;
     int    sync;              /* > 0 while we change the controls ourselves (no events) */
     /* the roles popup */
     HWND   pop, pop_list;
     int    pop_row;
+    char   pop_model[160];    /* the model the popup was opened for: a reload that moves the rows closes it */
     DWORD  pop_closed_at;     /* GetTickCount() of the last close, and its row: a click that closed it must not reopen it */
     int    pop_closed_row;
 } edit_win;
@@ -65,10 +67,13 @@ static int px(int v) { return MulDiv(v, (int)(g.dpi ? g.dpi : 96), 96); }
 static void snapshot_free(void)
 {
     int i;
-    for (i = 0; i < g.ncls; i++) free(g.cls[i]);
+    for (i = 0; g.cls && i < g.ncls; i++) free(g.cls[i]);      /* the arrays may be NULL after a failed take */
     free(g.cls);
-    for (i = 0; i < g.nrows; i++) free(g.roles[i]);
+    for (i = 0; g.roles && i < g.nrows; i++) free(g.roles[i]);
     free(g.roles);
+    for (i = 0; g.names && i < g.nrows; i++) free(g.names[i]);
+    free(g.names);
+    g.names = NULL;
     free(g.has);
     free(g.primary);
     g.cls = NULL; g.roles = NULL; g.has = NULL; g.primary = NULL;
@@ -85,10 +90,12 @@ static void snapshot_take(const kt_edit *e)
     g.roles = (wchar_t **)calloc((size_t)(g.nrows ? g.nrows : 1), sizeof *g.roles);
     g.has = (unsigned char *)calloc((size_t)(g.ncls * g.nrows ? g.ncls * g.nrows : 1), 1);
     g.primary = (int *)calloc((size_t)(g.nrows ? g.nrows : 1), sizeof *g.primary);
-    if (!g.cls || !g.roles || !g.has || !g.primary) { snapshot_free(); return; }
+    g.names = (char **)calloc((size_t)(g.nrows ? g.nrows : 1), sizeof *g.names);
+    if (!g.cls || !g.roles || !g.has || !g.primary || !g.names) { snapshot_free(); return; }
     for (c = 0; c < g.ncls; c++) g.cls[c] = kt_win_widen(kt_edit_class_name(e, c));
     for (r = 0; r < g.nrows; r++) {
         g.roles[r] = kt_win_widen(kt_edit_roles_text(e, r));
+        g.names[r] = kt_strdup(kt_edit_model_name(e, r));
         g.primary[r] = -1;
         for (c = 0; c < g.ncls; c++) {
             g.has[r * g.ncls + c] = (unsigned char)(kt_edit_has_role(e, r, c) ? 1 : 0);
@@ -175,6 +182,8 @@ static void pop_fill(void)
         }
         lv_set_check(g.pop_list, c, g.has[g.pop_row * g.ncls + c]);
     }
+    while ((int)SendMessageW(g.pop_list, LVM_GETITEMCOUNT, 0, 0) > g.ncls)   /* the class list got shorter */
+        SendMessageW(g.pop_list, LVM_DELETEITEM, (WPARAM)((int)SendMessageW(g.pop_list, LVM_GETITEMCOUNT, 0, 0) - 1), 0);
     g.sync--;
 }
 
@@ -256,6 +265,7 @@ static void pop_open(int row)
     h = rows * px(24) + px(6);
 
     g.pop_row = row;
+    snprintf(g.pop_model, sizeof g.pop_model, "%s", (g.names && g.names[row]) ? g.names[row] : "");
     g.pop = CreateWindowExW(WS_EX_TOOLWINDOW, POP_CLASS, L"", WS_POPUP | WS_BORDER, pt.x, pt.y, w, h, g.hwnd, NULL,
                             g_hinst, NULL);
     if (!g.pop) return;
@@ -565,6 +575,8 @@ void we_show(const kt_edit *e, int focus)
     EnableWindow(g.save, !g.busy);
     EnableWindow(g.cancel, !g.busy);
     EnableWindow(g.refresh, !g.busy);
+    if (g.pop && (g.pop_row >= g.nrows || !g.names || !g.names[g.pop_row] || strcmp(g.names[g.pop_row], g.pop_model) != 0))
+        pop_close();                      /* a reload moved the rows: the popup would edit another model */
     if (g.busy) pop_close();
     else if (g.pop) pop_fill();           /* a refusal puts the check box back; a poll updates the others */
 

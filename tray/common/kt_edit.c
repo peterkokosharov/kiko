@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Author: Peter Kokosharov <peter.kokosharov@gmail.com>
- * AI models: claude-sonnet-5-5
+ * AI models: claude-sonnet-5-5, claude-opus-5-5
  */
 #include "kt_edit.h"
 
@@ -184,7 +184,8 @@ void kt_edit_free(kt_edit *e)
 }
 
 /* One edited row, remembered across a reload (class NAMES, so a changed class list does not matter). */
-typedef struct { char *name; int enabled; char **sel; int nsel; } kept_t;
+/* roles_edited / enabled_edited: only the part the user changed is kept; the other one follows the server. */
+typedef struct { char *name; int enabled; int enabled_edited; int roles_edited; char **sel; int nsel; } kept_t;
 
 static void kept_free(kept_t *k, int n)
 {
@@ -219,11 +220,11 @@ static int row_from_json(kt_edit *e, row_t *r, const kt_json *m)
     r->enabled0 = r->enabled = kt_json_bool(kt_json_get(m, "enabled"), 0);
     r->roles0 = (char **)calloc(n + 2, sizeof *r->roles0);
     if (!r->name || !r->status || !r->context || !r->maxout || !r->roles0) { row_free(r); return -1; }
-    if (safe_name(cls, 0) && add_class(e, cls) >= 0) r->roles0[r->nroles0++] = kt_strdup(cls);
+    if (safe_name(cls, 0) && add_class(e, cls) >= 0 && (r->roles0[r->nroles0] = kt_strdup(cls)) != NULL) r->nroles0++;
     for (i = 0; i < n; i++) {
         const char *s = kt_json_string(kt_json_at(roles, i), "");
         if (!safe_name(s, 0) || add_class(e, s) < 0 || stored_has(r, s)) continue;
-        r->roles0[r->nroles0++] = kt_strdup(s);
+        if ((r->roles0[r->nroles0] = kt_strdup(s)) != NULL) r->nroles0++;
     }
     return 0;
 }
@@ -245,10 +246,16 @@ int kt_edit_load(kt_edit *e, const struct cJSON *models, const struct cJSON *cla
         if (!dirty_of(e, r)) continue;
         kept[nkept].name = kt_strdup(r->name);
         kept[nkept].enabled = r->enabled;
+        kept[nkept].enabled_edited = r->enabled != r->enabled0;
+        kept[nkept].roles_edited = roles_dirty(e, r);
         kept[nkept].sel = (char **)calloc((size_t)(sel_count(e, r) + 1), sizeof(char *));
         if (!kept[nkept].name || !kept[nkept].sel) { nkept++; continue; }
-        for (c = 0; c < e->nclasses; c++)
-            if (r->sel[c]) kept[nkept].sel[kept[nkept].nsel++] = kt_strdup(e->classes[c]);
+        for (c = 0; c < e->nclasses; c++) {
+            char *d;
+            if (!r->sel[c] || !kept[nkept].roles_edited) continue;
+            d = kt_strdup(e->classes[c]);
+            if (d) kept[nkept].sel[kept[nkept].nsel++] = d;
+        }
         nkept++;
     }
 
@@ -281,14 +288,17 @@ int kt_edit_load(kt_edit *e, const struct cJSON *models, const struct cJSON *cla
                 c = class_index(e, kept[edited].sel[j]);
                 if (c >= 0) { nr[i].sel[c] = 1; any = 1; }
             }
-            if (any) { nr[i].enabled = kept[edited].enabled; continue; }
+            if (any) {
+                if (kept[edited].enabled_edited) nr[i].enabled = kept[edited].enabled;
+                continue;
+            }
             memset(nr[i].sel, 0, (size_t)(e->nclasses ? e->nclasses : 1));
         }
         for (j = 0; j < nr[i].nroles0; j++) {
             c = class_index(e, nr[i].roles0[j]);
             if (c >= 0) nr[i].sel[c] = 1;
         }
-        if (edited >= 0) nr[i].enabled = kept[edited].enabled;
+        if (edited >= 0 && kept[edited].enabled_edited) nr[i].enabled = kept[edited].enabled;
     }
     e->rows = nr;
     e->nrows = k;
@@ -391,8 +401,8 @@ void kt_edit_cancel(kt_edit *e)
 
 /* ---------------------------------------------------------------- save */
 
-/* roles to send: the primary first, the rest in class order */
-static void role_list_json(const kt_edit *e, const row_t *r, char *buf, size_t sz, char *primary, size_t psz)
+/* roles to send: the primary first, the rest in class order.  0 = it fits in buf; -1 = too long (buf = ""). */
+static int role_list_json(const kt_edit *e, const row_t *r, char *buf, size_t sz)
 {
     kt_sb sb;
     int c, p = primary_idx(e, r), first = 1;
@@ -407,9 +417,10 @@ static void role_list_json(const kt_edit *e, const row_t *r, char *buf, size_t s
     }
     kt_sb_printf(&sb, "],\"primary\":\"%s\"}", p >= 0 ? e->classes[p] : "");
     s = kt_sb_take(&sb);
-    snprintf(buf, sz, "%s", s ? s : "");
-    snprintf(primary, psz, "%s", p >= 0 ? e->classes[p] : "");
+    if (!s || strlen(s) >= sz) { buf[0] = '\0'; free(s); return -1; }
+    memcpy(buf, s, strlen(s) + 1);
     free(s);
+    return 0;
 }
 
 kt_edit_call *kt_edit_plan(kt_edit *e, int *n)
@@ -426,16 +437,27 @@ kt_edit_call *kt_edit_plan(kt_edit *e, int *n)
         for (i = 0; i < e->nrows; i++) {
             row_t *r = &e->rows[i];
             kt_edit_call *cl;
-            char primary[64];
+            int fits;
             if (!r->sel) continue;
             if (pass == 0 && !roles_dirty(e, r)) continue;
             if (pass == 1 && r->enabled == r->enabled0) continue;
             cl = &calls[k++];
-            snprintf(cl->model, sizeof cl->model, "%s", r->name);
             cl->is_roles = pass == 0;
-            snprintf(cl->path, sizeof cl->path, "/kiko/v1/models/%s/%s", r->name, pass == 0 ? "roles" : "enabled");
-            if (pass == 0) role_list_json(e, r, cl->body, sizeof cl->body, primary, sizeof primary);
-            else snprintf(cl->body, sizeof cl->body, "{\"enabled\":%s}", r->enabled ? "true" : "false");
+            /* never send a truncated name or body: such a call fails up front (err set = the runner skips it) */
+            fits = snprintf(cl->model, sizeof cl->model, "%s", r->name) < (int)sizeof cl->model
+                   && snprintf(cl->path, sizeof cl->path, "/kiko/v1/models/%s/%s", r->name,
+                               pass == 0 ? "roles" : "enabled") < (int)sizeof cl->path;
+            if (!fits) {
+                snprintf(cl->err, sizeof cl->err, "model name too long");
+                cl->path[0] = '\0';
+                continue;
+            }
+            if (pass == 0) {
+                if (role_list_json(e, r, cl->body, sizeof cl->body) != 0)
+                    snprintf(cl->err, sizeof cl->err, "role list too long");
+            } else {
+                snprintf(cl->body, sizeof cl->body, "{\"enabled\":%s}", r->enabled ? "true" : "false");
+            }
         }
     }
     e->busy = 1;
@@ -469,9 +491,9 @@ int kt_edit_finish(kt_edit *e, const kt_edit_call *calls, int n)
             r->roles0 = (char **)calloc((size_t)(sel_count(e, r) + 1), sizeof(char *));
             r->nroles0 = 0;
             if (r->roles0) {
-                if (p >= 0) r->roles0[q++] = kt_strdup(e->classes[p]);
+                if (p >= 0 && (r->roles0[q] = kt_strdup(e->classes[p])) != NULL) q++;
                 for (c = 0; c < e->nclasses; c++)
-                    if (r->sel[c] && c != p) r->roles0[q++] = kt_strdup(e->classes[c]);
+                    if (r->sel[c] && c != p && (r->roles0[q] = kt_strdup(e->classes[c])) != NULL) q++;
                 r->nroles0 = q;
             }
         } else {

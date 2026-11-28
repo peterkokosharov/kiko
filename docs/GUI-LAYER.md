@@ -61,7 +61,8 @@ what it keeps.
 
 All rules live in the common core, not in a toolkit: `common/kt_edit.c` (dirty state, role rules, save plan, put-back
 after a partial failure; unit tests `common/tests/test_edit.c`) and the presenter (`kt_presenter.c`: loads
-`GET /kiko/v1/models` + `/classes`, merges a poll into the open window without touching rows that have unsaved edits,
+`GET /kiko/v1/models` + `/classes`, merges a poll into the open window without touching unsaved edits (the part of an edited row
+the user did not touch, roles or enabled, follows the server, so a save never writes back a stale value),
 saves through `POST /kiko/v1/models/{name}/roles` and `/enabled` with the management token, one save at a time, a
 60 s timeout for an enable because the server pings the model first; tests in `test_presenter.c`).
 A view only renders the `kt_edit_*` getters and sends the clicks through `kt_events`

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Author: Peter Kokosharov <peter.kokosharov@gmail.com>
- * AI models: claude-sonnet-5-5
+ * AI models: claude-sonnet-5-5, claude-opus-5-5
  * kt_edit.h - the shared logic of the "Edit models" panel: dirty state, role rules, the save plan and the
  * put-back after a partial failure.  No GUI, no HTTP, no threads: the presenter feeds it JSON and the
  * results of the calls, every native view only renders what the getters return.  UI thread only.
@@ -11,7 +11,8 @@
  *   - the primary role is the stored one while it stays selected, else the first remaining stored role;
  *   - roles text = selected roles, primary first, the rest in class order ("OPUS, EYES");
  *   - a part (roles / enabled) whose call failed is put back to the stored value, the others are kept;
- *   - a reload (poll, Refresh) never overwrites a row that has unsaved edits.
+ *   - a reload (poll, Refresh) never overwrites an unsaved edit; the part of that row the user did not touch
+ *     (roles or enabled) follows the server, so a save never writes back a value another client changed.
  */
 #ifndef KT_EDIT_H
 #define KT_EDIT_H
@@ -68,7 +69,8 @@ typedef struct kt_edit_call {
     char body[1024];      /* JSON request body */
     int  attempted;       /* set by the runner */
     int  ok;              /* set by the runner */
-    char err[200];        /* set by the runner when !ok */
+    char err[200];        /* set by the runner when !ok; already set by the plan = do not send (a name or body
+                           * that would not fit), the runner skips it and it counts as failed */
 } kt_edit_call;
 
 /* Builds the calls a save makes (roles first, then enabled - an enable pings the model, so it goes last) and
