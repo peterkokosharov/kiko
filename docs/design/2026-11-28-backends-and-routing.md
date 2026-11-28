@@ -125,14 +125,20 @@ so `kiko_chain.py` no longer hard-codes the cgw start: it starts kiko-lite, kiko
 | launcher | command | per-instance |
 |---|---|---|
 | `cgw` | `<python> -I <cgw script> --port P --token-file <home>/backends/<name>/token` | `CLAUDE_CONFIG_DIR = config_dir` when set; env scrub of session-auth sec. 4 (no `ANTHROPIC_*` keys or base URL, no other vendor keys) |
-| `opencode` | `opencode serve --port P --hostname 127.0.0.1` [memory] | `workdir`; see open point below |
+| `opencode` | `<python> -I <opencode gateway script> --port P --token-file ...` (wraps `opencode run --model M --format json`) | `workdir`; same env scrub; models from `opencode models` |
 | `custom` | `args_json` as argv | only when `kiko.toml [backends] allow_custom_commands = true` (file, not DB: a management-token holder must not be able to make kiko run any program) |
 
 Several cgw instances = several rows: `claude-comp` (port 4100, default config folder), `claude-personal` (port
 4101, `config_dir = <home>/sessions/claude-personal`). Ports must be loopback and free; start refuses a taken port.
-Open point: `opencode serve` exposes OpenCode's own session API [memory, unverified], not `/v1/chat/completions`.
-If so it cannot be a direct upstream (kiko is OpenAI-format only); the options are an OpenCode Zen remote
-backend (`openai_compat`, its own key) or a small cgw-like adapter in P3.
+OpenCode is a second **cli_gateway**, not `opencode serve` (that is OpenCode's web UI server with its own auth,
+not an OpenAI API). The draft `docs/openrouter-local-proxy.md` (origin/main) wraps `opencode run --format json`
+as an OpenAI-compatible server on 127.0.0.1:4002: `/v1/models` from `opencode models` (cached 60 s), max 4
+processes, batch-then-SSE. It becomes backend `opencode` (port 4002, health `/health`); its upstream ids keep their
+own `/`, so alias `deepseek-flash` -> full id `opencode/opencode/deepseek-v4.1-flash-free` (split at the first
+`/`). **Both gateways share one generic CLI-gateway core** (HTTP server, auth, host check, concurrency queue,
+messages -> prompt, tool-call JSON envelope, batch-then-SSE) with a small per-CLI adapter (argv, output parser,
+model list, status command): one source, not a copy of cgw per CLI. Where the core lives (rex or kiko) is decided
+when the opencode gateway is built; kiko only needs the launcher row.
 
 Restart: `on-failure` restarts after 2, 4, 8, 16, 32 s; after 5 failures in 10 minutes status `crashed`, no more
 tries until a manual start. Stop = the whole process tree (as today). Logs:
@@ -301,7 +307,8 @@ full ids; export v2 and LiteLLM round trip; tray presenter tests (search, filter
   models API create/update/delete with alias + upstream; `kiko_chain` runs `claude-comp` through the supervisor
   (cgw launcher only, no restart extras); tk tray Backends panel + chosen Models variant; CLI.
 * **P2**: native Win32 tray (on `kt_presenter`/`kt_edit`/`kt_exchange`) and the web pages; export v2 + LiteLLM.
-* **P3**: supervisor extras (restart backoff, log rotation/tail, `custom` launcher), OpenCode (adapter or Zen),
+* **P3**: supervisor extras (restart backoff, log rotation/tail, `custom` launcher), the `opencode` launcher on the
+  shared CLI-gateway core,
   per-profile master keys, upstream discovery into the model picker for every backend.
 
 ## 9. Questions for the owner (names and profiles only)
@@ -321,4 +328,5 @@ full ids; export v2 and LiteLLM round trip; tray presenter tests (search, filter
   -kiko-models-keys-ping-exchange.md, -kiko-runtime-lib.md; gateway/kiko_lite/db.py (v12), resolver.py, keys.py,
   management.py, providers/; tools/win/kiko_chain.py; docs/WINDOWS-PORTABLE-INSTALL.md; tray/tk/app.py.
 * rex `scripts/claude_cli_gateway.py` (C:\private\rex), read 2026-11-28: `/v1/models` lists `haiku`, `sonnet`, `opus`.
-* `opencode serve` behaviour: from memory, not verified (marked in sec. 3.1).
+* OpenCode CLI gateway draft, `docs/openrouter-local-proxy.md` on origin/main (2026-11-28, status Draft), read
+  2026-11-28; its `opencode run` / `opencode models` facts are the draft's, not verified here.
