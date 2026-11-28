@@ -13,7 +13,7 @@ from kiko_lite.resolver import Catalog, DBResolver
 from .test_kiko_lite_cli import run, store  # noqa: F401  (fixtures: temp DB + fake keystore)
 
 PLANNED = ["VOICE", "EYES", "EARS", "MEMORY", "RERANK", "GUARD", "CODER", "ROUTER", "TUTOR", "OCR", "PAINTER",
-           "VIDEO", "MUSIC", "WATCH", "SENSOR", "REALTIME", "ACTION"]
+           "VIDEO", "MUSIC", "WATCH", "SENSOR", "REALTIME", "ACTION", "REVIEWER"]  # REVIEWER: v13
 
 TODAY = ["claude-opus-4", "claude-opus-4-1", "claude-sonnet-4-5", "claude-haiku-4-5", "claude-fable-1",
          "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "gemini-3-flash",

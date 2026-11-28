@@ -115,7 +115,7 @@ def test_readonly_on_v1_db_uses_defaults(run, tmp_path):
 
 def test_add_class_and_model_and_resolver(run):
     code, out, _ = run("add-class", "VOCAL", "--keyword", "vocal", "--role", "speech")
-    assert code == 0 and "ANTHROPIC_DEFAULT_VOCAL_MODEL" in out
+    assert code == 0 and "VOCAL" in out  # v13: no env fallback note
     out = run("list-classes")[1]
     assert "VOCAL" in out and "speech" in out and out.index("FABLE") < out.index("VOCAL")
     assert run("add-model", "v1", "--provider", "gemini/gemini-3.8-flash", "--api-key-env", "GEMINI_API_KEY",
@@ -141,7 +141,7 @@ def test_env_fallback_for_new_class(run):
     run("add-class", "GAZE", "--keyword", "gaze")
     d = kdb.Database(run.path)
     r = DBResolver(Catalog(d, 0.0), {"ANTHROPIC_DEFAULT_GAZE_MODEL": "gemini/vision-1"})
-    assert r("some-gaze-model") == ("gemini", "vision-1")
+    assert r("some-gaze-model") is None  # v13: ANTHROPIC_DEFAULT_<CLASS>_MODEL is no longer read (doctor note)
 
 
 def test_import_accepts_new_class(run, tmp_path):
@@ -176,7 +176,7 @@ def test_add_class_rejects_overlapping_and_short_keywords(run):
     assert run("add-class", "VOCAL", "--keyword", "vocal")[0] == 0
     assert run("add-class", "OTHER", "--keyword", "vocal-hd")[0] == 2  # contains 'vocal'
     d = kdb.Database(run.path)
-    assert DBResolver(Catalog(d, 0.0), {"ANTHROPIC_DEFAULT_VOCAL_MODEL": "gemini/v"})("a-vocal-b") == ("gemini", "v")
+    assert DBResolver(Catalog(d, 0.0), {"ANTHROPIC_DEFAULT_VOCAL_MODEL": "gemini/v"})("a-vocal-b") is None  # v13
 
 
 def test_add_class_integrity_error_is_a_normal_error(run, monkeypatch, capsys):

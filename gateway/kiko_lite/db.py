@@ -133,7 +133,9 @@ _CLASSES_V3 = (
     ("REALTIME", "kiko-realtime", "low-latency voice or chat sessions, streaming both ways", 200),
     ("ACTION", "kiko-action", "computer-use or tool-acting models", 210),
 )
-DEFAULT_CLASSES = _CLASSES_V2 + _CLASSES_V3
+# v13: the reviewer class (free providers, reached explicitly by alias, full id or kiko-reviewer)
+_CLASSES_V13 = (("REVIEWER", "kiko-reviewer", "reviewer of the work (free providers, used explicitly)", 220),)
+DEFAULT_CLASSES = _CLASSES_V2 + _CLASSES_V3 + _CLASSES_V13
 CLASSES = tuple(c[0] for c in DEFAULT_CLASSES)  # the seeded names; the model_classes table is the truth
 CLASS_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,31}\Z")
 # (name, default api_base, conventional key NAME, sort): the providers kiko_lite.providers supports, with the

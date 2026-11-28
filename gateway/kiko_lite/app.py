@@ -864,9 +864,12 @@ class _Gateway:
         listing = getattr(self.resolver, "list_models", None)
         ids = list(listing()) if callable(listing) else []
         limits = getattr(self.resolver, "model_limits", None)
+        meta = getattr(self.resolver, "model_meta", None)
         data = []
         for i in ids:
             item: dict[str, Any] = {"id": i, "object": "model", "created": 0, "owned_by": "kiko"}
+            if callable(meta):
+                item.update(meta(i))  # v13: owned_by = the backend, kiko_backend / kiko_upstream / kiko_alias
             ctx, out = limits(i) if callable(limits) else (None, None)
             if ctx:  # OpenAI-style / Anthropic-style names; absent when unknown (clients then use their default)
                 item["context_length"] = item["max_input_tokens"] = ctx

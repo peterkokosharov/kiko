@@ -6,7 +6,7 @@
 
 * ``map_row``      kiko-full ``models`` row (LiteLLM style provider string) -> kiko-lite provider table entry
 * ``Catalog``      short-TTL cached snapshot of models / aliases / settings (CLI edits reach a running server)
-* ``DBResolver``   ``ModelResolver``: DB alias globs -> class routing -> ``ANTHROPIC_DEFAULT_*_MODEL`` -> direct name
+* ``DBResolver``   ``ModelResolver`` (v13): alias -> full id ``<backend>/<upstream>`` -> globs, class routing, direct
 * ``DBProviders``  provider table for ``build_app``: the static ``PROVIDERS`` plus one entry per DB row, so the
                    API key NAME of each row (``api_key_env``) is what the gateway looks up
 * ``BillingWriter`` the ``on_result`` hook: one ``billing`` row per request (failures too, cost 0)
@@ -32,6 +32,7 @@ from urllib.parse import urlsplit
 from kikolib import config as kconfig
 from . import app as lite
 from . import prices
+from . import backends as B
 from . import providers as ptable
 from .db import DEFAULT_CLASSES, Database, check_timeout, now_iso
 from .health import HealthProber
@@ -255,12 +256,37 @@ class ModelInfo:
     pname: str  # key in the provider table handed to the gateway
     mapped: Mapped | None
     error: str | None
+    backend: dict[str, Any] | None = None  # the v13 backend row (None: a legacy row without one)
+
+    @property
+    def profile(self) -> str | None:
+        return (self.backend or {}).get("profile")
+
+    @property
+    def confidential(self) -> bool:
+        """``confidential_ok`` of the row, else of its backend (default yes)."""
+        own = self.row.get("confidential_ok")
+        if own is not None:
+            return bool(own)
+        b = self.backend
+        return True if b is None or b.get("confidential_ok") is None else bool(b.get("confidential_ok"))
+
+    @property
+    def full_id(self) -> str | None:
+        return B.full_id(self.row.get("backend") if self.backend else None, self.row.get("upstream_model"))
+
+    def live(self) -> bool:
+        """Enabled, mappable, and its backend (if any) enabled."""
+        return bool(self.mapped and self.row["enabled"] and (self.backend is None or self.backend.get("enabled")))
 
 
 def has_role(info: "ModelInfo", cls: str) -> bool:
     """True when the model serves class ``cls``: any of its roles (``roles``, primary first), or its ``model_class``
     for a row read without roles."""
     return cls in info.row.get("roles", (info.row["model_class"],))
+
+
+_RANK = {"ok": 0, "unknown": 1}
 
 
 @dataclass
@@ -271,21 +297,41 @@ class Snapshot:
     by_alias: dict[str, ModelInfo]
     by_pname: dict[str, ModelInfo]
     classes: tuple[tuple[str, str], ...] = tuple((n, k) for n, k, _, _ in DEFAULT_CLASSES)  # (name, keyword)
+    backends: dict[str, dict[str, Any]] = field(default_factory=dict)
+    by_lower: dict[str, ModelInfo] = field(default_factory=dict)  # alias.strip().lower() -> first row
+    by_full: dict[str, list[ModelInfo]] = field(default_factory=dict)  # "<backend>/<upstream>" -> rows
 
-    def best(self, cls: str) -> ModelInfo | None:
-        """Best enabled, mappable model of a class: status ok first, then unknown, by priority then id."""
-        for status in ("ok", "unknown"):
-            hits = [m for m in self.models if m.mapped and m.row["enabled"] and has_role(m, cls)
-                    and m.row["status"] == status]
-            if hits:
-                return min(hits, key=lambda m: (m.row["priority"], m.row["id"]))
-        return None
+    def active(self, vendor: str) -> str | None:
+        return self.settings.get(B.ACTIVE_KEY.format(vendor=vendor)) or None
+
+    def account_ok(self, m: ModelInfo) -> bool:
+        """For a vendor's rows (its backends are its accounts) only the active account is an automatic candidate."""
+        vendor = (m.backend or {}).get("vendor")
+        if not vendor:
+            return True
+        active = self.active(vendor)
+        return active is None or active == m.backend.get("name")  # type: ignore[union-attr]
 
     def ranked(self, cls: str) -> list[ModelInfo]:
-        """All enabled, mappable models of a class, best first: ok, unknown, then error; priority, id inside."""
-        rank = {"ok": 0, "unknown": 1}
-        hits = [m for m in self.models if m.mapped and m.row["enabled"] and has_role(m, cls)]
-        return sorted(hits, key=lambda m: (rank.get(m.row["status"], 2), m.row["priority"], m.row["id"]))
+        """Automatic candidates of a class, best first (sec. 2.2): enabled, mappable, backend enabled, only the
+        active account of a vendor; a row of a ``down`` backend goes to the end; then ok, unknown, error; priority,
+        id. FREE rows are candidates only for REVIEWER or when no other profile has one (a pure FREE setup keeps
+        working); the chain keeps only rows of the best candidate's profile, and a WORK chain only confidential
+        rows."""
+        hits = [m for m in self.models if m.live() and has_role(m, cls) and self.account_ok(m)
+                and not (m.profile == "WORK" and not m.confidential)]
+        hits.sort(key=lambda m: (int((m.backend or {}).get("status") == "down"), _RANK.get(m.row["status"], 2),
+                                 m.row["priority"], m.row["id"]))
+        if cls != B.REVIEWER[0] and any(m.profile != "FREE" for m in hits):
+            hits = [m for m in hits if m.profile != "FREE"]  # no automatic fallback into FREE (used explicitly)
+        if not hits:
+            return []
+        profile = hits[0].profile
+        return [m for m in hits if m.profile == profile]
+
+    def best(self, cls: str) -> ModelInfo | None:
+        """The first automatic candidate of a class whose status is ok or unknown (see ``ranked``)."""
+        return next((m for m in self.ranked(cls) if m.row["status"] in ("ok", "unknown")), None)
 
 
 class Catalog:
@@ -323,26 +369,37 @@ class Catalog:
         return None if self.config_env is None else kconfig.load_config(self.config_env)
 
     def _load(self) -> Snapshot:
+        from .keys import effective_key_ref, ref_profile  # late: keys imports resolver lazily
         infos = []
         seen: dict[str, str] = {}
         custom = custom_provider_names(self.db)
+        backends = {b["name"]: b for b in self.db.list_backends()}
         for row in self.db.models():
             pname = f"db/{row['alias'].strip().lower()}"  # the provider table lower-cases names
+            b = backends.get(row.get("backend") or "")
             try:
                 if pname in seen:
                     raise MappingError(f"alias differs only in case from '{seen[pname]}'")
                 seen[pname] = row["alias"]
                 mapped, err = map_row(row, custom), None
+                ref = effective_key_ref(row, b.get("key_ref") if b else None)
+                if ref is not None and ref_profile(ref):  # a path ref: the gateway looks it up by its full path
+                    mapped = Mapped(mapped.provider, mapped.model_id, {**mapped.entry, "key_names": [ref]})
             except MappingError as e:
                 mapped, err = None, str(e)
-            infos.append(ModelInfo(row, pname, mapped, err))
+            infos.append(ModelInfo(row, pname, mapped, err, b))
         by_pname: dict[str, ModelInfo] = {}
+        by_lower: dict[str, ModelInfo] = {}
+        by_full: dict[str, list[ModelInfo]] = {}
         for i in infos:  # first row wins, in the same order as the collision check above
             by_pname.setdefault(i.pname, i)
+            by_lower.setdefault(i.row["alias"].strip().lower(), i)
+            if i.full_id:
+                by_full.setdefault(i.full_id, []).append(i)
         classes = tuple((c["name"], c["keyword"]) for c in self.db.classes())
         return Snapshot(self.db.aliases(), (kconfig.overlay_settings(self.db.settings()) if self.config_env is None
-                         else kconfig.overlay_settings(self.db.settings(), self.toml())), infos, {i.row["alias"]: i for i in infos}, by_pname,
-                        classes)
+                         else kconfig.overlay_settings(self.db.settings(), self.toml())), infos,
+                        {i.row["alias"]: i for i in infos}, by_pname, classes, backends, by_lower, by_full)
 
 
 class DBProviders(Mapping[str, Mapping[str, Any]]):
@@ -366,79 +423,152 @@ class DBProviders(Mapping[str, Mapping[str, Any]]):
         return sum(1 for _ in self)
 
 
+def _err(status: int, code: str, text: str) -> lite.HTTPError:
+    """A routing error in both shapes the fronts translate (``code: text`` in the message)."""
+    kind = {404: "not_found_error", 409: "invalid_request_error", 503: "api_error"}.get(status, "api_error")
+    return lite.HTTPError(status, kind, f"{code}: {text}"[:300])
+
+
 class DBResolver:
-    """``ModelResolver`` over the DB; same order as kiko-full ``_resolve_model_alias`` (and ``SimpleResolver``)."""
+    """``ModelResolver`` over the DB (schema v13, docs/design/2026-11-28-backends-and-routing.md sec. 2), first hit
+    wins:
+
+    1. alias (exact, then case-insensitive); an account alias (``backends.ACCOUNT_ALIASES``) on a vendor backend
+       follows ``account.active.<vendor>`` (the row with the same upstream on that backend, else 404
+       ``model_not_on_active_account``);
+    2. full id ``<backend>/<upstream>`` when the first part is a known backend: that backend only, never falling
+       through (a built-in provider backend keeps the static ``provider/model`` form of its own provider); full ids
+       ignore the account switch and the profile rules (an explicit choice);
+    3. legacy: alias globs, class keywords (automatic routing: profile-pure chains, ``Snapshot.ranked``), the static
+       direct ``provider/model`` form. ``ANTHROPIC_DEFAULT_<CLASS>_MODEL`` is no longer read (doctor
+       ``env_default_ignored``)."""
 
     def __init__(self, catalog: Catalog, env: Mapping[str, str] | None = None) -> None:
         self.catalog = catalog
-        self.env = os.environ if env is None else env
+        self.env = os.environ if env is None else env  # kept for callers; v13 reads no routing variable from it
 
     @staticmethod
-    def _named(snap: Snapshot, name: str) -> tuple[str, str] | None:
-        """An enabled DB model alias, else the direct ``provider/model-id`` form of the static table."""
-        info = snap.by_alias.get(name)
-        if info is not None:
-            return (info.pname, info.mapped.model_id) if info.mapped and info.row["enabled"] else None
-        return lite.split_target(name)
+    def _target(info: ModelInfo) -> tuple[str, str]:
+        assert info.mapped is not None
+        return info.pname, info.mapped.model_id
 
-    def __call__(self, model: str) -> tuple[str, str] | None:
+    def _alias(self, snap: Snapshot, info: ModelInfo) -> list[tuple[str, str]]:
+        if not (info.mapped and info.row["enabled"]):
+            return []
+        b = info.backend
+        if b is not None and not b.get("enabled"):
+            raise _err(409, "backend_disabled", f"backend {b['name']} is disabled")
+        vendor = (b or {}).get("vendor")
+        if vendor and info.row["alias"].strip().lower() in B.ACCOUNT_ALIASES.get(vendor, ()):
+            active = snap.active(vendor)
+            if active and active != b["name"]:  # type: ignore[index]
+                ab = snap.backends.get(active)
+                if ab is None or not ab.get("enabled"):
+                    raise _err(409, "backend_disabled", f"the active {vendor} account {active} is disabled")
+                hits = [m for m in snap.models if m.backend is not None and m.backend["name"] == active
+                        and m.row.get("upstream_model") == info.row.get("upstream_model") and m.live()]
+                if not hits:
+                    raise _err(404, "model_not_on_active_account",
+                               f"{info.row['alias']}: the active {vendor} account {active} has no "
+                               f"{info.row.get('upstream_model')}")
+                info = min(hits, key=lambda m: (m.row["priority"], m.row["id"]))
+        return [self._target(info)]
+
+    def _full(self, snap: Snapshot, b: Mapping[str, Any], upstream: str, model: str) -> list[tuple[str, str]]:
+        if not b.get("enabled"):
+            raise _err(409, "backend_disabled", f"backend {b['name']} is disabled")
+        rows = [m for m in snap.by_full.get(f"{b['name']}/{upstream}", []) if m.mapped and m.row["enabled"]]
+        if rows:
+            return [self._target(min(rows, key=lambda m: (m.row["priority"], m.row["id"])))]
+        if b.get("kind") == "provider" and b.get("provider_type") == b["name"]:
+            hit = lite.split_target(f"{b['name']}/{upstream}")  # the built-in provider itself, as before v13
+            if hit is not None:
+                return [hit]
+        raise _err(404, "model_not_found", f"{model[:100]} (backend {b['name']} has no enabled model {upstream[:80]})")
+
+    def _named(self, snap: Snapshot, name: str) -> list[tuple[str, str]]:
+        """An alias glob's target: an alias (rules of step 1), else the direct ``provider/model`` form."""
+        info = snap.by_alias.get(name) or snap.by_lower.get(name.strip().lower())
+        if info is not None:
+            return self._alias(snap, info)
+        hit = lite.split_target(name)
+        return [hit] if hit else []
+
+    def resolve(self, model: str) -> list[tuple[str, str]]:
+        """Ordered targets for ``model`` (failover order for a class), [] = unknown; ``HTTPError`` for a known
+        backend that cannot serve it (404 / 409)."""
         snap = self.catalog.snapshot()
+        info = snap.by_alias.get(model) or snap.by_lower.get(model.strip().lower())
+        if info is not None:
+            return self._alias(snap, info)
+        prefix, sep, rest = model.partition("/")
+        if sep and prefix in snap.backends:
+            return self._full(snap, snap.backends[prefix], rest, model)
         for glob, target in snap.aliases:
             if fnmatch.fnmatchcase(model, glob):
                 return self._named(snap, target)
         ml = model.lower()
         for name, kw in snap.classes:
             if kw in ml:
-                best = snap.best(name)
-                if best is not None and best.mapped is not None:
-                    return best.pname, best.mapped.model_id
-                break  # class matched but no usable model: fall through to the env var
-        for name, kw in snap.classes:
-            if kw in ml and self.env.get(f"ANTHROPIC_DEFAULT_{name}_MODEL"):
-                return self._named(snap, self.env[f"ANTHROPIC_DEFAULT_{name}_MODEL"])
-        return self._named(snap, model)
+                rows = snap.ranked(name)
+                if rows:
+                    ranked = [self._target(m) for m in rows]
+                    if all(m.row["status"] == "error" for m in rows):
+                        one = lite.split_target(model)  # a direct name may work while the class models are down
+                        if one and one not in ranked:
+                            ranked.insert(0, one)
+                    return ranked
+                break  # class matched but no usable model: the direct name (the env rule is gone in v13)
+        hit = lite.split_target(model)
+        return [hit] if hit else []
+
+    def __call__(self, model: str) -> tuple[str, str] | None:
+        hits = self.resolve(model)
+        return hits[0] if hits else None
+
+    def candidates(self, model: str) -> list[tuple[str, str]]:
+        """Ordered targets for the gateway's failover (see ``resolve``)."""
+        return self.resolve(model)
+
+    def _quiet(self, model: str) -> tuple[str, str] | None:
+        try:
+            return self(model)
+        except lite.HTTPError:
+            return None
 
     def list_models(self) -> list[str]:
-        """Ids a client may ask for (``GET /v1/models``): enabled, mappable DB aliases, alias globs without
-        wildcards and the class keywords, each only when it resolves (so every listed id works)."""
+        """Ids a client may ask for (``GET /v1/models``): every alias and full id of an enabled row on an enabled
+        backend, the alias globs without wildcards and the class keywords, each only when it resolves."""
         snap = self.catalog.snapshot()
-        names = [m.row["alias"] for m in snap.models if m.mapped and m.row["enabled"]]
+        names = [m.row["alias"] for m in snap.models if m.live()]
+        names += [m.full_id for m in snap.models if m.live() and m.full_id]  # type: ignore[misc]
         names += [g for g, _ in snap.aliases if not any(c in g for c in "*?[")]
         names += [kw for _, kw in snap.classes]
         seen: dict[str, None] = {}
         for n in names:
-            if n not in seen and self(n) is not None:
+            if n not in seen and self._quiet(n) is not None:
                 seen[n] = None
         return list(seen)
 
     def model_limits(self, model: str) -> tuple[int | None, int | None]:
         """(context window, max output) in tokens of what ``model`` resolves to; None = unknown."""
         snap = self.catalog.snapshot()
-        hit = self(model)
+        hit = self._quiet(model)
         info = snap.by_pname.get(hit[0]) if hit else None
         if info is None:
             return None, None
         return info.row.get("context_window"), info.row.get("max_output")
 
-    def candidates(self, model: str) -> list[tuple[str, str]]:
-        """Ordered targets for the gateway's failover: for a class name every enabled model of the class (ok,
-        unknown, then error; priority inside), else the single ``__call__`` target (aliases, env, direct)."""
+    def model_meta(self, model: str) -> dict[str, Any]:
+        """Extra ``GET /v1/models`` fields: ``owned_by`` = the backend, ``kiko_backend``, ``kiko_upstream``,
+        ``kiko_alias`` of what ``model`` resolves to (empty for a static or unknown target)."""
         snap = self.catalog.snapshot()
-        if not any(fnmatch.fnmatchcase(model, glob) for glob, _ in snap.aliases):
-            ml = model.lower()
-            for name, kw in snap.classes:
-                if kw in ml:
-                    rows = [m for m in snap.ranked(name) if m.mapped]
-                    ranked = [(m.pname, m.mapped.model_id) for m in rows]
-                    if ranked:
-                        if all(m.row["status"] == "error" for m in rows):
-                            one = self(model)  # env / direct name: may work while the class models are down
-                            if one and one not in ranked:
-                                ranked.insert(0, one)  # before the error rows
-                        return ranked
-                    break
-        one = self(model)
-        return [one] if one else []
+        hit = self._quiet(model)
+        info = snap.by_pname.get(hit[0]) if hit else None
+        if info is None or info.backend is None:
+            return {}
+        return {"owned_by": info.backend["name"], "kiko_backend": info.backend["name"],
+                "kiko_upstream": info.row.get("upstream_model"), "kiko_alias": info.row["alias"]}
 
 
 def status_hook(db: Database, catalog: Catalog) -> Callable[[str, bool], None]:
@@ -685,6 +815,9 @@ def build_db_app(db: Database, master_key: str | None, *, secret: Callable[[str]
                  config_env: Mapping[str, str] | None = None, **kw: Any) -> Any:
     """The kiko-lite app wired to ``db`` (resolver, provider table, billing, cap). ``kw`` goes to ``build_app``.
     ``config_env`` names the config dir whose kiko.toml is read (see ``Catalog``); None = the process one."""
+    from .keys import path_secret  # key refs /<profile>/NAME are looked up by their full path
+    if secret is not None:
+        secret = path_secret(secret)
     catalog = Catalog(db, ttl, config_env=config_env)
     hook = status_hook(db, catalog)
     results = AsyncWriter(BillingWriter(db, catalog))  # ``serve`` starts it; until then it writes inline
