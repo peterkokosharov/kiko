@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "kt_json.h"
 #include "kt_util.h"
@@ -19,6 +20,12 @@ typedef struct {
     int    nroles0;
     unsigned char *sel;     /* nclasses flags: the current selection */
     char  *text;            /* cached roles text */
+    char  *key_ref, *key_hint;   /* never a key value */
+    int    key_present;
+    char  *ping_at, *ping_err;   /* last ping: ISO time ("" none), error text */
+    int    ping_ok;              /* -1 never, 0 failed, 1 ok */
+    int    ping_ms;              /* -1 unknown */
+    int    pinging;
 } row_t;
 
 struct kt_edit {
@@ -76,6 +83,7 @@ static void row_free(row_t *r)
     for (i = 0; i < r->nroles0; i++) free(r->roles0[i]);
     free(r->roles0);
     free(r->name); free(r->status); free(r->context); free(r->maxout); free(r->sel); free(r->text);
+    free(r->key_ref); free(r->key_hint); free(r->ping_at); free(r->ping_err);
     memset(r, 0, sizeof *r);
 }
 
@@ -198,6 +206,13 @@ static void kept_free(kept_t *k, int n)
     free(k);
 }
 
+static void names_free(char **v, int n)
+{
+    int i;
+    for (i = 0; i < n; i++) free(v[i]);
+    free(v);
+}
+
 /* Builds the row's stored data from one JSON model; roles0 = the "class" (primary) first, then "roles". */
 static int row_from_json(kt_edit *e, row_t *r, const kt_json *m)
 {
@@ -218,8 +233,17 @@ static int row_from_json(kt_edit *e, row_t *r, const kt_json *m)
                   kt_json_number(kt_json_get(m, "max_output"), 0.0), buf, sizeof buf);
     r->maxout = kt_strdup(buf);
     r->enabled0 = r->enabled = kt_json_bool(kt_json_get(m, "enabled"), 0);
+    r->key_ref = kt_strdup(kt_json_string(kt_json_get(m, "key_ref"), ""));
+    r->key_hint = kt_strdup(kt_json_string(kt_json_get(m, "key_hint"), ""));
+    r->key_present = kt_json_bool(kt_json_get(m, "key_present"), 0);
+    r->ping_at = kt_strdup(kt_json_string(kt_json_get(m, "last_ping_at"), ""));
+    r->ping_err = kt_strdup(kt_json_string(kt_json_get(m, "last_ping_error"), ""));
+    r->ping_ok = kt_json_is_bool(kt_json_get(m, "last_ping_ok")) ? kt_json_bool(kt_json_get(m, "last_ping_ok"), 0) : -1;
+    r->ping_ms = kt_json_is_number(kt_json_get(m, "last_ping_ms"))
+                 ? (int)kt_json_number(kt_json_get(m, "last_ping_ms"), 0.0) : -1;
     r->roles0 = (char **)calloc(n + 2, sizeof *r->roles0);
-    if (!r->name || !r->status || !r->context || !r->maxout || !r->roles0) { row_free(r); return -1; }
+    if (!r->name || !r->status || !r->context || !r->maxout || !r->roles0 || !r->key_ref || !r->key_hint
+        || !r->ping_at || !r->ping_err) { row_free(r); return -1; }
     if (safe_name(cls, 0) && add_class(e, cls) >= 0 && (r->roles0[r->nroles0] = kt_strdup(cls)) != NULL) r->nroles0++;
     for (i = 0; i < n; i++) {
         const char *s = kt_json_string(kt_json_at(roles, i), "");
@@ -232,7 +256,8 @@ static int row_from_json(kt_edit *e, row_t *r, const kt_json *m)
 int kt_edit_load(kt_edit *e, const struct cJSON *models, const struct cJSON *classes)
 {
     kept_t *kept = NULL;
-    int nkept = 0, i, c, k = 0;
+    char **pinging = NULL;
+    int nkept = 0, npinging = 0, i, c, k = 0;
     size_t m, nm;
     row_t *nr;
 
@@ -259,6 +284,12 @@ int kt_edit_load(kt_edit *e, const struct cJSON *models, const struct cJSON *cla
         nkept++;
     }
 
+    /* a running Ping survives the reload (by name; kept[] holds only edited rows, so a second list) */
+    pinging = (char **)calloc((size_t)(e->nrows ? e->nrows : 1), sizeof *pinging);
+    if (!pinging) { kept_free(kept, nkept); return -1; }
+    for (i = 0; i < e->nrows; i++)
+        if (e->rows[i].pinging && (pinging[npinging] = kt_strdup(e->rows[i].name)) != NULL) npinging++;
+
     /* 2. the new class list, then the new rows (a row may add a class the list does not know) */
     for (i = 0; i < e->nrows; i++) row_free(&e->rows[i]);
     free(e->rows);
@@ -271,9 +302,14 @@ int kt_edit_load(kt_edit *e, const struct cJSON *models, const struct cJSON *cla
     }
     nm = kt_json_count(models);
     nr = (row_t *)calloc(nm ? nm : 1, sizeof *nr);
-    if (!nr) { kept_free(kept, nkept); return -1; }
+    if (!nr) { kept_free(kept, nkept); names_free(pinging, npinging); return -1; }
     for (m = 0; m < nm; m++)
-        if (row_from_json(e, &nr[k], kt_json_at(models, m)) == 0) k++;
+        if (row_from_json(e, &nr[k], kt_json_at(models, m)) == 0) {
+            for (i = 0; i < npinging; i++)
+                if (strcmp(pinging[i], nr[k].name) == 0) nr[k].pinging = 1;
+            k++;
+        }
+    names_free(pinging, npinging);
 
     /* 3. selections: the stored roles, or the kept edit of the same model */
     for (i = 0; i < k; i++) {
@@ -356,6 +392,232 @@ int kt_edit_dirty_count(const kt_edit *e)
 
 const char *kt_edit_status(const kt_edit *e) { return e ? e->status : ""; }
 int         kt_edit_busy(const kt_edit *e) { return e ? e->busy : 0; }
+
+/* ---------------------------------------------------------------- key and ping columns */
+
+int kt_edit_find(const kt_edit *e, const char *name)
+{
+    int i;
+    for (i = 0; e && name && i < e->nrows; i++)
+        if (strcmp(e->rows[i].name, name) == 0) return i;
+    return -1;
+}
+
+const char *kt_edit_key_ref(const kt_edit *e, int row)
+{
+    const row_t *r = row_at(e, row);
+    return (r && r->key_ref) ? r->key_ref : "";
+}
+
+const char *kt_edit_key_text(const kt_edit *e, int row)
+{
+    const char *k = kt_edit_key_ref(e, row);
+    return k[0] ? k : "no key set";
+}
+
+int kt_edit_key_state(const kt_edit *e, int row)
+{
+    const row_t *r = row_at(e, row);
+    if (!r || !r->key_ref || !r->key_ref[0]) return KT_KEY_NONE;
+    return r->key_present ? KT_KEY_PRESENT : KT_KEY_MISSING;
+}
+
+const char *kt_edit_key_hint(const kt_edit *e, int row)
+{
+    const row_t *r = row_at(e, row);
+    return (r && r->key_hint) ? r->key_hint : "";
+}
+
+int kt_edit_pinging(const kt_edit *e, int row) { const row_t *r = row_at(e, row); return r ? r->pinging : 0; }
+
+/* days since 1970-01-01 of a proleptic Gregorian date (H. Hinnant's days_from_civil) */
+static long long days_from_civil(long long y, unsigned m, unsigned d)
+{
+    long long era;
+    unsigned yoe, doy, doe;
+    y -= m <= 2;
+    era = (y >= 0 ? y : y - 399) / 400;
+    yoe = (unsigned)(y - era * 400);
+    doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1;
+    doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + (long long)doe - 719468;
+}
+
+static int two(const char *p) { return (p[0] - '0') * 10 + (p[1] - '0'); }
+static int isdig(char c) { return c >= '0' && c <= '9'; }
+
+int kt_edit_parse_iso(const char *iso, long long *epoch)
+{
+    int Y, M, D, h, mi, sec, i, off = 0;
+    const char *p;
+    if (!iso || !epoch || strlen(iso) < 19) return -1;
+    for (i = 0; i < 19; i++) {   /* YYYY-MM-DDTHH:MM:SS */
+        char c = iso[i];
+        if (i == 4 || i == 7) { if (c != '-') return -1; }
+        else if (i == 10) { if (c != 'T' && c != ' ') return -1; }
+        else if (i == 13 || i == 16) { if (c != ':') return -1; }
+        else if (!isdig(c)) return -1;
+    }
+    Y = two(iso) * 100 + two(iso + 2);
+    M = two(iso + 5); D = two(iso + 8); h = two(iso + 11); mi = two(iso + 14); sec = two(iso + 17);
+    if (M < 1 || M > 12 || D < 1 || D > 31 || h > 23 || mi > 59 || sec > 60) return -1;
+    p = iso + 19;
+    if (*p == '.') { p++; while (isdig(*p)) p++; }
+    if (*p == 'Z' || *p == 'z') p++;
+    else if (*p == '+' || *p == '-') {
+        int sign = *p == '-' ? -1 : 1;
+        if (!isdig(p[1]) || !isdig(p[2])) return -1;
+        off = two(p + 1) * 60;
+        p += 3;
+        if (*p == ':') p++;
+        if (isdig(p[0]) && isdig(p[1])) { off += two(p); p += 2; }
+        off *= sign;
+    }
+    if (*p != '\0') return -1;
+    *epoch = days_from_civil(Y, (unsigned)M, (unsigned)D) * 86400LL + h * 3600LL + mi * 60LL + sec - off * 60LL;
+    return 0;
+}
+
+static int local_tm(long long t, struct tm *out)
+{
+    time_t tt = (time_t)t;
+#ifdef _WIN32
+    return localtime_s(out, &tt) == 0 ? 0 : -1;
+#else
+    return localtime_r(&tt, out) ? 0 : -1;
+#endif
+}
+
+void kt_edit_fmt_clock(const char *iso, long long now, char *buf, size_t sz)
+{
+    long long t;
+    struct tm a, b;
+    if (!buf || sz == 0) return;
+    if (!iso || !iso[0]) { snprintf(buf, sz, "never"); return; }
+    if (kt_edit_parse_iso(iso, &t) != 0 || local_tm(t, &a) != 0 || local_tm(now, &b) != 0) {
+        snprintf(buf, sz, "?");
+        return;
+    }
+    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) snprintf(buf, sz, "%02d:%02d", a.tm_hour, a.tm_min);
+    else snprintf(buf, sz, "%04d-%02d-%02d %02d:%02d", a.tm_year + 1900, a.tm_mon + 1, a.tm_mday, a.tm_hour, a.tm_min);
+}
+
+static int never_pinged(const row_t *r) { return !r->ping_at || !r->ping_at[0] || r->ping_ok < 0; }
+
+void kt_edit_last_check(const kt_edit *e, int row, char *buf, size_t sz)
+{
+    const row_t *r = row_at(e, row);
+    char clock[32];
+    if (!buf || sz == 0) return;
+    if (!r) { buf[0] = '\0'; return; }
+    if (r->pinging) { snprintf(buf, sz, "pinging..."); return; }
+    if (never_pinged(r)) { snprintf(buf, sz, "never"); return; }
+    kt_edit_fmt_clock(r->ping_at, (long long)time(NULL), clock, sizeof clock);
+    snprintf(buf, sz, "%s%s", clock, r->ping_ok ? "" : " failed");
+}
+
+void kt_edit_status_reason(const kt_edit *e, int row, char *buf, size_t sz)
+{
+    const row_t *r = row_at(e, row);
+    char clock[32];
+    if (!buf || sz == 0) return;
+    if (!r) { buf[0] = '\0'; return; }
+    if (r->pinging) { snprintf(buf, sz, "pinging... (up to 40 s)"); return; }
+    if (never_pinged(r)) { snprintf(buf, sz, "not checked yet - press Ping"); return; }
+    kt_edit_fmt_clock(r->ping_at, (long long)time(NULL), clock, sizeof clock);
+    if (r->ping_ok && r->ping_ms >= 0) snprintf(buf, sz, "last check %s ok, %d ms", clock, r->ping_ms);
+    else if (r->ping_ok) snprintf(buf, sz, "last check %s ok", clock);
+    else snprintf(buf, sz, "last check %s failed: %s", clock, (r->ping_err && r->ping_err[0]) ? r->ping_err : "no answer");
+}
+
+int kt_edit_set_pinging(kt_edit *e, int row)
+{
+    row_t *r = row_at(e, row);
+    char buf[160];
+    if (!r || r->pinging) return -1;
+    r->pinging = 1;
+    snprintf(buf, sizeof buf, "%s: pinging... (up to 40 s)", r->name);
+    set_status(e, buf);
+    return 0;
+}
+
+static void replace_str(char **dst, const char *src)
+{
+    char *d = kt_strdup(src ? src : "");
+    if (!d) return;
+    free(*dst);
+    *dst = d;
+}
+
+void kt_edit_ping_done(kt_edit *e, const char *name, const struct cJSON *reply, int http_status,
+                       const char *code, const char *message)
+{
+    row_t *r;
+    char buf[320];
+    if (!e || !name) return;
+    r = row_at(e, kt_edit_find(e, name));
+    if (r) r->pinging = 0;
+    if (reply) {
+        int ok = kt_json_bool(kt_json_get(reply, "ok"), 0);
+        const kt_json *ms = kt_json_get(reply, "ms");
+        const char *err = kt_json_string(kt_json_get(reply, "error"), "");
+        if (r) {
+            replace_str(&r->ping_at, kt_json_string(kt_json_get(reply, "at"), ""));
+            replace_str(&r->ping_err, ok ? "" : err);
+            r->ping_ok = ok;
+            r->ping_ms = kt_json_is_number(ms) ? (int)kt_json_number(ms, 0.0) : -1;
+        }
+        if (ok && kt_json_is_number(ms)) snprintf(buf, sizeof buf, "%s: ping ok, %d ms", name, (int)kt_json_number(ms, 0.0));
+        else if (ok) snprintf(buf, sizeof buf, "%s: ping ok", name);
+        else snprintf(buf, sizeof buf, "%s: ping failed - %s", name, err[0] ? err : "no answer");
+    } else if (http_status == 409 && code && strcmp(code, "cap_reached") == 0) {
+        snprintf(buf, sizeof buf, "%s: not pinged - the monthly cap is reached (nothing was sent)", name);
+    } else {
+        snprintf(buf, sizeof buf, "%s: ping error - %s", name, (message && message[0]) ? message : "no answer");
+    }
+    set_status(e, buf);
+}
+
+static int name_char(char c, int first)
+{
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_') return 1;
+    return !first && c >= '0' && c <= '9';
+}
+
+int kt_edit_check_key_ref(const char *text, char *norm, size_t nsz, char *err, size_t esz)
+{
+    static const char *const sources[] = { "env", "keystore", "dotenv" };
+    static const char bad_name[] = "that is not a valid NAME (letters, digits, _; at most 64; it must not be the key value)";
+    const char *s, *end, *colon, *name;
+    size_t len, i, nlen;
+    char dummy[4];
+    if (!err || esz == 0) { err = dummy; esz = sizeof dummy; }
+    err[0] = '\0';
+    if (norm && nsz) norm[0] = '\0';
+    s = text ? text : "";
+    while (*s == ' ' || *s == '\t') s++;
+    end = s + strlen(s);
+    while (end > s && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' || end[-1] == '\n')) end--;
+    len = (size_t)(end - s);
+    if (len == 0) { snprintf(err, esz, "type the key NAME (not the key itself)"); return -1; }
+    colon = (const char *)memchr(s, ':', len);
+    name = s;
+    if (colon) {
+        int known = 0;
+        for (i = 0; i < sizeof sources / sizeof sources[0]; i++)
+            if ((size_t)(colon - s) == strlen(sources[i]) && strncmp(s, sources[i], strlen(sources[i])) == 0) known = 1;
+        if (!known) { snprintf(err, esz, "the source must be env:, keystore:, dotenv: or none (the NAME alone)"); return -1; }
+        name = colon + 1;
+    }
+    nlen = (size_t)(end - name);
+    if (nlen == 0 || nlen > 64) { snprintf(err, esz, "%s", bad_name); return -1; }
+    for (i = 0; i < nlen; i++)
+        if (!name_char(name[i], i == 0)) { snprintf(err, esz, "%s", bad_name); return -1; }
+    if (!norm || len >= nsz) { snprintf(err, esz, "too long"); return -1; }
+    memcpy(norm, s, len);
+    norm[len] = '\0';
+    return 0;
+}
 
 /* ---------------------------------------------------------------- edits */
 

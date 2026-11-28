@@ -54,6 +54,37 @@ int         kt_edit_dirty_count(const kt_edit *e);   /* rows with an unsaved edi
 const char *kt_edit_status(const kt_edit *e);
 int         kt_edit_busy(const kt_edit *e);          /* a save is running: the view disables its controls */
 
+/* ---- key and ping columns (GET /kiko/v1/models: key_ref, key_present, key_hint, last_ping_*) ----
+ * Never a key value: key_ref is where the key lives ("keystore:NAME", "env:NAME", "dotenv:NAME" or a bare NAME),
+ * key_hint is the short tail the server chooses to show. */
+enum { KT_KEY_NONE = 0, KT_KEY_PRESENT = 1, KT_KEY_MISSING = 2 };
+int         kt_edit_find(const kt_edit *e, const char *name);          /* row of a model, -1 when not listed */
+const char *kt_edit_key_ref(const kt_edit *e, int row);                 /* "" when the model has none */
+const char *kt_edit_key_text(const kt_edit *e, int row);                /* key_ref, or "no key set" */
+int         kt_edit_key_state(const kt_edit *e, int row);               /* KT_KEY_* */
+const char *kt_edit_key_hint(const kt_edit *e, int row);                /* "" or the server's hint */
+int         kt_edit_pinging(const kt_edit *e, int row);                 /* a Ping of this row is running */
+/* "Last check" cell: "pinging...", "never", "12:00" (today), "2026-11-27 12:00", with " failed" after a failed ping */
+void        kt_edit_last_check(const kt_edit *e, int row, char *buf, size_t sz);
+/* Why the status is what it is, for the tooltip and the line under the table:
+ * "not checked yet - press Ping", "last check 12:00 failed: <error>", "last check 12:00 ok, 340 ms", "pinging..." */
+void        kt_edit_status_reason(const kt_edit *e, int row, char *buf, size_t sz);
+/* Marks a row as pinging (the presenter then runs the call).  0 = marked; -1 = bad row or already pinging. */
+int         kt_edit_set_pinging(kt_edit *e, int row);
+/* The result of POST /kiko/v1/models/{name}/ping: reply = the JSON object of an HTTP 200 ({"name","ok","ms","error",
+ * "at"}), or NULL with http_status / code / message of the failure (0 / "" / text for a network problem).  Updates
+ * the row's last ping at once (the next reload brings the stored values), clears pinging, sets the status line. */
+void        kt_edit_ping_done(kt_edit *e, const char *name, const struct cJSON *reply, int http_status,
+                              const char *code, const char *message);
+/* Checks a key reference typed by the user (same rule as the server: [env:|keystore:|dotenv:]NAME, NAME =
+ * [A-Za-z_][A-Za-z0-9_]{0,63}).  0 = ok and norm = the trimmed text; -1 = err says why (never repeats the text). */
+int         kt_edit_check_key_ref(const char *text, char *norm, size_t nsz, char *err, size_t esz);
+
+/* helpers, exported for the tests */
+int  kt_edit_parse_iso(const char *iso, long long *epoch);   /* ISO 8601 with offset -> UTC seconds; -1 on junk */
+/* "HH:MM" when iso is on the same local day as now, else "YYYY-MM-DD HH:MM"; "never" for NULL/""; "?" for junk */
+void kt_edit_fmt_clock(const char *iso, long long now, char *buf, size_t sz);
+
 /* ---- edits (user actions) ---- */
 void kt_edit_set_enabled(kt_edit *e, int row, int on);
 /* Tick / untick class c in a row.  0 = taken; -1 = refused (the last role stays; the status line says why). */

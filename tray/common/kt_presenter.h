@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Author: Peter Kokosharov <peter.kokosharov@gmail.com>
- * AI models: unknown (before 2026-11-24)
+ * AI models: unknown (before 2026-11-24), claude-opus-5-5
  * kt_presenter.h - the GUI-neutral brain of the tray: owns the menu, polls kiko's state, builds the
  * dialog contents, and runs every blocking call (HTTP, service control) on worker threads.
  *
@@ -72,6 +72,7 @@ void     kt_presenter_poll_now(kt_presenter *p);                         /* queu
 #define KT_ID_STATUS   "status"
 #define KT_ID_LOGS     "logs"
 #define KT_ID_MODELS   "models"
+#define KT_ID_EXCHANGE "exchange"
 #define KT_ID_CLASSES  "classes"
 #define KT_ID_KEYS     "keys"
 #define KT_ID_COSTS    "costs"

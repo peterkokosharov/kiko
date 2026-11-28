@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "kt_edit.h"
+#include "kt_exchange.h"
 #include "kt_json.h"
 #include "kt_mask.h"
 #include "kt_thread.h"
@@ -16,6 +17,11 @@
 
 #define KT_HTTP_TIMEOUT_MS 3000
 #define KT_ENABLE_TIMEOUT_MS 60000   /* enabling a model pings it first: the server waits up to 40 s */
+#define KT_PING_TIMEOUT_MS 60000     /* POST .../ping: the server waits up to 40 s */
+#define KT_KEYREF_TIMEOUT_MS 15000
+#define KT_EXPORT_TIMEOUT_MS 30000
+#define KT_IMPORT_TIMEOUT_MS 60000
+#define KT_DOCTOR_TIMEOUT_MS 15000
 
 struct kt_presenter {
     kt_view    view;
@@ -32,6 +38,7 @@ struct kt_presenter {
     kt_http_fn http;
 
     kt_worker *worker;
+    kt_worker *ping_worker;   /* pings run here, one after the other, so loads and saves never wait for them */
     kt_thread  poll_th;
     int        poll_started;
     kt_mutex   mu;          /* guards stop and starting_until */
@@ -75,7 +82,7 @@ static const char *state_word(kt_state s)
 
 static void rebuild_menu(kt_presenter *p)
 {
-    kt_menu_item m[20];
+    kt_menu_item m[24];
     char status[64];
     int n = 0;
     int down = p->state == KT_STATE_DOWN;
@@ -93,6 +100,7 @@ static void rebuild_menu(kt_presenter *p)
     ITEM(KT_ID_STATUS, "Status", 1);
     ITEM(KT_ID_LOGS, "Logs", 1);
     ITEM(KT_ID_MODELS, "Models", 1);
+    if (p->view.show_exchange && p->view.exchange_done) ITEM(KT_ID_EXCHANGE, "Export / Import...", 1);
     ITEM(KT_ID_CLASSES, "Model classes", 1);
     ITEM(KT_ID_KEYS, "Keys", 1);
     ITEM(KT_ID_COSTS, "Costs", 1);
@@ -993,6 +1001,354 @@ static void ev_edit_save(void *ctx)
     }
 }
 
+/* ---------------------------------------------------------------- Edit models: Ping and key reference */
+
+typedef struct {
+    kt_presenter *p;
+    char          name[96];
+    kt_json      *reply;      /* HTTP 200: the ping result object */
+    int           status;     /* else: HTTP status (0 = no answer) */
+    char          code[48];
+    char          msg[240];
+} ping_job;
+
+static void ui_ping_done(void *arg)
+{
+    ping_job *j = (ping_job *)arg;
+    kt_presenter *p = j->p;
+    if (p->edit) {
+        kt_edit_ping_done(p->edit, j->name, j->reply, j->status, j->code, j->msg);
+        edit_show(p, 0);
+        if (p->edit_open) edit_request_load(p, 1, 0);   /* the stored values and the server's status */
+    }
+    kt_json_free(j->reply);
+    free(j);
+}
+
+static void ping_run(void *arg)
+{
+    ping_job *j = (ping_job *)arg;
+    kt_presenter *p = j->p;
+    char path[160];
+    kt_http_resp r;
+    int rc, stop;
+
+    kt_mutex_lock(&p->mu);
+    stop = p->stop;
+    kt_mutex_unlock(&p->mu);
+    if (stop) {
+        snprintf(j->msg, sizeof j->msg, "not sent: the tray is closing");
+        post(p, ui_ping_done, j);
+        return;
+    }
+    snprintf(path, sizeof path, "/kiko/v1/models/%s/ping", j->name);
+    memset(&r, 0, sizeof r);
+    rc = http_call_t(p, "POST", path, "{}", &r, KT_PING_TIMEOUT_MS);
+    if (rc == KT_HTTP_ERR_CONNECT) {
+        snprintf(j->msg, sizeof j->msg, "kiko is not running (nothing answers on 127.0.0.1:%d)", p->port);
+    } else if (rc != 0) {
+        snprintf(j->msg, sizeof j->msg, "network error %d (no answer within %d s)", rc, KT_PING_TIMEOUT_MS / 1000);
+    } else {
+        kt_json *js = kt_json_parse(r.body, r.body_len);
+        if (r.status == 200 && js && kt_json_get(js, "ok")) {
+            j->reply = js;
+            js = NULL;
+        } else {
+            const kt_json *err = kt_json_get(js, "error");
+            j->status = r.status;
+            snprintf(j->code, sizeof j->code, "%s", kt_json_string(kt_json_get(err, "code"), ""));
+            if (r.status == 401 || r.status == 403)
+                snprintf(j->msg, sizeof j->msg, "the management API refused the token (token source: %s)",
+                         p->token_source);
+            else
+                snprintf(j->msg, sizeof j->msg, "%s", kt_json_string(kt_json_get(err, "message"), ""));
+            if (!j->msg[0]) snprintf(j->msg, sizeof j->msg, "HTTP %d", r.status);
+        }
+        kt_json_free(js);
+        kt_http_resp_free(&r);
+    }
+    post(p, ui_ping_done, j);
+}
+
+static void ping_drop(void *arg) { free(arg); }
+
+static void ping_start(kt_presenter *p, int row)
+{
+    ping_job *j;
+    const char *name = kt_edit_model_name(p->edit, row);
+    if (!name[0] || strlen(name) >= sizeof j->name || kt_edit_set_pinging(p->edit, row) != 0) return;
+    j = (ping_job *)calloc(1, sizeof *j);
+    if (!j) {
+        kt_edit_ping_done(p->edit, name, NULL, 0, "", "out of memory");
+        return;
+    }
+    j->p = p;
+    snprintf(j->name, sizeof j->name, "%s", name);
+    if (kt_worker_submit(p->ping_worker, ping_run, ping_drop, j) != 0) {
+        kt_edit_ping_done(p->edit, j->name, NULL, 0, "", "not started");
+        free(j);
+    }
+}
+
+static void ev_edit_ping(void *ctx, int row)
+{
+    kt_presenter *p = (kt_presenter *)ctx;
+    int i, n;
+    if (!p->edit) return;
+    if (row >= 0) {
+        ping_start(p, row);
+    } else {
+        n = kt_edit_nmodels(p->edit);
+        for (i = 0; i < n; i++)
+            if (!kt_edit_pinging(p->edit, i)) ping_start(p, i);
+        if (n > 0) {
+            char buf[96];
+            snprintf(buf, sizeof buf, "pinging %d model%s, one after the other (up to 40 s each)...", n, n == 1 ? "" : "s");
+            kt_edit_set_status(p->edit, buf);
+        }
+    }
+    edit_show(p, 0);
+}
+
+typedef struct {
+    kt_presenter *p;
+    char          name[96];
+    char          path[192];
+    char          body[160];
+    int           ok;
+    int           present;
+    char          msg[240];
+} keyref_job;
+
+static void ui_keyref_done(void *arg)
+{
+    keyref_job *j = (keyref_job *)arg;
+    kt_presenter *p = j->p;
+    if (p->edit) {
+        char buf[360];
+        if (j->ok) snprintf(buf, sizeof buf, "%s: key reference set%s", j->name, j->present ? "" : " (no key found under that name yet)");
+        else snprintf(buf, sizeof buf, "%s: key reference not set - %s", j->name, j->msg);
+        kt_edit_set_status(p->edit, buf);
+        edit_show(p, 0);
+        if (p->edit_open) edit_request_load(p, 1, 0);
+    }
+    free(j);
+}
+
+static void keyref_run(void *arg)
+{
+    keyref_job *j = (keyref_job *)arg;
+    kt_json *out = NULL;
+    api_rc rc = api_call_t(j->p, "POST", j->path, j->body, &out, j->msg, sizeof j->msg, KT_KEYREF_TIMEOUT_MS);
+    if (rc == API_OK) {
+        j->ok = 1;
+        j->present = kt_json_bool(kt_json_get(out, "key_present"), 0);
+    } else if (rc != API_ERROR || !j->msg[0]) {
+        kt_sb sb;
+        char *s;
+        kt_sb_init(&sb);
+        problem_text(j->p, rc, j->msg, &sb);
+        s = kt_sb_take(&sb);
+        snprintf(j->msg, sizeof j->msg, "%s", s ? s : "failed");
+        free(s);
+    }
+    kt_json_free(out);
+    post(j->p, ui_keyref_done, j);
+}
+
+static void ev_edit_key_ref(void *ctx, int row, const char *text)
+{
+    kt_presenter *p = (kt_presenter *)ctx;
+    keyref_job *j;
+    char norm[96], err[160], buf[320];
+    const char *name;
+    if (!p->edit) return;
+    name = kt_edit_model_name(p->edit, row);
+    if (!name[0]) return;
+    if (kt_edit_check_key_ref(text, norm, sizeof norm, err, sizeof err) != 0) {
+        snprintf(buf, sizeof buf, "%s: %s", name, err);
+        kt_edit_set_status(p->edit, buf);
+        edit_show(p, 0);
+        return;
+    }
+    if (strcmp(norm, kt_edit_key_ref(p->edit, row)) == 0) return;   /* unchanged: nothing to send */
+    j = (keyref_job *)calloc(1, sizeof *j);
+    if (!j) return;
+    j->p = p;
+    if (snprintf(j->name, sizeof j->name, "%s", name) >= (int)sizeof j->name
+        || snprintf(j->path, sizeof j->path, "/kiko/v1/models/%s/key_ref", name) >= (int)sizeof j->path) {
+        free(j);
+        return;
+    }
+    snprintf(j->body, sizeof j->body, "{\"key_ref\":\"%s\"}", norm);   /* norm = [A-Za-z0-9_:] only */
+    snprintf(buf, sizeof buf, "%s: setting the key reference...", name);
+    kt_edit_set_status(p->edit, buf);
+    edit_show(p, 0);
+    if (kt_worker_submit(p->worker, keyref_run, action_drop, j) != 0) free(j);
+}
+
+/* ---------------------------------------------------------------- Export / Import */
+
+typedef struct {
+    kt_presenter *p;
+    kt_ex_action  action;
+    char          fmt[16];
+    char         *data;       /* request body (PREVIEW / APPLY) */
+    int           retarget, prune;
+    int           ok;
+    int           can_apply;
+    char          msg[400];
+    char         *text;
+    char         *out;        /* EXPORT: the file */
+    size_t        outlen;
+} ex_job;
+
+static void ex_free(ex_job *j)
+{
+    free(j->data);
+    free(j->text);
+    free(j->out);
+    free(j);
+}
+
+static void ex_drop(void *arg) { ex_free((ex_job *)arg); }
+
+static void ui_exchange_done(void *arg)
+{
+    ex_job *j = (ex_job *)arg;
+    kt_presenter *p = j->p;
+    kt_exchange_result r;
+    memset(&r, 0, sizeof r);
+    r.action = j->action;
+    r.ok = j->ok;
+    r.message = j->msg;
+    r.text = j->text ? j->text : "";
+    r.data = j->out ? j->out : "";
+    r.len = j->outlen;
+    r.can_apply = j->can_apply;
+    if (p->view.exchange_done) p->view.exchange_done(p->view.ctx, &r);
+    if (j->action == KT_EX_APPLY && j->ok && p->edit_open) edit_request_load(p, 1, 0);
+    ex_free(j);
+}
+
+static void ex_problem(ex_job *j, api_rc rc, const char *err)
+{
+    kt_sb sb;
+    char *s;
+    kt_sb_init(&sb);
+    problem_text(j->p, rc, err, &sb);
+    s = kt_sb_take(&sb);
+    snprintf(j->msg, sizeof j->msg, "%s", s ? s : "failed");
+    free(s);
+}
+
+static void exchange_run(void *arg)
+{
+    ex_job *j = (ex_job *)arg;
+    kt_presenter *p = j->p;
+    char path[160], err[200] = "";
+    kt_http_resp r;
+    kt_json *js = NULL;
+    int rc;
+
+    memset(&r, 0, sizeof r);
+    if (j->action == KT_EX_EXPORT) {
+        snprintf(path, sizeof path, "/kiko/v1/export?format=%s", j->fmt);
+        rc = http_call_t(p, "GET", path, NULL, &r, KT_EXPORT_TIMEOUT_MS);
+        if (rc == 0 && r.status == 200) {
+            j->out = r.body;
+            j->outlen = r.body_len;
+            r.body = NULL;
+            j->ok = 1;
+            snprintf(j->msg, sizeof j->msg, "%lu bytes exported", (unsigned long)j->outlen);
+        } else if (rc == KT_HTTP_ERR_CONNECT) {
+            ex_problem(j, API_DOWN, "");
+        } else if (rc != 0) {
+            snprintf(err, sizeof err, "network error %d", rc);
+            ex_problem(j, API_ERROR, err);
+        } else {
+            js = kt_json_parse(r.body, r.body_len);
+            snprintf(err, sizeof err, "%s", kt_json_string(kt_json_get(kt_json_get(js, "error"), "message"), ""));
+            if (!err[0]) snprintf(err, sizeof err, "HTTP %d", r.status);
+            ex_problem(j, (r.status == 401 || r.status == 403) ? API_UNAUTH : API_ERROR, err);
+        }
+    } else if (j->action == KT_EX_DOCTOR) {
+        api_rc arc = api_call_t(p, "GET", "/kiko/v1/doctor", NULL, &js, err, sizeof err, KT_DOCTOR_TIMEOUT_MS);
+        if (arc == API_OK) {
+            j->text = kt_exchange_render_doctor(js);
+            j->ok = j->text != NULL;
+            snprintf(j->msg, sizeof j->msg, "done");
+        } else {
+            ex_problem(j, arc, err);
+        }
+    } else {
+        int dry = j->action == KT_EX_PREVIEW;
+        kt_exchange_import_path(path, sizeof path, j->fmt, dry, j->retarget, j->prune);
+        rc = http_call_t(p, "POST", path, j->data ? j->data : "", &r, KT_IMPORT_TIMEOUT_MS);
+        if (rc == 0) js = kt_json_parse(r.body, r.body_len);
+        if (rc == 0 && (r.status == 200 || r.status == 400) && kt_json_get(js, "errors")) {
+            /* a refusal (400) carries the same report: its errors go into the same list */
+            int errors = kt_json_count(kt_json_get(js, "errors")) > 0;
+            j->text = kt_exchange_render_diff(js);
+            j->ok = !errors && j->text != NULL;
+            if (dry) {
+                j->can_apply = kt_exchange_can_apply(js, j->prune);
+                snprintf(j->msg, sizeof j->msg, "%s", j->can_apply ? "check the list, then Apply"
+                         : (errors ? "fix the errors" : "nothing to apply"));
+            } else {
+                snprintf(j->msg, sizeof j->msg, "%s", errors ? "import failed - nothing was written"
+                         : "imported; new models are disabled - enable them in Edit models (the model is pinged first)");
+            }
+        } else if (rc == KT_HTTP_ERR_CONNECT) {
+            ex_problem(j, API_DOWN, "");
+        } else if (rc != 0) {
+            snprintf(err, sizeof err, "network error %d", rc);
+            ex_problem(j, API_ERROR, err);
+        } else {
+            snprintf(err, sizeof err, "%s", kt_json_string(kt_json_get(kt_json_get(js, "error"), "message"), ""));
+            if (!err[0]) snprintf(err, sizeof err, "HTTP %d", r.status);
+            ex_problem(j, (r.status == 401 || r.status == 403) ? API_UNAUTH
+                          : (r.status == 404 || r.status == 405) ? API_UNAVAILABLE : API_ERROR, err);
+        }
+    }
+    kt_json_free(js);
+    kt_http_resp_free(&r);
+    post(p, ui_exchange_done, j);
+}
+
+static void ev_exchange(void *ctx, const kt_exchange_req *req)
+{
+    kt_presenter *p = (kt_presenter *)ctx;
+    ex_job *j;
+    if (!req || !p->view.exchange_done) return;
+    j = (ex_job *)calloc(1, sizeof *j);
+    if (!j) return;
+    j->p = p;
+    j->action = req->action;
+    j->retarget = req->retarget;
+    j->prune = req->prune;
+    if (req->action != KT_EX_DOCTOR) {
+        if (kt_exchange_format_index(req->fmt) < 0) {
+            snprintf(j->msg, sizeof j->msg, "unknown format");
+            post(p, ui_exchange_done, j);
+            return;
+        }
+        snprintf(j->fmt, sizeof j->fmt, "%s", req->fmt);
+    }
+    if (req->action == KT_EX_PREVIEW || req->action == KT_EX_APPLY) {
+        if (!req->data || req->len == 0 || memchr(req->data, '\0', req->len)) {
+            snprintf(j->msg, sizeof j->msg, "%s", req->len ? "this is not a text file" : "the file is empty");
+            post(p, ui_exchange_done, j);
+            return;
+        }
+        j->data = (char *)malloc(req->len + 1);
+        if (!j->data) { ex_free(j); return; }
+        memcpy(j->data, req->data, req->len);
+        j->data[req->len] = '\0';
+    }
+    if (kt_worker_submit(p->worker, exchange_run, ex_drop, j) != 0) ex_free(j);
+}
+
 /* ---------------------------------------------------------------- events: view -> presenter */
 
 static void ev_menu_item(void *ctx, const char *id)
@@ -1004,6 +1360,7 @@ static void ev_menu_item(void *ctx, const char *id)
     else if (strcmp(id, KT_ID_RESTART) == 0) start_action(p, KT_ACT_RESTART);
     else if (strcmp(id, KT_ID_QUIT) == 0) p->view.quit(p->view.ctx);   /* leaves kiko running */
     else if (strcmp(id, KT_ID_MODELS) == 0 && p->view.show_models_edit) edit_open_window(p);
+    else if (strcmp(id, KT_ID_EXCHANGE) == 0 && p->view.show_exchange) p->view.show_exchange(p->view.ctx);
     else open_dialog(p, id);   /* unknown ids are ignored by dialog_run */
 }
 
@@ -1055,11 +1412,15 @@ kt_presenter *kt_presenter_new(const kt_view *view, const kt_host *host, const k
     p->events.on_edit_save = ev_edit_save;
     p->events.on_edit_cancel = ev_edit_cancel;
     p->events.on_edit_closed = ev_edit_closed;
+    p->events.on_edit_ping = ev_edit_ping;
+    p->events.on_edit_key_ref = ev_edit_key_ref;
+    p->events.on_exchange = ev_exchange;
     kt_mutex_init(&p->mu);
     kt_cond_init(&p->poll_wake);
     kt_net_startup();
     p->worker = kt_worker_new();
-    if (!p->worker || !p->token_source || !p->command_text || !p->version) {
+    p->ping_worker = kt_worker_new();
+    if (!p->worker || !p->ping_worker || !p->token_source || !p->command_text || !p->version) {
         kt_presenter_free(p);
         return NULL;
     }
@@ -1093,6 +1454,7 @@ void kt_presenter_free(kt_presenter *p)
 {
     if (!p) return;
     kt_presenter_stop(p);
+    kt_worker_free(p->ping_worker);   /* drops queued pings; a running one ends within its timeout */
     kt_worker_free(p->worker);
     kt_edit_free(p->edit);
     kt_cond_destroy(&p->poll_wake);
@@ -1105,6 +1467,9 @@ void kt_presenter_free(kt_presenter *p)
     free(p);
 }
 
-int kt_presenter_wait_idle(kt_presenter *p, unsigned timeout_ms) { return kt_worker_wait_idle(p->worker, timeout_ms); }
+int kt_presenter_wait_idle(kt_presenter *p, unsigned timeout_ms)
+{
+    return kt_worker_wait_idle(p->ping_worker, timeout_ms) || kt_worker_wait_idle(p->worker, timeout_ms);
+}
 
 kt_state kt_presenter_state(kt_presenter *p) { return p->state; }

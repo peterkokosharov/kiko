@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Author: Peter Kokosharov <peter.kokosharov@gmail.com>
- * AI models: unknown (before 2026-11-24), claude-sonnet-5-5
+ * AI models: unknown (before 2026-11-24), claude-sonnet-5-5, claude-opus-5-5
  * kt_view.h - the GUI-neutral contract between the common core and a per-OS GUI layer.
  *
  * A GUI layer (native/win32, native/gtk, later TQt in C++) fills in a kt_view (struct of function
@@ -77,6 +77,28 @@ int        kt_dialog_add_button(kt_dialog *d, const char *id, const char *label)
 
 struct kt_edit;   /* kt_edit.h: the state of the "Edit models" panel */
 
+/* ---- Export / Import window (optional; texts and rules in kt_exchange.h) ---- */
+typedef enum { KT_EX_EXPORT = 0, KT_EX_PREVIEW, KT_EX_APPLY, KT_EX_DOCTOR } kt_ex_action;
+
+typedef struct {               /* view -> presenter; data is copied before the call returns */
+    kt_ex_action action;
+    const char  *fmt;          /* "xml", "yaml", "litellm" (ignored by DOCTOR) */
+    const char  *data;         /* PREVIEW / APPLY: the file's bytes (text, no NUL) */
+    size_t       len;
+    int          retarget;     /* allow_retarget=1 */
+    int          prune;        /* prune=1: delete models that are not in the file */
+} kt_exchange_req;
+
+typedef struct {               /* presenter -> view; valid only during the call */
+    kt_ex_action action;
+    int          ok;
+    const char  *message;      /* one line for the message bar */
+    const char  *text;         /* PREVIEW / APPLY / DOCTOR: the report as lines ("" otherwise) */
+    const char  *data;         /* EXPORT: the file content (the view writes it where the user chose) */
+    size_t       len;
+    int          can_apply;    /* PREVIEW: Apply may be offered */
+} kt_exchange_result;
+
 typedef struct kt_events {
     void *ctx;
     void (*on_menu_item)(void *ctx, const char *item_id);
@@ -91,6 +113,12 @@ typedef struct kt_events {
     void (*on_edit_save)(void *ctx);       /* "Save changes" */
     void (*on_edit_cancel)(void *ctx);     /* "Cancel": drop every unsaved edit, the window stays */
     void (*on_edit_closed)(void *ctx);     /* the window is gone (close box, Esc): edits are dropped */
+    /* Ping one row (row >= 0) or every row that is not pinging yet (row = -1): POST /kiko/v1/models/{name}/ping on a
+     * worker; the row shows "pinging..." until the answer, then Last check / the status reason follow it. */
+    void (*on_edit_ping)(void *ctx, int row);
+    /* Set the key reference of a row (POST /kiko/v1/models/{name}/key_ref): "keystore:NAME", "env:NAME", ... */
+    void (*on_edit_key_ref)(void *ctx, int row, const char *key_ref);
+    void (*on_exchange)(void *ctx, const kt_exchange_req *req);   /* Export / Import window */
 } kt_events;
 
 /* ---- the view: presenter -> GUI layer ---- */
@@ -118,6 +146,10 @@ typedef struct kt_view {
      * several are ticked and closes on click outside / Esc / Enter), a status line (kt_edit_status), and the
      * buttons Save changes / Cancel (disabled while kt_edit_busy).  The kt_edit is valid only during the call. */
     void (*show_models_edit)(void *ctx, const struct kt_edit *edit, int focus);
+    /* OPTIONAL (NULL = no "Export / Import..." menu item).  Create or raise the Export / Import window. */
+    void (*show_exchange)(void *ctx);
+    /* OPTIONAL (required with show_exchange): the result of an on_exchange request. */
+    void (*exchange_done)(void *ctx, const kt_exchange_result *result);
 } kt_view;
 
 #ifdef __cplusplus

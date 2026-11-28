@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Author: Peter Kokosharov <peter.kokosharov@gmail.com>
- * AI models: unknown (before 2026-11-24), claude-sonnet-5-5
+ * AI models: unknown (before 2026-11-24), claude-sonnet-5-5, claude-opus-5-5
  * fake_view.h - a GUI-free kt_view plus a scriptable fake HTTP backend for the presenter tests.
  * "UI thread" = the test's main thread: posted functions only run when the test calls fv_pump().
  */
@@ -154,6 +154,14 @@ typedef struct {
     int               edit_busy;
     char              edit_status[300];
     char              edit_table[2048]; /* "name|enabled|roles_text" per row, newline ended */
+    char              edit_extra[2048]; /* "name|key_text|key_state|last_check|reason" per row */
+    /* the Export / Import window (enabled by fv_enable_exchange) */
+    int               nshow_exchange;
+    int               nex;              /* exchange_done calls */
+    int               ex_action, ex_ok, ex_can_apply;
+    char              ex_message[400];
+    char              ex_text[2048];
+    char              ex_data[512];
 } fake_view;
 
 static void fv_bind(void *c, const kt_events *e) { fake_view *v = (fake_view *)c; v->events = e; v->bound = 1; }
@@ -241,6 +249,38 @@ static void fv_show_edit(void *c, const kt_edit *e, int focus)
                          kt_edit_enabled(e, r), kt_edit_roles_text(e, r));
         if (n > 0 && pos + (size_t)n < sizeof v->edit_table) pos += (size_t)n;
     }
+    v->edit_extra[0] = '\0';
+    pos = 0;
+    for (r = 0; r < v->edit_rows; r++) {
+        char last[64], why[300];
+        int n;
+        kt_edit_last_check(e, r, last, sizeof last);
+        kt_edit_status_reason(e, r, why, sizeof why);
+        n = snprintf(v->edit_extra + pos, sizeof v->edit_extra - pos, "%s|%s|%d|%s|%s\n", kt_edit_model_name(e, r),
+                     kt_edit_key_text(e, r), kt_edit_key_state(e, r), last, why);
+        if (n > 0 && pos + (size_t)n < sizeof v->edit_extra) pos += (size_t)n;
+    }
+}
+
+static void fv_show_exchange(void *c) { ((fake_view *)c)->nshow_exchange++; }
+
+static void fv_exchange_done(void *c, const kt_exchange_result *r)
+{
+    fake_view *v = (fake_view *)c;
+    v->nex++;
+    v->ex_action = (int)r->action;
+    v->ex_ok = r->ok;
+    v->ex_can_apply = r->can_apply;
+    snprintf(v->ex_message, sizeof v->ex_message, "%s", r->message ? r->message : "");
+    snprintf(v->ex_text, sizeof v->ex_text, "%s", r->text ? r->text : "");
+    snprintf(v->ex_data, sizeof v->ex_data, "%.*s", (int)(r->len < 500 ? r->len : 500), r->data ? r->data : "");
+}
+
+/* Call after fv_init and before kt_presenter_new: the menu then offers "Export / Import...". */
+static void fv_enable_exchange(kt_view *out)
+{
+    out->show_exchange = fv_show_exchange;
+    out->exchange_done = fv_exchange_done;
 }
 
 /* Call after fv_init and before kt_presenter_new: the Models item then opens the editor, not the table. */

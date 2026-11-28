@@ -308,6 +308,154 @@ static void test_oversize_calls_prefailed(void)
     kt_edit_free(e);
 }
 
+static const char *KP_MODELS =
+    "{\"models\":["
+    "{\"name\":\"opus\",\"class\":\"OPUS\",\"roles\":[\"OPUS\"],\"enabled\":true,\"status\":\"ok\","
+    "\"key_ref\":\"keystore:ANTHROPIC_API_KEY\",\"key_present\":true,\"key_hint\":\"wxyz\","
+    "\"last_ping_at\":\"2026-11-28T08:00:00.123456+00:00\",\"last_ping_ok\":true,\"last_ping_ms\":340,"
+    "\"last_ping_error\":null},"
+    "{\"name\":\"gem\",\"class\":\"SONNET\",\"roles\":[\"SONNET\"],\"enabled\":false,\"status\":\"unknown\","
+    "\"key_ref\":\"GEMINI_API_KEY\",\"key_present\":false,\"key_hint\":null,"
+    "\"last_ping_at\":\"2026-11-28T09:00:00+00:00\",\"last_ping_ok\":false,\"last_ping_ms\":40000,"
+    "\"last_ping_error\":\"timeout after 40 s\"},"
+    "{\"name\":\"local\",\"class\":\"HAIKU\",\"roles\":[\"HAIKU\"],\"enabled\":false,\"status\":\"unknown\","
+    "\"key_ref\":null,\"key_present\":false,\"key_hint\":null,"
+    "\"last_ping_at\":null,\"last_ping_ok\":null,\"last_ping_ms\":null,\"last_ping_error\":null}"
+    "]}";
+
+static void test_iso_and_clock(void)
+{
+    long long t = 0;
+    char buf[40];
+    CHECK_INT(kt_edit_parse_iso("2026-11-28T08:00:00Z", &t), 0);
+    CHECK(t == 1795852800LL);
+    CHECK_INT(kt_edit_parse_iso("2026-11-28T10:00:00.5+02:00", &t), 0);    /* fraction and offset */
+    CHECK(t == 1795852800LL);
+    CHECK_INT(kt_edit_parse_iso("2026-11-28 03:30:00-04:30", &t), 0);
+    CHECK(t == 1795852800LL);
+    CHECK_INT(kt_edit_parse_iso("2000-02-29T23:59:59+00:00", &t), 0);      /* leap day */
+    CHECK(t == 951868799LL);
+    CHECK_INT(kt_edit_parse_iso("2026-13-01T00:00:00Z", &t), -1);
+    CHECK_INT(kt_edit_parse_iso("yesterday", &t), -1);
+    CHECK_INT(kt_edit_parse_iso("2026-11-28T08:00:00+0x", &t), -1);
+    CHECK_INT(kt_edit_parse_iso(NULL, &t), -1);
+
+    kt_edit_fmt_clock(NULL, 0, buf, sizeof buf);
+    CHECK_STR(buf, "never");
+    kt_edit_fmt_clock("", 0, buf, sizeof buf);
+    CHECK_STR(buf, "never");
+    kt_edit_fmt_clock("junk", 0, buf, sizeof buf);
+    CHECK_STR(buf, "?");
+    kt_edit_fmt_clock("2026-11-28T08:00:00Z", 1795852800LL, buf, sizeof buf);   /* same day: HH:MM (local time) */
+    CHECK(strlen(buf) == 5 && buf[2] == ':');
+    kt_edit_fmt_clock("2026-11-28T08:00:00Z", 1795852800LL + 3 * 86400LL, buf, sizeof buf);   /* other day: date too */
+    CHECK(strlen(buf) == 16 && buf[4] == '-' && buf[10] == ' ' && buf[13] == ':');
+}
+
+static void test_key_and_ping_columns(void)
+{
+    kt_edit *e = kt_edit_new();
+    kt_json *m = J(KP_MODELS), *rep;
+    char buf[200];
+    CHECK_INT(kt_edit_load(e, kt_json_get(m, "models"), NULL), 0);
+    kt_json_free(m);
+    CHECK_INT(kt_edit_nmodels(e), 3);
+    CHECK_INT(kt_edit_find(e, "gem"), 1);
+    CHECK_INT(kt_edit_find(e, "nope"), -1);
+
+    /* key column: the reference (never a value), its state, "no key set" */
+    CHECK_STR(kt_edit_key_text(e, 0), "keystore:ANTHROPIC_API_KEY");
+    CHECK_INT(kt_edit_key_state(e, 0), KT_KEY_PRESENT);
+    CHECK_STR(kt_edit_key_hint(e, 0), "wxyz");
+    CHECK_STR(kt_edit_key_text(e, 1), "GEMINI_API_KEY");
+    CHECK_INT(kt_edit_key_state(e, 1), KT_KEY_MISSING);
+    CHECK_STR(kt_edit_key_hint(e, 1), "");
+    CHECK_STR(kt_edit_key_text(e, 2), "no key set");
+    CHECK_STR(kt_edit_key_ref(e, 2), "");
+    CHECK_INT(kt_edit_key_state(e, 2), KT_KEY_NONE);
+
+    /* last check and the status reason */
+    kt_edit_last_check(e, 0, buf, sizeof buf);
+    CHECK(strchr(buf, ':') != NULL && strstr(buf, "failed") == NULL);
+    kt_edit_last_check(e, 1, buf, sizeof buf);
+    CHECK(strstr(buf, " failed") != NULL);
+    kt_edit_last_check(e, 2, buf, sizeof buf);
+    CHECK_STR(buf, "never");
+    kt_edit_status_reason(e, 0, buf, sizeof buf);
+    CHECK(strncmp(buf, "last check ", 11) == 0 && strstr(buf, " ok, 340 ms") != NULL);
+    kt_edit_status_reason(e, 1, buf, sizeof buf);
+    CHECK(strstr(buf, "failed: timeout after 40 s") != NULL);
+    kt_edit_status_reason(e, 2, buf, sizeof buf);
+    CHECK_STR(buf, "not checked yet - press Ping");
+
+    /* a ping: pinging..., refused twice, the answer updates the row at once */
+    CHECK_INT(kt_edit_set_pinging(e, 2), 0);
+    CHECK_INT(kt_edit_set_pinging(e, 2), -1);
+    CHECK_INT(kt_edit_pinging(e, 2), 1);
+    CHECK_STR(kt_edit_status(e), "local: pinging... (up to 40 s)");
+    kt_edit_last_check(e, 2, buf, sizeof buf);
+    CHECK_STR(buf, "pinging...");
+    kt_edit_status_reason(e, 2, buf, sizeof buf);
+    CHECK(strncmp(buf, "pinging...", 10) == 0);
+    m = J(KP_MODELS);                                    /* a reload while pinging keeps the flag */
+    CHECK_INT(kt_edit_load(e, kt_json_get(m, "models"), NULL), 0);
+    kt_json_free(m);
+    CHECK_INT(kt_edit_pinging(e, 2), 1);
+    rep = J("{\"name\":\"local\",\"ok\":true,\"ms\":12,\"error\":null,\"at\":\"2026-11-28T08:00:00+00:00\"}");
+    kt_edit_ping_done(e, "local", rep, 200, "", "");
+    kt_json_free(rep);
+    CHECK_INT(kt_edit_pinging(e, 2), 0);
+    CHECK_STR(kt_edit_status(e), "local: ping ok, 12 ms");
+    kt_edit_status_reason(e, 2, buf, sizeof buf);
+    CHECK(strstr(buf, " ok, 12 ms") != NULL);
+
+    /* a failed ping, the cap refusal, a network error, a row that vanished */
+    kt_edit_set_pinging(e, 0);
+    rep = J("{\"name\":\"opus\",\"ok\":false,\"ms\":40001,\"error\":\"HTTP 401 from upstream\",\"at\":\"2026-11-28T08:00:00Z\"}");
+    kt_edit_ping_done(e, "opus", rep, 200, "", "");
+    kt_json_free(rep);
+    CHECK_STR(kt_edit_status(e), "opus: ping failed - HTTP 401 from upstream");
+    kt_edit_status_reason(e, 0, buf, sizeof buf);
+    CHECK(strstr(buf, "failed: HTTP 401 from upstream") != NULL);
+    kt_edit_set_pinging(e, 1);
+    kt_edit_ping_done(e, "gem", NULL, 409, "cap_reached", "gem is a paid model and the monthly cap is reached");
+    CHECK_STR(kt_edit_status(e), "gem: not pinged - the monthly cap is reached (nothing was sent)");
+    CHECK_INT(kt_edit_pinging(e, 1), 0);
+    kt_edit_status_reason(e, 1, buf, sizeof buf);                   /* the stored ping stays */
+    CHECK(strstr(buf, "timeout after 40 s") != NULL);
+    kt_edit_ping_done(e, "gem", NULL, 0, "", "kiko is not running");
+    CHECK_STR(kt_edit_status(e), "gem: ping error - kiko is not running");
+    kt_edit_ping_done(e, "gone", NULL, 404, "not_found", "unknown model gone");
+    CHECK_STR(kt_edit_status(e), "gone: ping error - unknown model gone");
+    kt_edit_free(e);
+}
+
+static void test_check_key_ref(void)
+{
+    char norm[96], err[160];
+    CHECK_INT(kt_edit_check_key_ref("  keystore:ANTHROPIC_API_KEY ", norm, sizeof norm, err, sizeof err), 0);
+    CHECK_STR(norm, "keystore:ANTHROPIC_API_KEY");
+    CHECK_INT(kt_edit_check_key_ref("OPENAI_API_KEY", norm, sizeof norm, err, sizeof err), 0);
+    CHECK_STR(norm, "OPENAI_API_KEY");
+    CHECK_INT(kt_edit_check_key_ref("env:_X1", norm, sizeof norm, err, sizeof err), 0);
+    CHECK_INT(kt_edit_check_key_ref("dotenv:A", norm, sizeof norm, err, sizeof err), 0);
+    CHECK_INT(kt_edit_check_key_ref("", norm, sizeof norm, err, sizeof err), -1);
+    CHECK(strstr(err, "NAME") != NULL);
+    CHECK_INT(kt_edit_check_key_ref("vault:X", norm, sizeof norm, err, sizeof err), -1);
+    CHECK(strstr(err, "source") != NULL);
+    CHECK_INT(kt_edit_check_key_ref("/personal/X_API_KEY", norm, sizeof norm, err, sizeof err), -1);
+    CHECK_INT(kt_edit_check_key_ref("1ABC", norm, sizeof norm, err, sizeof err), -1);
+    CHECK_INT(kt_edit_check_key_ref("env:", norm, sizeof norm, err, sizeof err), -1);
+    /* a pasted key value is refused and never echoed */
+    CHECK_INT(kt_edit_check_key_ref("sk-ant-api03-SECRETVALUE", norm, sizeof norm, err, sizeof err), -1);
+    CHECK(strstr(err, "SECRET") == NULL);
+    CHECK_STR(norm, "");
+    CHECK_INT(kt_edit_check_key_ref("A234567890123456789012345678901234567890123456789012345678901234", norm, sizeof norm,
+                                    err, sizeof err), 0);                                  /* 64: the limit */
+    CHECK_INT(kt_edit_check_key_ref("A2345678901234567890123456789012345678901234567890123456789012345", norm,
+                                    sizeof norm, err, sizeof err), -1);                    /* 65 */
+}
+
 int main(void)
 {
     test_load();
@@ -317,5 +465,8 @@ int main(void)
     test_reload_keeps_only_edited_part();
     test_oversize_calls_prefailed();
     test_safety();
+    test_iso_and_clock();
+    test_key_and_ping_columns();
+    test_check_key_ref();
     KT_TEST_DONE();
 }

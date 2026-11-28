@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: MIT
  * Author: Peter Kokosharov <peter.kokosharov@gmail.com>
- * AI models: unknown (before 2026-11-24), claude-sonnet-5-5
+ * AI models: unknown (before 2026-11-24), claude-sonnet-5-5, claude-opus-5-5
  * Presenter tests with a fake view and a fake HTTP backend: no GUI, no sockets, any OS.
  */
 #include "fake_view.h"
 #include "kt_test.h"
 
 static int g_enable_edit;   /* the test view offers the Edit models panel */
+static int g_enable_exchange;   /* the test view offers the Export / Import window */
 static fake_view V;
 static kt_view   view;
 static kt_presenter *P;
@@ -47,6 +48,7 @@ static void setup(const char *health_body, int health_rc, const char *keystore_l
     fake_set("/health", health_rc, 200, health_body);
     fv_init(&V, &view, keystore_label);
     if (g_enable_edit) fv_enable_edit(&view);
+    if (g_enable_exchange) fv_enable_exchange(&view);
     memset(&cfg, 0, sizeof cfg);
     cfg.port = 4000;
     cfg.api_token = FAKE_TOKEN;
@@ -504,6 +506,138 @@ static void test_edit_models(void)
     g_enable_edit = 0;
 }
 
+static const char *PK_MODELS =
+    "{\"models\":["
+    "{\"name\":\"opus\",\"class\":\"OPUS\",\"roles\":[\"OPUS\"],\"enabled\":true,\"status\":\"ok\","
+    "\"key_ref\":\"keystore:ANTHROPIC_API_KEY\",\"key_present\":true,\"key_hint\":\"wxyz\","
+    "\"last_ping_at\":null,\"last_ping_ok\":null,\"last_ping_ms\":null,\"last_ping_error\":null},"
+    "{\"name\":\"gem\",\"class\":\"SONNET\",\"roles\":[\"SONNET\"],\"enabled\":false,\"status\":\"unknown\","
+    "\"key_ref\":null,\"key_present\":false,\"key_hint\":null,"
+    "\"last_ping_at\":null,\"last_ping_ok\":null,\"last_ping_ms\":null,\"last_ping_error\":null}]}";
+
+static void test_ping_key_ref_exchange(void)
+{
+    int n0, i, has_item = 0;
+    g_enable_edit = 1;
+    g_enable_exchange = 1;
+    setup("{\"status\":\"ok\"}", 0, NULL);
+    WAIT(V.state == KT_STATE_OK);
+    fake_set("/kiko/v1/models", 0, 200, PK_MODELS);
+    fake_set("/kiko/v1/classes", 0, 200, EM_CLASSES);
+    V.events->on_menu_item(V.events->ctx, KT_ID_MODELS);
+    WAIT(V.nedit > 0);
+    CHECK_STR(V.edit_extra, "opus|keystore:ANTHROPIC_API_KEY|1|never|not checked yet - press Ping\n"
+                            "gem|no key set|0|never|not checked yet - press Ping\n");
+
+    /* Ping one row: "pinging..." at once (UI thread), the call on a worker, the answer updates the row */
+    fake_set("/kiko/v1/models/opus/ping", 0, 200,
+             "{\"name\":\"opus\",\"ok\":true,\"ms\":340,\"error\":null,\"at\":\"2026-11-28T08:00:00+00:00\"}");
+    V.events->on_edit_ping(V.events->ctx, 0);
+    CHECK(strstr(V.edit_extra, "opus|keystore:ANTHROPIC_API_KEY|1|pinging...|pinging...") != NULL);
+    CHECK_STR(V.edit_status, "opus: pinging... (up to 40 s)");
+    WAIT(strstr(V.edit_status, "ping ok") != NULL);
+    CHECK_STR(V.edit_status, "opus: ping ok, 340 ms");
+    CHECK(strstr(V.edit_extra, " ok, 340 ms\ngem|") != NULL);
+    CHECK_STR(g_last_post_path, "/kiko/v1/models/opus/ping");
+    settle();                                                    /* the reload after the ping */
+
+    /* Ping all: a refusal (cap) and a failure come back as status lines */
+    fake_set("/kiko/v1/models/opus/ping", 0, 200,
+             "{\"name\":\"opus\",\"ok\":false,\"ms\":40000,\"error\":\"timeout\",\"at\":\"2026-11-28T08:00:00Z\"}");
+    fake_set("/kiko/v1/models/gem/ping", 0, 409,
+             "{\"error\":{\"code\":\"cap_reached\",\"message\":\"gem is a paid model and the monthly cap is reached\"}}");
+    V.events->on_edit_ping(V.events->ctx, -1);
+    CHECK(strstr(V.edit_status, "pinging 2 models") != NULL);
+    WAIT(strstr(V.edit_status, "cap is reached") != NULL);
+    CHECK_STR(V.edit_status, "gem: not pinged - the monthly cap is reached (nothing was sent)");
+    CHECK(strstr(V.edit_extra, "failed: timeout\n") != NULL);
+    CHECK(strstr(V.edit_extra, "pinging...") == NULL);
+    settle();
+
+    /* key reference: a bad one never leaves the tray; a good one is posted, then reloaded */
+    V.events->on_edit_key_ref(V.events->ctx, 1, "sk-ant-api03-SECRET");
+    CHECK(strstr(V.edit_status, "gem: that is not a valid NAME") != NULL);
+    CHECK(strstr(g_last_post_body, "SECRET") == NULL);
+    fake_set("/kiko/v1/models/gem/key_ref", 0, 200, "{\"name\":\"gem\",\"key_ref\":\"env:GEMINI_API_KEY\",\"key_present\":false}");
+    V.events->on_edit_key_ref(V.events->ctx, 1, " env:GEMINI_API_KEY ");
+    WAIT(strstr(V.edit_status, "key reference set") != NULL);
+    CHECK_STR(V.edit_status, "gem: key reference set (no key found under that name yet)");
+    CHECK_STR(g_last_post_path, "/kiko/v1/models/gem/key_ref");
+    CHECK_STR(g_last_post_body, "{\"key_ref\":\"env:GEMINI_API_KEY\"}");
+    fake_set("/kiko/v1/models/gem/key_ref", 0, 400, "{\"error\":{\"code\":\"bad_request\",\"message\":\"key_ref looks like a key VALUE\"}}");
+    V.events->on_edit_key_ref(V.events->ctx, 1, "keystore:OTHER");
+    WAIT(strstr(V.edit_status, "not set") != NULL);
+    CHECK_STR(V.edit_status, "gem: key reference not set - key_ref looks like a key VALUE");
+    settle();
+
+    /* Export / Import: the menu item, export, preview, apply, doctor */
+    for (i = 0; i < V.menu_n; i++)
+        if (strcmp(V.menu_ids[i], KT_ID_EXCHANGE) == 0) has_item = 1;
+    CHECK(has_item);
+    V.events->on_menu_item(V.events->ctx, KT_ID_EXCHANGE);
+    CHECK_INT(V.nshow_exchange, 1);
+    {
+        kt_exchange_req rq;
+        memset(&rq, 0, sizeof rq);
+        rq.action = KT_EX_EXPORT;
+        rq.fmt = "yaml";
+        fake_set("/kiko/v1/export?format=yaml", 0, 200, "kiko_models:\n  version: 1\n");
+        n0 = V.nex;
+        V.events->on_exchange(V.events->ctx, &rq);
+        WAIT(V.nex > n0);
+        CHECK_INT(V.ex_action, KT_EX_EXPORT);
+        CHECK_INT(V.ex_ok, 1);
+        CHECK_STR(V.ex_data, "kiko_models:\n  version: 1\n");
+
+        rq.action = KT_EX_PREVIEW;
+        rq.data = "kiko_models: {}\n";
+        rq.len = strlen(rq.data);
+        rq.retarget = 1;
+        fake_set("/kiko/v1/import?format=yaml&dry_run=1&allow_retarget=1", 0, 200,
+                 "{\"dry_run\":true,\"applied\":false,\"added\":[{\"name\":\"n\",\"model\":\"m\",\"roles\":[\"HAIKU\"]}],"
+                 "\"changed\":[],\"unchanged\":[],\"removed\":[],\"losses\":[],\"errors\":[]}");
+        n0 = V.nex;
+        V.events->on_exchange(V.events->ctx, &rq);
+        WAIT(V.nex > n0);
+        CHECK_INT(V.ex_can_apply, 1);
+        CHECK_STR(V.ex_message, "check the list, then Apply");
+        CHECK(strstr(V.ex_text, "+ n  ->  m  [HAIKU]  (added disabled)") != NULL);
+        CHECK_STR(g_last_post_body, "kiko_models: {}\n");
+
+        rq.action = KT_EX_APPLY;
+        fake_set("/kiko/v1/import?format=yaml&dry_run=0&allow_retarget=1", 0, 400,
+                 "{\"applied\":false,\"added\":[],\"changed\":[],\"unchanged\":[],\"removed\":[],"
+                 "\"errors\":[\"the database refused the import\"]}");
+        n0 = V.nex;
+        V.events->on_exchange(V.events->ctx, &rq);
+        WAIT(V.nex > n0);
+        CHECK_INT(V.ex_ok, 0);
+        CHECK_STR(V.ex_message, "import failed - nothing was written");
+        CHECK(strstr(V.ex_text, "ERROR: the database refused the import") != NULL);
+
+        rq.data = "a\0b";                                         /* a binary file never leaves the tray */
+        rq.len = 3;
+        n0 = V.nex;
+        V.events->on_exchange(V.events->ctx, &rq);
+        WAIT(V.nex > n0);
+        CHECK_STR(V.ex_message, "this is not a text file");
+
+        memset(&rq, 0, sizeof rq);
+        rq.action = KT_EX_DOCTOR;
+        fake_set("/kiko/v1/doctor", 0, 200, "{\"summary\":{\"models\":2,\"enabled\":1},\"problems\":[]}");
+        n0 = V.nex;
+        V.events->on_exchange(V.events->ctx, &rq);
+        WAIT(V.nex > n0);
+        CHECK_INT(V.ex_ok, 1);
+        CHECK(strstr(V.ex_text, "2 models, 1 enabled") == V.ex_text);
+    }
+    CHECK_INT(g_api_missing_token, 0);
+    CHECK_INT(g_http_on_ui_thread, 0);
+    teardown();
+    g_enable_edit = 0;
+    g_enable_exchange = 0;
+}
+
 int main(void)
 {
     kt_mutex_init(&g_http_mu);
@@ -513,5 +647,6 @@ int main(void)
     test_dialogs();
     test_set_class_hook();
     test_edit_models();
+    test_ping_key_ref_exchange();
     KT_TEST_DONE();
 }
