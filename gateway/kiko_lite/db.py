@@ -781,10 +781,18 @@ class Database:
         """Set where the key of a model lives (``keys.parse_key_ref``; ValueError for a bad one). ``api_key_env``
         becomes its NAME, so the gateway uses that key. True if the row exists."""
         from .keys import format_key_ref, parse_key_ref  # late, as above
+        from .resolver import valid_key_name  # late: resolver imports this module
         source, name = parse_key_ref(ref)
         with self._write() as con:
-            return con.execute("UPDATE models SET key_ref=?, api_key_env=? WHERE alias=?",
-                               (format_key_ref(source, name), name, alias)).rowcount > 0
+            old = con.execute("SELECT api_key_env FROM models WHERE alias=?", (alias,)).fetchone()
+            legacy = old is not None and not valid_key_name(old[0])
+            if legacy:  # the old text may be a key VALUE: overwrite it in the file (see set_key_name)
+                con.execute("PRAGMA secure_delete=ON")
+            found = con.execute("UPDATE models SET key_ref=?, api_key_env=? WHERE alias=?",
+                                (format_key_ref(source, name), name, alias)).rowcount > 0
+        if found and legacy:
+            self.checkpoint()
+        return found
 
     def record_ping(self, alias: str, ok: bool, ms: int | None, error: str | None, ts: str | None = None) -> bool:
         """Store the result of one ping (management API / doctor). ``error`` is cut to 200 characters (the caller

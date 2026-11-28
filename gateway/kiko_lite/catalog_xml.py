@@ -153,7 +153,7 @@ MAX_FILE_BYTES = 2_000_000
 
 class _Declaration(Exception):
     """Raised by the XML parser on a DOCTYPE / ENTITY declaration."""
-KEY_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}\Z")  # an UPPER_SNAKE environment variable NAME
+KEY_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}\Z")  # an environment variable NAME (as add-model accepts)
 ALIAS = re.compile(r"[A-Za-z0-9._:-]{1,128}\Z")
 CLASS = re.compile(r"[A-Z][A-Z0-9_]{0,31}\Z")
 # Text that is the start of a well-known API key format: a file holding one is refused whole.
@@ -256,7 +256,7 @@ def _parse_model(el: ET.Element, classes: Collection[str], custom: Collection[st
 
     name, key = text("name"), text("key")
     if "key" in kids and not (KEY_NAME.match(key) and key_name_problem(key) is None):
-        errors.append("<key> must be the NAME of an environment variable in UPPER_SNAKE_CASE, not a key value")
+        errors.append("<key> must be the NAME of an environment variable (letters, digits, _), not a key value")
         key = ""
     base = text("api_base") or None
     if base:

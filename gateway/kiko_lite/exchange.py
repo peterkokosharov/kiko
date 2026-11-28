@@ -35,7 +35,7 @@ from . import catalog_xml
 from . import providers as ptable
 from .db import CLASSES, DEFAULT_CLASSES, Database
 from .keys import effective_key_ref, parse_key_ref
-from .resolver import MappingError, custom_provider_names, map_row
+from .resolver import MappingError, custom_provider_names, map_row, valid_key_name
 
 FORMATS = ("xml", "yaml", "litellm")
 CONTENT_TYPES = {"xml": "application/xml; charset=utf-8", "yaml": "application/yaml; charset=utf-8",
@@ -416,6 +416,8 @@ def _rank(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def litellm_params(row: Mapping[str, Any], custom: Collection[str] = ()) -> dict[str, Any]:
     """LiteLLM ``litellm_params`` for one row; MappingError when kiko cannot serve the row either."""
+    if not valid_key_name(row.get("api_key_env")):  # a legacy row holding a key VALUE: never written out
+        raise MappingError("api_key_env is not a valid key NAME (run fix-key)")
     m = map_row(row, custom)
     prefix = LITELLM_PREFIX.get(m.provider)
     if prefix is None:

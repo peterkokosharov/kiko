@@ -432,6 +432,40 @@ def test_litellm_export_is_ready_to_run(tmp_path, monkeypatch):
     assert fallbacks["opus"] == ["local"]
 
 
+def test_litellm_export_never_writes_a_legacy_key_value(tmp_path):
+    d = mkdb(tmp_path)
+    value = "AIzaSyLEGACYvalue0123456789abcdefghij"
+    con = sqlite3.connect(tmp_path / "kiko.db")
+    con.execute("UPDATE models SET api_key_env=? WHERE alias='fast'", (value,))  # a kiko-full row with a VALUE
+    con.commit()
+    con.close()
+    for fmt in exchange.FORMATS:
+        text = exchange.export(d.models(), fmt, classes=d.classes(), custom={"acme"}).decode()
+        assert value not in text and value[4:20] not in text, fmt
+    text = exchange.export(d.models(), "litellm", classes=d.classes(), custom={"acme"}).decode()
+    assert "fast (kiko cannot map it" in text  # named in the header as left out
+
+
+def test_lower_case_key_names_round_trip(tmp_path):
+    d = kdb.Database(tmp_path / "kiko.db")
+    d.upsert_model("low", "gemini/gemini-x", "gemini_api_key", model_class="HAIKU")
+    for fmt in exchange.FORMATS:
+        data = exchange.export(d.models(), fmt, classes=d.classes())
+        parsed = exchange.parse(data, fmt, d.class_names(), ())
+        assert not parsed.errors and parsed.entries[0].key == "gemini_api_key", (fmt, parsed.errors)
+
+
+def test_set_key_ref_over_a_legacy_value_wipes_it(tmp_path):
+    d = mkdb(tmp_path)
+    value = "AIzaSyLEGACYvalue0123456789abcdefghij"
+    con = sqlite3.connect(tmp_path / "kiko.db")
+    con.execute("UPDATE models SET api_key_env=? WHERE alias='fast'", (value,))
+    con.commit()
+    con.close()
+    assert d.set_key_ref("fast", "keystore:GEMINI_API_KEY")
+    assert value.encode() not in (tmp_path / "kiko.db").read_bytes()
+
+
 def test_kiko_litellm_kiko_round_trip_with_documented_losses(tmp_path):
     a = mkdb(tmp_path)
     a.set_key_ref("ultra", "keystore:NVIDIA_API_KEY")
