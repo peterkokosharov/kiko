@@ -20,7 +20,7 @@ Note: the app calls Windows DLLs directly (Win32 API from C); build tools are li
 | 9 | Menu > Stop (kiko started by the tray) | balloon "kiko stopped", icon red; Task Manager shows no leftover python (kiko_chain, gateway, kiko-lite: the whole tree is gone). Stop on a kiko started elsewhere: balloon "kiko was started outside the tray" and it keeps running |
 | 10 | Menu > Restart | blue, then green |
 | 11 | Double-click the icon | Status window opens (address, health, API info) |
-| 12 | Open Logs, Models, Model classes, Keys, Costs, Settings, About [API] | each is a real window with Segoe UI text; without the API a one-line "Management API not available"; with it: table (Models/Classes/Keys/Costs) or text (Logs, newest line visible) |
+| 12 | Open Logs, Models, Model classes, Keys, Costs, Settings, About [API] | each is a real window with Segoe UI text; without the API a one-line "Management API not available"; with it: table (Classes/Keys/Costs) or text (Logs, newest line visible); Models is the editable "Edit models" window (row 24) |
 | 13 | Open the same dialog twice | one window only, brought to front, content refreshed |
 | 14 | Press Refresh in a dialog; press Esc; Tab through the controls | content reloads; Esc closes; Tab moves focus; Close closes |
 | 15 | Keys dialog | lines like `NVIDIA_API_KEY: *****` with "present"/"missing"; no key value anywhere |
@@ -32,3 +32,4 @@ Note: the app calls Windows DLLs directly (Win32 API from C); build tools are li
 | 21 | Menu > Quit | the icon disappears at once (no ghost icon when the mouse crosses the tray); process gone; a kiko the tray started is ended with it (Job Object); a kiko started elsewhere keeps running |
 | 22 | Kill `kiko-tray.exe` in Task Manager | the stale icon vanishes when hovered (normal Windows behaviour); a kiko the tray started is ended too (kill-on-close); a new start works |
 | 23 | `install.py tray --zip ...` then `apps\kiko-tray\uninstall.py` | Start menu > apps has "kiko tray"; after uninstall the folder and shortcut are gone, `apps\kiko` untouched |
+| 24 | Open Models, open the Roles drop-down of a model, tick two more classes and untick the primary, untick the last role, click outside; tick Enabled of a model; Save changes; then Cancel after a new edit [API, management token] | the roles field shows the ticked roles, primary first; the list stays open while ticking and closes on a click outside, Esc or Enter; the last role cannot be unticked (message in the status line); nothing is written before Save changes; after Save the status line says "N models changed" (an enable that fails its ping is put back with the reason); Cancel drops the edits |

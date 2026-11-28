@@ -24,3 +24,4 @@ Prerequisite: the user unit from the kiko repo is installed (`tools/install-serv
 | 15 | Settings > Display: HiDPI 200% | icon and dialogs scale; nothing clipped |
 | 16 | Build without libxapp-dev in a fresh build dir | icon still appears (GtkStatusIcon fallback) |
 | 17 | Menu > Quit | the icon is gone; process ends; kiko-lite keeps running |
+| 18 | Open Models, open the Roles drop-down of a model, tick two more classes and untick the primary, untick the last role, click outside; tick Enabled of a model; Save changes; then Cancel after a new edit [API, management token] | the roles field shows the ticked roles, primary first; the list stays open while ticking and closes on a click outside, Esc or Enter; the last role cannot be unticked (message in the status line); nothing is written before Save changes; after Save the status line says "N models changed" (an enable that fails its ping is put back with the reason); Cancel drops the edits |

@@ -57,7 +57,7 @@ The reverse is the CLI `kiko-lite import-models --xml FILE` / `tools/inject.py` 
 Request `{"class":"HAIKU"}`. `{name}`: `[A-Za-z0-9._:-]+`; class: `[A-Z0-9_]+`. Reply `200`
 `{"name":"haiku-3","class":"HAIKU"}`; `404` unknown model; `400` unknown class. Atomic: the new class is
 visible to the next request. Only the primary role moves (the old primary role is replaced, the other roles stay).
-(The tray has the client call ready; the editing UI is a later step.)
+(The native trays use `/roles` and `/enabled` below through their "Edit models" window; this `/class` call stays as the C hook `kt_presenter_set_model_class`.)
 
 ### POST /kiko/v1/models/{name}/roles
 Request `{"roles":["OPUS","CODER","EYES"],"primary":"OPUS"}`; `primary` is optional (default: the current primary if it is

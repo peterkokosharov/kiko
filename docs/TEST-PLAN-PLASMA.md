@@ -19,3 +19,4 @@ Prerequisite: the user unit `kiko-lite.service` is installed (`kiko install`, or
 | 11 | Restart plasmashell (`kquitapp6 plasmashell; kstart plasmashell`) | the icon returns |
 | 12 | Scale 150% | icon and dialogs scale |
 | 13 | Menu > Quit | icon gone; process ends |
+| 14 | Open Models, open the Roles drop-down of a model, tick two more classes and untick the primary, untick the last role, click outside; tick Enabled of a model; Save changes; then Cancel after a new edit [API, management token] | the roles field shows the ticked roles, primary first; the list stays open while ticking and closes on a click outside, Esc or Enter; the last role cannot be unticked (message in the status line); nothing is written before Save changes; after Save the status line says "N models changed" (an enable that fails its ping is put back with the reason); Cancel drops the edits |

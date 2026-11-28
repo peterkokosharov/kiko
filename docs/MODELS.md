@@ -55,7 +55,7 @@ and `GET /model/info` (`max_input_tokens`, `max_output_tokens`). Set them with
 The tray apps show both in their Models panel as two extra columns, **Context** and **Max out** (`1M`, `262k`,
 `64k`, `?` = unknown), using the same rule as `list-models`: the native tray (Win10, GTK3 on Mint, Qt6 on
 Plasma, macOS) reads them from `GET /kiko/v1/models` (`context_window`, `max_output`; `null` = unknown), the
-tk tray from `/ui/api/status`. The Q4OS/TQt applet has no Models panel (log panel only). The panels are not
+tk tray from `/ui/api/status`. The Q4OS/TQt applet has only the "Edit models..." window (it shows both columns too), besides its log panel. The panels are not
 sortable (none of their columns is).
 
 Source codes: **A** = Anthropic model docs (2026-11-26); **C** = public catalog models.dev
@@ -145,9 +145,10 @@ and after). `display_name` (nullable) is the human name used by the catalog expo
   primary is always one of the roles; `--role` replaces the set, omitted = kept; at least one role). `list-models`
   prints `roles=...` for models with more than one. `--display-name "Anthropic Opus 5.5"`.
 * Web UI: the Models form has a Roles checklist next to the primary class; the list shows "Roles (primary first)".
-* Tray: the Models panel (native Win10 / GTK3 / Qt6 / macOS through `kt_presenter.c`, and the tk tray) shows the roles
-  in place of the class. The trays have no editing UI (the panels are read-only tables), so there is no checklist
-  there; roles are changed with `POST /kiko/v1/models/{name}/roles` (docs/API-CONTRACT.md), the CLI or the web UI.
+* Tray: the Models panel (native Win10 / GTK3 / Qt6 / macOS through `kt_presenter.c`, the TQt applet and the tk tray)
+  is an "Edit models" window: per model an Enabled check box and a Roles drop-down (the field shows the selected roles,
+  primary first; a click opens a list of all classes with a check box each). Nothing is written before Save changes;
+  see docs/GUI-LAYER.md. (A kt_view without `show_models_edit` still gets the read-only table.)
 * Owner decision 2026-11-26: the Claude Opus route (`opus`, "Anthropic Opus 5.5") has roles OPUS (primary), CODER and
   EYES, context 1M, max output 128k.
 

@@ -57,6 +57,34 @@ what it keeps.
 `post_to_ui` per layer: Win32 `PostMessage` to the hidden window + queue; GTK `g_idle_add`; Qt
 `QMetaObject::invokeMethod(qApp, ..., Qt::QueuedConnection)`; macOS `dispatch_async(main queue)`.
 
+## The "Edit models" window (optional `kt_view.show_models_edit`)
+
+All rules live in the common core, not in a toolkit: `common/kt_edit.c` (dirty state, role rules, save plan, put-back
+after a partial failure; unit tests `common/tests/test_edit.c`) and the presenter (`kt_presenter.c`: loads
+`GET /kiko/v1/models` + `/classes`, merges a poll into the open window without touching rows that have unsaved edits,
+saves through `POST /kiko/v1/models/{name}/roles` and `/enabled` with the management token, one save at a time, a
+60 s timeout for an enable because the server pings the model first; tests in `test_presenter.c`).
+A view only renders the `kt_edit_*` getters and sends the clicks through `kt_events`
+(`on_edit_enabled(row, on)`, `on_edit_role(row, class, on)`, `on_edit_save`, `on_edit_cancel`, `on_edit_closed`);
+after each event the presenter calls `show_models_edit(edit, focus)` again, so a refused untick puts the check box
+back. `focus` is 1 only for a menu click; polls, edits and saves must never steal the focus. A view that leaves
+`show_models_edit` NULL keeps the read-only Models table.
+
+Behaviour (the same as the tk tray): per model row an Enabled check box and a Roles drop-down - a compact field with the
+selected roles as text, primary first ("OPUS, EYES"); a click opens a list of ALL classes with a check box each; several
+can be ticked, the list stays open, and closes on a click outside, Esc or Enter. At least one role stays (the last
+untick is refused with a status-line message); the primary stays while it is selected, else the first remaining stored
+role. Save changes / Cancel buttons, a status line ("2 models changed", the refusal, "Failed: model enabled: reason"),
+`*` after the name of a row with unsaved edits.
+
+| Layer | Rendering | Notes |
+|---|---|---|
+| Win32 `win/win_edit.c` | report ListView with `LVS_EX_CHECKBOXES` (the box = Enabled), Roles cell painted like a combo field; popup window with a checkbox ListView | built and run on Windows; the popup closes when it loses activation |
+| GTK3 `gtk3/gtk_edit.c` | GtkGrid, GtkCheckButton, GtkMenuButton + modal GtkPopover with GtkCheckButtons | not compiled on a GTK machine yet |
+| Qt6 `qt6/qt_edit.cpp` | QTableWidget, QToolButton + QMenu holding one QWidgetAction with QCheckBoxes (menu stays open) | not compiled yet; no Q_OBJECT |
+| TQt3 `tqt3/src/kiko_models_panel.*` | TQGrid of TQCheckBox / TQPushButton, pop-up TQListView with TQCheckListItems; menu item "Edit models..." in the applet; the applet links the C core (`kt_core` in its CMake) and runs the presenter | not compiled yet |
+| macOS `mac/mac_edit.m` | NSGridView, NSButton check boxes, transient NSPopover with check boxes | not compiled yet |
+
 ## Adding a new GUI layer (checklist)
 
 1. Create `native/<name>/` with a `*_main` (reads config: `KIKO_PORT`, `KIKO_API_TOKEN` or
