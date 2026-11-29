@@ -116,8 +116,9 @@ def register(ui) -> None:  # ui: web.ui.WebUI
             key_options.append((key, key))
         defaults = r.table(["Provider", "Default API base", "Default API key name"],
                            [[p["name"], p["api_base"], _key_cell(p["api_key_env"], env_file)] for p in providers])
+        shown_key = key if valid_key_name(key) and key else prov_key or "(invalid, hidden)"
         used = (r.tag("p", "Used when saved: API base ", r.tag("code", v("api_base") or prov["api_base"]),
-                      ", API key name ", r.tag("code", key if valid_key_name(key) and key else prov_key or "(invalid, hidden)"))
+                      ", API key name ", r.tag("code", shown_key))
                 if prov else "")
         body = r.form(
             "/models/save", sess.csrf,

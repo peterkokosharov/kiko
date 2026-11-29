@@ -60,7 +60,7 @@ from kikolib import config as kconfig
 from kikolib import posix
 
 from .backends import FIELDS as _BACKEND_FIELDS
-from .db_schema import (  # noqa: F401  (re-exported: db.CLASSES, db._SCHEMA, ... stay importable)
+from .db_schema import (  # noqa: F401
     CLASSES, CLASS_NAME, DEFAULT_CLASSES, DEFAULT_PROVIDERS, PROVIDER_NAME, _CLASSES_V13, _CLASSES_V2, _CLASSES_V3,
     _COLUMNS, _PROVIDERS_V4, _SCHEMA, _V1, _V10, _V10_TRIGGERS, _V10_TRIGGER_NAMES, _V13, _V2, _V4, _V5)
 

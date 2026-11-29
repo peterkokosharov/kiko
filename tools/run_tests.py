@@ -60,7 +60,7 @@ def count(text, word):
     return int(m[-1]) if m else 0
 
 
-def parse_junit(res, xml_path, out, rc):
+def parse_junit(res, xml_path, out):
     """Fill res from a pytest --junitxml file; classify full-stack/stale errors (see STALE)."""
     import xml.etree.ElementTree as ET
     total = 0
@@ -149,7 +149,7 @@ def suite_tray_python(py):
         xml = stage / "r.xml"
         rc, out = run([py, "-m", "pytest", "tray/tests", "-q", "-p", "no:cacheprovider", "--junitxml", str(xml)],
                       cwd=stage, env=env)
-        parse_junit(r, xml, out, rc)
+        parse_junit(r, xml, out)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
     return r
@@ -164,7 +164,7 @@ def suite_gateway(py):
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT), str(ROOT / "gateway")]),
                PYTHONDONTWRITEBYTECODE="1")
     rc, out = run(cmd, cwd=ROOT / "gateway", env=env)
-    parse_junit(r, xml, out, rc)
+    parse_junit(r, xml, out)
     shutil.rmtree(xml.parent, ignore_errors=True)
     r.note = ("the vendored LiteLLM test tree under gateway/tests (everything except tests/kiko) is not run")
     return r
