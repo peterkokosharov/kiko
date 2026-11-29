@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
-"""Read-only YAML subset parser (replaces pyyaml). Used only to import an old kiko.yaml once.
+# LLM: Anthropic Opus, claude-sonnet-5-5
+"""Read-only YAML subset parser (replaces pyyaml). Moved here from kikolib 0.3.0: used by ``kiko import`` of an old
+kiko.yaml and by the models/keys exchange reader (``exchange.py``). Private to kiko_lite.
 
 Supported: block mappings and sequences (``- key: value`` items too), nesting by spaces
 (a tab in indentation is an error), plain / single- / double-quoted scalars, int, float,

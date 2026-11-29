@@ -4,7 +4,7 @@
 """Deeply nested input must raise YamlError, not RecursionError."""
 import pytest
 
-from kikolib import yaml_lite
+from kiko_lite import yaml_lite
 
 
 def test_deep_nesting_raises_yaml_error():

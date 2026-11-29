@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus
-"""kikolib.yaml_lite: compare with PyYAML (test-only dependency) and reject unsupported YAML."""
+"""kiko_lite.yaml_lite: compare with PyYAML (test-only dependency) and reject unsupported YAML."""
 from pathlib import Path
 
 import pytest
 
-from kikolib import yaml_lite
-from kikolib.yaml_lite import YamlError
+from kiko_lite import yaml_lite
+from kiko_lite.yaml_lite import YamlError
 
 yaml = pytest.importorskip("yaml")
 ROOT = Path(__file__).resolve().parents[2]

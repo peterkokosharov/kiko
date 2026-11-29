@@ -14,7 +14,7 @@
   are not in the file are deleted only with ``prune``.
 
 The YAML writer is our own (block style, strings quoted whenever a YAML 1.1 reader such as PyYAML could read them
-as something else, floats always with a dot); the reader is ``kikolib.yaml_lite``. Standard library only.
+as something else, floats always with a dot); the reader is ``kiko_lite.yaml_lite``. Standard library only.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from kikolib import yaml_lite
+from . import yaml_lite
 
 from . import catalog_xml
 from . import providers as ptable
@@ -73,7 +73,7 @@ YAML_PING = ("at", "ok", "ms", "error")
 # ---- YAML writer ------------------------------------------------------------------------------------------------
 
 # plain only when it starts with a letter, "_" or "/": a leading digit could be a YAML 1.1 date, time or
-# sexagesimal number for PyYAML (LiteLLM) even where kikolib.yaml_lite reads a string
+# sexagesimal number for PyYAML (LiteLLM) even where kiko_lite.yaml_lite reads a string
 _PLAIN = re.compile(r"[A-Za-z_/][A-Za-z0-9_ ./:@+()=,-]*\Z")
 
 
@@ -142,7 +142,7 @@ def _emit(obj: Any, ind: int, out: list[str]) -> None:
 
 
 def dump_yaml(obj: Any, comments: Iterable[str] = ()) -> str:
-    """``obj`` (dicts, lists, str, int, float, bool, None) as block YAML that ``kikolib.yaml_lite`` and YAML 1.1
+    """``obj`` (dicts, lists, str, int, float, bool, None) as block YAML that ``kiko_lite.yaml_lite`` and YAML 1.1
     readers read back to the same values; ``comments`` become ``# `` lines on top."""
     out = [("# " + c).rstrip() for c in comments]
     _emit(obj, 0, out)

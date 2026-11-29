@@ -9,6 +9,13 @@ Release tags so far exist only for the libraries (`kikolib-v0.2.1`, `pkgkit-v0.1
 
 ## Unreleased (next version, planned 0.4.0)
 
+### Changed: kikolib 0.3.0 (kikolib review follow-up)
+
+- `yaml_lite` moved out of kikolib into the private `kiko_lite/yaml_lite.py` (still serves `kiko import` of an
+  old kiko.yaml and the exchange reader). kikolib 0.3.0 no longer has it; vendored copies (rex pins 0.2.1) must
+  carry their own YAML reader or stay on 0.2.1. Kept after a usage check: websocket (spy), winhttp (Windows
+  default, `KIKO_HTTP_IMPL=stdlib` switch documented), dcop keystore backend, tomlwrite, server watchdog/RSS/drain.
+
 ### Added: backends and routing (schema v13, phase 1)
 
 - Schema v13: `backends` table; models gain `backend`, `upstream_model`, `confidential_ok`. The migration from

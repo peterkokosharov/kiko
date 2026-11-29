@@ -18,7 +18,7 @@ HEADER = (
 
 def test_files_found_and_removed_modules_gone():
     names = {f.name for f in FILES}
-    assert {"factory.py", "keystore.py", "posix.py", "yaml_lite.py"} <= names
+    assert {"factory.py", "keystore.py", "posix.py"} <= names
     assert not ({"crypto.py", "jsonschema_lite.py"} & names)
 
 
@@ -48,6 +48,6 @@ def test_headers_and_no_vendor_name():
 def test_package_metadata_and_all_modules_import():
     import importlib
 
-    assert kikolib.__version__ == "0.2.1"
+    assert kikolib.__version__ == "0.3.0"
     for name in kikolib.__all__:
         importlib.import_module(f"kikolib.{name}")

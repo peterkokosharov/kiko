@@ -1,7 +1,7 @@
 # kikolib
 
 Small, standard-library-only library for kiko-lite (a stdlib proxy so Claude Code can talk to
-NVIDIA / Groq / Gemini / Qwen / OpenAI). Version 0.2.1. Python >= 3.11 (import fails earlier).
+NVIDIA / Groq / Gemini / Qwen / OpenAI). Version 0.3.0. Python >= 3.11 (import fails earlier).
 Primary target Linux (Debian 12, Q4OS, Mint); Windows also works (launcher `kiko-lite.cmd`).
 
 The wider role of kikolib as a shared base for kiko, rex, kircho and an agent system is described in
@@ -24,7 +24,7 @@ The wider role of kikolib as a shared base for kiko, rex, kircho and an agent sy
 
 kikolib has one home: this repository (`gateway/kikolib`). Never fork or edit it elsewhere.
 
-1. Copy the whole `kikolib/` folder, unmodified, from the release tag `kikolib-v0.2.1` (version = `kikolib.__version__`).
+1. Copy the whole `kikolib/` folder, unmodified, from the release tag `kikolib-v0.3.0` (version = `kikolib.__version__`).
 2. Keep its `SHA256SUMS` in the copy (sha256 of every file, LF endings, sorted; `.gitattributes` forces `eol=lf`).
    Add `<dir>/kikolib/** text eol=lf` to the consumer's own `.gitattributes`, otherwise Windows `autocrlf`
    checkouts change the bytes and the hash check fails.
@@ -57,7 +57,6 @@ backend (priority 5) beats `stdlib` (priority 10). To pin the stdlib backend eit
 | `logs.py` | `[logs] file` handler and the `[logs] retention_days` pruner | done |
 | `dotenv.py` | `.env` reader | done |
 | `tokens.py` | fallback token estimate (not a tokenizer) | done |
-| `yaml_lite.py` | read-only YAML subset; only for the one-time import of an old `kiko.yaml` | done |
 | `http.py` | HTTP client on `http.client` + `ssl`: keep-alive pool, streamed SSE lines, proxy CONNECT, OS trust store | done |
 | `retry.py` | retry policy: exponential backoff + jitter, `Retry-After` within a soft budget, `on_wait` slices for SSE pings | done |
 | `winhttp.py` | HTTP backend "winhttp" (factory kind `http`, priority 5): WinHTTP via ctypes on Windows 10/11, Windows proxy / PAC / SChannel; stdlib stays the fallback (also when `KIKO_CA_BUNDLE` is set) | done |

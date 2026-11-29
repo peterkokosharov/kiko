@@ -29,7 +29,6 @@ __all__ = [
     "tomlwrite",
     "websocket",
     "winhttp",
-    "yaml_lite",
 ]
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"

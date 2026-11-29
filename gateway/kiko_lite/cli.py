@@ -35,7 +35,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from kikolib import config as kconfig, dotenv, factory, http as _http, keystore, logs as klogs, server as kserver, yaml_lite  # noqa: F401
+from kikolib import config as kconfig, dotenv, factory, http as _http, keystore, logs as klogs, server as kserver  # noqa: F401
+from . import yaml_lite
 from . import app as lite
 from . import catalog_xml, doctor, management, prices, ui
 from .keys import WatchedEnv, dotenv_values as _dotenv_values, key_source as _key_source

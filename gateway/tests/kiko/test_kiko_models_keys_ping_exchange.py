@@ -18,7 +18,8 @@ import pytest
 from kiko_lite import catalog_xml, cli, doctor, exchange, keys, management
 from kiko_lite import db as kdb
 from kiko_lite.resolver import build_db_app
-from kikolib import server, yaml_lite
+from kikolib import server
+from kiko_lite import yaml_lite
 
 TOKEN = "management-token-abcdef123456"
 AUTH = {"Content-Type": "application/json", "Authorization": "Bearer " + TOKEN}
