@@ -1,0 +1,36 @@
+# kikolib
+
+The standard library for small servers: plain Python modules that give a program what the standard library
+leaves out when you write a small server or service.
+
+- Threaded HTTP server with a router, an HTTP client with a connection pool and retry
+- Server-Sent Events, WebSocket, TOML writing, `.env` files, OS secret stores, a plug-in factory
+- **Standard library only, zero dependencies.** Threads, no asyncio. Python 3.11 or newer.
+- Linux, Windows and macOS. Small enough to read in an afternoon.
+
+## Install
+
+```
+pip install kikolib
+```
+
+```python
+import kikolib
+print(kikolib.__version__)
+```
+
+## Documentation
+
+User guide with runnable demos:
+https://github.com/peterkokosharov/kiko/blob/main/docs/gateway/kikolib/USER-GUIDE.md
+
+Changes: https://github.com/peterkokosharov/kiko/blob/main/gateway/kikolib/CHANGES.md
+
+## License and support
+
+MIT: free to use, change, cut and sell in your products. Keep the copyright line "Copyright (c) Peter Kokosharov".
+
+Optional, not a condition: if it helps you, mention where it came from.
+
+If something does not work or you do not like it, post in the forum (GitHub Discussions / Issues at
+https://github.com/peterkokosharov/kiko); the author will try to fix it. No warranty.

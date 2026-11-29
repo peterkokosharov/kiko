@@ -36,3 +36,19 @@ def test_stray_pyc_is_reported_but_pycache_is_ignored(tmp_path):
     assert tool.check(pkg) == []
     (pkg / "evil.pyc").write_bytes(b"x")
     assert tool.check(pkg) == ["not in manifest: evil.pyc"]
+
+
+def test_pypi_packaging_is_zero_dependency_and_single_version_source():
+    import tomllib
+
+    pkg = GATEWAY / "kikolib"
+    meta = tomllib.loads((pkg / "pyproject.toml").read_text(encoding="utf-8"))
+    project = meta["project"]
+    assert project["name"] == "kikolib"
+    assert project["dependencies"] == []
+    assert project["dynamic"] == ["version"] and "version" not in project
+    assert meta["tool"]["hatch"]["version"]["path"] == "__init__.py"
+    assert project["readme"] == "README-PYPI.md" and (pkg / "README-PYPI.md").is_file()
+    assert project["license-files"] == ["LICENSE"] and (pkg / "LICENSE").is_file()
+    wheel = meta["tool"]["hatch"]["build"]["targets"]["wheel"]
+    assert "/*.py" in wheel["include"] and wheel["sources"] == {"": "kikolib/"}

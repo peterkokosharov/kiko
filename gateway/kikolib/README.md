@@ -24,6 +24,10 @@ The wider role of kikolib as a shared base for kiko, rex, kircho and an agent sy
 
 kikolib has one home: this repository (`gateway/kikolib`). Never fork or edit it elsewhere.
 
+`pip install kikolib` (PyPI, zero dependencies) is the easy way once a release is published; the
+packaging files `pyproject.toml`, `README-PYPI.md` and `LICENSE` live in this folder. Publishing steps:
+[`docs/PUBLISHING-KIKOLIB.md`](../../docs/PUBLISHING-KIKOLIB.md). Copying the folder still works:
+
 1. Copy the whole `kikolib/` folder, unmodified, from the release tag `kikolib-v0.3.1` (version = `kikolib.__version__`).
 2. Keep its `SHA256SUMS` in the copy (sha256 of every file, LF endings, sorted; `.gitattributes` forces `eol=lf`).
    Add `<dir>/kikolib/** text eol=lf` to the consumer's own `.gitattributes`, otherwise Windows `autocrlf`

@@ -9,6 +9,11 @@ parents); unused `cur` in `tomlwrite._apply` and the unused `method` argument of
 removed; `sse` merges a nested `if`. Deliberate patterns (catching `BaseException` to release a connection
 before raising a mapped error, interface signatures with unused arguments) carry a `NOSONAR` reason.
 
+Packaging (no code change): the folder also carries `pyproject.toml` (hatchling, build-time only),
+`README-PYPI.md` and `LICENSE`, so `pip install kikolib` from PyPI is possible; the wheel ships only the
+modules, `README.md` and `CHANGES.md`. Copy-the-folder consumers are unaffected (re-run the manifest check
+after re-copying). Publishing: `docs/PUBLISHING-KIKOLIB.md`.
+
 ## 0.3.0 - yaml_lite leaves kikolib
 
 `yaml_lite` is removed from kikolib (a YAML reader does not belong in the shared base). kiko-lite keeps the
