@@ -199,11 +199,12 @@ with tempfile.TemporaryDirectory() as tmp:
 
 `load(text)` reads the YAML that config files use (LiteLLM's `config.yaml`, for example): mappings, lists,
 plain and quoted scalars, comments, one-line `[...]` / `{...}`, and `|` / `>` block scalars. It returns only
-dicts, lists, str, int, float, bool and None; typing follows PyYAML's `safe_load`. Anchors, aliases, tags and
-several documents raise `YAMLError`, whose `.line` is the line number. Hostile input is cut off by `max_chars`
-(default 4 Mi characters) and `max_depth` (default 64). `dump(obj)` writes block YAML that `load` and PyYAML
+dicts, lists, str, int, float, bool and None; typing follows PyYAML's `safe_load`, except that dates / times
+and base-60 numbers (`1:30`) stay strings. Anchors, aliases, tags and several documents raise `YAMLError`,
+whose `.line` is the line number. Hostile input is cut off by `max_chars` (default 128 Ki characters) and
+`max_depth` (default 64); any input at the size limit is read or refused in well under a second. `dump(obj)` writes block YAML that `load` and PyYAML
 read back to the same values; `comments=[...]` puts `#` lines on top. Comments in a file read with `load` are
-not kept by `dump`.
+not kept by `dump`. Strings longer than 1024 characters are always written quoted.
 
 <!-- demo: demo_yaml_config.py -->
 ```python
@@ -306,7 +307,7 @@ minor release (0.3 -> 0.4) may break it; patch releases do not. Every break is w
 
 0.3.0 removed `yaml_lite` (the only breaking
 change since 0.2.x); 0.3.1 is clean-up with no behaviour change; 0.3.2 adds the `yaml_utils` module
-(nothing else changes behaviour). A consumer on 0.2.1 that does not import `yaml_lite`
+(nothing else changes behaviour; a new module adds API, so it is a patch release). A consumer on 0.2.1 that does not import `yaml_lite`
 can move to 0.3.2 by re-copying.
 
 ## Limits
@@ -317,8 +318,9 @@ can move to 0.3.2 by re-copying.
 - No WebSocket client. No asyncio integration.
 - `config` knows kiko's settings table; for your own keys use `config.get("section.key")` or `tomllib`.
 - Some keystore tools take the secret on the command line while they run (macOS `security`, TDE `dcop`).
-- `yaml_utils` reads a subset of YAML (no anchors, tags, multi-line flow or quoted scalars) and does not keep
-  comments when it writes.
+- `yaml_utils` reads a subset of YAML (no anchors, tags, complex keys, multi-line flow or quoted scalars) and
+  does not keep comments when it writes. Where it differs from PyYAML: dates and base-60 numbers stay strings;
+  text glued to a closing quote (`"x"#y`) and integer keys of 2**61-1 or more are refused.
 
 ## License and support
 

@@ -6,6 +6,7 @@ with kiko_lite.yaml_lite (its own test inputs) and the kiko_lite exchange writer
 reference where installed; those tests skip without it."""
 import ast
 import math
+import sys
 import time
 from pathlib import Path
 
@@ -184,6 +185,31 @@ EDGES = [
     "u: 日本語\nv: \"tab\\tq\"\n", "e: ''\nd: \"\"\n", "a: [ ]\nb: { }\nc: [a, [b, {c: d}]]\n", "a: [1, 2,]\n",
 ]
 
+# where a "#" starts a comment: a quote opens a quoted scalar only where a scalar starts (audit finding 4)
+COMMENTS = [
+    'k: x "a # b\n', "k: x 'a # b\n", 'k: "a # b" # c\n', '- "a # b"\n', 'k: ["a # b", c] # d\n',
+    'k: {a: "x # y"} # z\n', 'k: a, "b # c\n', "k: a:b # c\n", "k: x#y\n", "k: it's # x\n", "k: \"it's\" # x\n",
+    "k: 'q\\' # x\n", 'k: x - "y # z\n', '- - "a # b"\n', "k: -x\n", "k: ?x\n", "k: :x\n", "k: 'a''b # c' # d\n",
+]
+
+
+@pytest.mark.parametrize("text", COMMENTS)
+def test_comments_and_quotes_match_pyyaml(text):
+    yaml = pytest.importorskip("yaml")
+    assert _same(yu.load(text), yaml.safe_load(text)), repr(text)
+
+
+def test_comment_scan_without_pyyaml():
+    assert yu.load('k: x "a # b\n') == {"k": 'x "a'} and yu.load('k: ["a # b", c] # d\n') == {"k": ["a # b", "c"]}
+
+
+def test_documented_divergences_from_pyyaml():
+    """PyYAML makes a date, 90 and {'x': None} / 'x' of these; yaml_utils keeps text or refuses."""
+    assert yu.load("d: 2026-11-29\nt: 1:30\n") == {"d": "2026-11-29", "t": "1:30"}
+    for text in ("? x\n", 'k: "x"#y\n'):
+        with pytest.raises(YAMLError):
+            yu.load(text)
+
 
 @pytest.mark.parametrize("text", BLOCKS + EDGES)
 def test_matches_pyyaml(text):
@@ -200,6 +226,8 @@ def test_block_scalar_values():
     ("a: |2\n  x\n", 1), ("a: >-1\n x\n", 1), ("a: |x\n", 1), ("a: [1,\n  2]\n", 1), ("a: \"open\n  more\"\n", 1),
     ("a: 1\n b: 2\n", 2), ("a: \"\\q\"\n", 1), ("a: \"\\x4\"\n", 1), ("{[1]: 2}\n", 1), ("a: !!python/object x\n", 1),
     ("a: x\0y\n", 1), ("a: 1\nb: x\x85y\n", 2), ("a: 1\n\nc: \u2028\n", 3), ("--- |\n x\n", 1),
+    ("a: 1\nk: - x\n", 2), ("k: ? x\n", 1), ("k: -\n", 1), ("k: ,a\n", 1), ("k: ]a\n", 1), ("k: }a\n", 1),
+    (",a: 1\n", 1), ("- ,x\n", 1), ("k: [a, ]b]\n", 1),
 ])
 def test_errors_carry_the_line(text, line):
     with pytest.raises(YAMLError) as ei:
@@ -242,19 +270,78 @@ def test_size_limit():
         yu.load("a: " + "x" * yu.MAX_CHARS)
     with pytest.raises(YAMLError, match="larger than 10 characters"):
         yu.load("a: 12345678901", max_chars=10)
+
+
+def _fit(prefix, unit, suffix="", size=None):
+    """prefix + unit repeated + suffix, as close to ``size`` (default MAX_CHARS) characters as it gets."""
+    size = size or yu.MAX_CHARS
+    return prefix + unit * ((size - len(prefix) - len(suffix)) // len(unit)) + suffix
+
+
+# inputs at the size limit; the first group was quadratic before the 0.3.2 audit fixes (per-item tail copies in
+# flow collections, per-dash slicing when looking for a block scalar header)
+HOSTILE = {
+    "flow-short-items": ("k: [", "a,", "a]"), "flow-hash-items": ("k: [", "'#',", "a]"),
+    "flow-map-items": ("k: {", "a: 1, ", "b: 2}"), "dashes": ("", "- ", "x"), "dashes-block": ("", "- ", "|"),
+    "dashes-key-block": ("", "- ", "k: |"),
+    "flow-long-items": ("k: [", "a" * 999 + ",", "a]"), "quoted-long": ('a: "', "x # ", '"'),
+    "single-pairs": ("a: '", "''", "'"), "dq-escapes": ('a: "', "\\n", '"'), "plain-long": ("a: ", "x #"),
+    "digits": ("a: ", "9"), "lines": ("", "k: v\n"), "seq-lines": ("", "- v\n"), "comments": ("", "# c\n"),
+    "block-scalar": ("a: |\n", "  text # not a comment\n"), "deep-flow": ("", "["), "deep-map": ("", "{a: "),
+}
+QUADRATIC_BEFORE = ("flow-short-items", "dashes", "dashes-block")
+
+
+def _timed(text):
+    start = time.monotonic()
+    try:
+        yu.load(text)
+    except YAMLError:
+        pass
+    return time.monotonic() - start
+
+
+@pytest.mark.parametrize("name", sorted(HOSTILE))
+def test_hostile_input_at_the_size_limit_takes_under_a_second(name):
+    text = _fit(*HOSTILE[name])
+    assert yu.MAX_CHARS - 1000 < len(text) <= yu.MAX_CHARS
+    assert min(_timed(text) for _ in range(3)) < 1.0
+
+
+@pytest.mark.parametrize("name", QUADRATIC_BEFORE)
+def test_formerly_quadratic_cases_grow_linearly(name):
+    small = min(_timed(_fit(*HOSTILE[name], size=yu.MAX_CHARS // 4)) for _ in range(3))
+    large = min(_timed(_fit(*HOSTILE[name])) for _ in range(3))
+    assert large < 8 * small + 0.05, (small, large)  # linear: about 4x; quadratic: about 16x
+
+
+def test_colliding_integer_keys_are_refused():
+    huge = sys.hash_info.modulus  # every multiple has the same hash: a dict of them is quadratic
+    text = "".join(f"{k * huge}: 1\n" for k in range(1, 5000))
+    start = time.monotonic()
+    with pytest.raises(YAMLError, match="integer key too large") as ei:
+        yu.load(text)
+    assert ei.value.line == 1 and time.monotonic() - start < 1.0
+    with pytest.raises(YAMLError, match="integer key too large"):
+        yu.load(f"{{{huge}: 1}}")
+    assert yu.load(f"{huge - 1}: 1\n'{huge}': 2\n") == {huge - 1: 1, str(huge): 2}
+
+
+def test_values_survive_at_the_size_limit():
     big = "a: " + "x" * (yu.MAX_CHARS - 10)
-    start = time.monotonic()
     assert len(yu.load(big)["a"]) == yu.MAX_CHARS - 10
-    assert time.monotonic() - start < 30
-
-
-def test_many_lines_and_long_lines_stay_linear():
-    text = "".join(f"k{i}: [{i}, 'v{i}', {{x: {i}}}]\n" for i in range(50000))
-    start = time.monotonic()
-    assert len(yu.load(text)) == 50000
-    assert yu.load('a: "' + "\\n" * 200000 + '"\n')["a"] == "\n" * 200000
+    assert yu.load('a: "' + "\\n" * 60000 + '"\n')["a"] == "\n" * 60000
     assert yu.load("a: " + "9" * 100000 + "\n")["a"] == "9" * 100000  # too many digits for int(): stays text
-    assert time.monotonic() - start < 60
+
+
+def test_dump_of_long_strings():
+    for s in ("x" * (yu.MAX_CHARS + 10), "word " * 300, "a" * 1025):
+        start = time.monotonic()
+        text = yu.dump({"a": s})
+        assert time.monotonic() - start < 1.0
+        assert text.startswith('a: "')  # longer than the plain-probe limit: quoted
+        assert yu.load(text, max_chars=len(text)) == {"a": s}
+    assert yu.dump({"a": "a" * 1024}) == "a: " + "a" * 1024 + "\n"
 
 
 @pytest.mark.parametrize("text", [

@@ -5,6 +5,8 @@ leaves out when you write a small server or service.
 
 - Threaded HTTP server with a router, an HTTP client with a connection pool and retry
 - Server-Sent Events, WebSocket, TOML writing, `.env` files, OS secret stores, a plug-in factory
+- A safe YAML-subset reader and writer for config files (`yaml_utils`: no tags, no object construction,
+  size and depth limits)
 - **Standard library only, zero dependencies.** Threads, no asyncio. Python 3.11 or newer.
 - Linux, Windows and macOS. Small enough to read in an afternoon.
 

@@ -15,13 +15,13 @@ build-backend = "hatchling.build"
 [project]
 name = "kikolib"
 dynamic = ["version"]
-description = "Standard-library-only toolkit for small Python servers: threaded HTTP server, pooled HTTP client, SSE, WebSocket, TOML writer, .env, OS secret stores."
+description = "Standard-library-only toolkit for small Python servers: threaded HTTP server, pooled HTTP client, SSE, WebSocket, TOML writer, safe YAML reader/writer, .env, OS secret stores."
 readme = "README-PYPI.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Peter Kokosharov", email = "peter.kokosharov@gmail.com" }]
-keywords = ["stdlib", "http", "server", "sse", "websocket", "toml", "dotenv", "keyring", "threads"]
+keywords = ["stdlib", "http", "server", "sse", "websocket", "toml", "yaml", "dotenv", "keyring", "threads"]
 dependencies = []
 classifiers = [
     "Development Status :: 4 - Beta",

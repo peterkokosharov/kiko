@@ -5,30 +5,30 @@
 
 ``load(text)`` returns dicts, lists, str, int, float, bool and None; it never evaluates anything or builds
 objects. Supported: block mappings and sequences, plain / quoted scalars, ``#`` comments, one-line flow
-``[...]`` / ``{...}``, block scalars (``|`` / ``>`` with ``-`` / ``+`` chomping) and a leading ``---``. Typing
-follows PyYAML ``safe_load`` (YAML 1.1: yes/no/on/off are booleans); a duplicate key: the last one wins. Anchors,
-aliases, tags, several documents, complex keys and multi-line quoted or flow scalars raise ``YAMLError`` with the
-line number, as does input over ``max_chars`` (default 4 Mi) or nested deeper than ``max_depth`` (default 64).
-``dump(obj)`` writes block YAML that ``load`` and PyYAML read back to the same values (order kept).
-"""
+``[...]`` / ``{...}``, ``|`` / ``>`` block scalars (``-`` / ``+`` chomping), a leading ``---``. Typing follows
+PyYAML ``safe_load`` (YAML 1.1: yes/no/on/off are booleans) EXCEPT dates/times and base-60 numbers (1:30), which
+stay str; the last of duplicate keys wins. Anchors, aliases, tags, several documents, complex keys, multi-line
+quoted or flow scalars, text glued to a closing quote and int keys >= 2**61-1 raise ``YAMLError`` with the line
+number, as does input over ``max_chars`` (128 Ki) or nested deeper than ``max_depth`` (64). ``dump(obj)`` writes
+block YAML that ``load`` and PyYAML read back to the same values (order kept)."""
 
 from __future__ import annotations
 
 import json
 import math
 import re
+import sys
 from collections.abc import Iterable
 from typing import Any, NamedTuple
 
 __all__ = ["YAMLError", "load", "dump", "MAX_CHARS", "MAX_DEPTH"]
 
-MAX_CHARS = 4 * 1024 * 1024
+MAX_CHARS = 128 * 1024
 MAX_DEPTH = 64
 
 
 class YAMLError(ValueError):
     """Unsupported, malformed or too large YAML; ``line`` is the 1-based line number (or None)."""
-
     def __init__(self, msg: str, line: int | None = None) -> None:
         super().__init__(f"line {line}: {msg}" if line else msg)
         self.line = line
@@ -44,10 +44,14 @@ class _Line(NamedTuple):
 _BOM, _LS, _PS, _NEL = chr(0xFEFF), chr(0x2028), chr(0x2029), chr(0x85)
 _KEY_COLON = re.compile(r":(?:\s|$)")
 _SPACES = re.compile(" *")
+_RUNS = {"'": re.compile("[^']+"), '"': re.compile('[^"\\\\]+')}  # quoted text up to the next quote / backslash
+_FLOW_PLAIN = (re.compile("[^,\\]}]*"), re.compile("[^,\\]}:]*"))  # a flow item / a flow key
+_ORDINARY = re.compile("[^ \t#'\"\\[\\]{},:?-]+")  # characters that never change the comment scan
 _INTS = ((re.compile(r"[-+]?(?:0|[1-9][0-9_]*)\Z"), 10), (re.compile(r"[-+]?0x[0-9a-fA-F_]+\Z"), 16),
          (re.compile(r"[-+]?0b[01_]+\Z"), 2), (re.compile(r"[-+]?0[0-7_]+\Z"), 8))
 _FLOAT = re.compile(r"(?:[-+]?[0-9][0-9_]*\.[0-9_]*|\.[0-9_]+)(?:[eE][-+][0-9]+)?\Z")  # NOSONAR ASCII on purpose
 _BLOCK_HEAD = re.compile(r"[|>][-+]?\Z")
+_is_dash = re.compile(r"-(?: |\Z)").match  # a "- " / "-" sequence entry
 _BLOCK_INDICATOR = re.compile(r"(?:^|\s)[|>](?:[-+]?[1-9]|[1-9][-+])\Z")
 # characters PyYAML refuses in a stream, plus NEL / LS / PS (line breaks for PyYAML, not for this reader)
 _UNSAFE = re.compile("[^\t\n\r\x20-\x7e\xa0-%s%s-%s%s-%s]|[%s%s]" % tuple(
@@ -64,35 +68,45 @@ _ESC = {"0": "\0", "a": "\a", "b": "\b", "t": "\t", "\t": "\t", "n": "\n", "v": 
         "e": "\x1b", " ": " ", '"': '"', "/": "/", "\\": "\\", "N": _NEL, "_": "\xa0", "L": _LS, "P": _PS}
 _HEX_WIDTH = {"x": 2, "u": 4, "U": 8}
 _BAD_START = {"&": "anchors", "*": "aliases", "!": "tags", "|": "block scalar here", ">": "block scalar here",
-              "%": "directives", "@": "reserved indicator", "`": "reserved indicator"}
+              "%": "directives", "@": "reserved indicator", "`": "reserved indicator", ",": "flow indicator here",
+              "]": "flow indicator here", "}": "flow indicator here"}
+_PLAIN_MAX = 1024  # dump quotes longer strings (no plain-safety probe on huge text)
 
 
-# ---- scalars ----------------------------------------------------------------------------------------------------
 def _strip_comment(s: str) -> str:
-    q, i, n = None, 0, len(s)
+    """``s`` without its ``#`` comment. As in PyYAML, a quote opens a quoted scalar only where a scalar starts
+    (line start, after ``- ``, ``? ``, ``: `` or, inside ``[...]`` / ``{...}``, after ``[``, ``{``, ``,``)."""
+    if "#" not in s:
+        return s
+    q, start, flow, i, n = None, True, 0, 0, len(s)
     while i < n:
         c = s[i]
-        if q == "'":
-            if c == "'":
-                if s[i + 1:i + 2] == "'":
-                    i += 1
-                else:
-                    q = None
-        elif q == '"':
-            if c == "\\":
+        m = (_RUNS[q] if q else _ORDINARY).match(s, i)
+        if m:
+            i, start = m.end(), bool(q) and start
+            continue
+        if q:
+            if c == "\\" or (c == "'" and s[i + 1:i + 2] == "'"):
                 i += 1
-            elif c == '"':
-                q = None
-        elif c in "'\"" and (i == 0 or s[i - 1] in " \t[{,"):
-            q = c
+            elif c == q:
+                q, start = None, False
         elif c == "#" and (i == 0 or s[i - 1] in " \t"):
             return s[:i]
+        elif c in " \t":
+            pass
+        elif c in "'\"" and start:
+            q = c
+        elif c in "[{" and (start or flow):
+            flow, start = flow + 1, True
+        elif c in ",]}" and flow:
+            flow, start = flow - (c != ","), c == ","
+        else:  # "-", "?" or ":" followed by a space starts a scalar; anything else is inside one
+            start = c in "-?:" and s[i + 1:i + 2] in ("", " ", "\t") and (c == ":" or start)
         i += 1
     return s
 
 
 def _escape(s: str, i: int, no: int) -> tuple[str, int]:
-    """The escape at s[i] (a backslash) in a double-quoted scalar: (character, index after it)."""
     e = s[i + 1:i + 2]
     if e in _HEX_WIDTH:
         w = _HEX_WIDTH[e]
@@ -105,28 +119,26 @@ def _escape(s: str, i: int, no: int) -> tuple[str, int]:
 
 
 def _quoted(s: str, i: int, no: int) -> tuple[str, int]:
-    """Parse a quoted scalar starting at s[i]; return (value, index after the closing quote)."""
     q, out, i = s[i], [], i + 1
     while i < len(s):
-        c = s[i]
-        if c == q:
-            if q == "'" and s[i + 1:i + 2] == "'":
-                out.append("'")
-                i += 2
-                continue
-            return "".join(out), i + 1
-        if c == "\\" and q == '"':
+        m = _RUNS[q].match(s, i)  # left over: the quote, or a backslash in double quotes
+        if m:
+            out.append(m.group())
+            i = m.end()
+        elif s[i] == "\\":
             ch, i = _escape(s, i, no)
             out.append(ch)
+        elif q == "'" and s.startswith("''", i):
+            out.append("'")
+            i += 2
         else:
-            out.append(c)
-            i += 1
+            return "".join(out), i + 1
     raise YAMLError("unterminated quoted string (multi-line quoted scalars are not supported)", no)
 
 
 def _plain(t: str) -> Any:
-    if t in _CONSTANTS:
-        return _CONSTANTS[t]
+    if t in _CONSTANTS or t[:1] not in "0123456789+-.":  # cheap exit for words
+        return _CONSTANTS.get(t, t)
     try:
         for rx, base in _INTS:
             if rx.match(t):
@@ -138,18 +150,22 @@ def _plain(t: str) -> Any:
     return t
 
 
+def _check_key(k: Any, no: int) -> Any:
+    if isinstance(k, int) and abs(k) >= sys.hash_info.modulus:  # such keys can share one hash: quadratic dict
+        raise YAMLError("integer key too large", no)
+    return k
+
+
 def _check_start(t: str, no: int) -> None:
     if t and t[0] in _BAD_START:
         raise YAMLError(f"unsupported YAML feature: {_BAD_START[t[0]]}", no)
 
 
-# ---- flow collections (one line) --------------------------------------------------------------------------------
 def _skip(s: str, i: int) -> int:
     return _SPACES.match(s, i).end()  # type: ignore[union-attr]  # " *" always matches
 
 
 def _flow_entry(s: str, i: int, no: int, depth: int, acc: list[Any] | dict[Any, Any]) -> int:
-    """One entry of a flow sequence (``acc`` a list) or mapping at s[i]; returns the index after it."""
     if isinstance(acc, list):
         item, i = _flow(s, i, no, depth - 1)
         acc.append(item)
@@ -157,6 +173,7 @@ def _flow_entry(s: str, i: int, no: int, depth: int, acc: list[Any] | dict[Any, 
     key, i = _flow(s, i, no, depth - 1, True)
     if isinstance(key, (list, dict)):
         raise YAMLError("unsupported YAML feature: flow keys", no)
+    _check_key(key, no)
     i = _skip(s, i)
     if i >= len(s) or s[i] != ":":
         raise YAMLError("flow mapping entry needs 'key: value'", no)
@@ -186,10 +203,8 @@ def _flow(s: str, i: int, no: int, depth: int, in_key: bool = False) -> tuple[An
         return acc, i + 1
     if s[i] in "\"'":
         return _quoted(s, i, no)
-    _check_start(s[i:], no)
-    j = i
-    while j < len(s) and s[j] not in ",]}" and not (in_key and s[j] == ":"):
-        j += 1
+    _check_start(s[i], no)
+    j = _FLOW_PLAIN[in_key].match(s, i).end()  # type: ignore[union-attr]  # "*" always matches
     text = s[i:j].strip()
     if not text:
         raise YAMLError("empty flow item", no)
@@ -198,11 +213,12 @@ def _flow(s: str, i: int, no: int, depth: int, in_key: bool = False) -> tuple[An
     return _plain(text), j
 
 
-# ---- block structure --------------------------------------------------------------------------------------------
 def _value(rest: str, ln: _Line, depth: int) -> Any:
     if ln.block is not None and _BLOCK_HEAD.match(rest):
         return ln.block
     _check_start(rest, ln.no)
+    if rest in ("-", "?") or rest.startswith(("- ", "? ")):
+        raise YAMLError("a sequence entry or complex key is not allowed here", ln.no)
     if rest[0] in "\"'[{":
         v, end = _quoted(rest, 0, ln.no) if rest[0] in "\"'" else _flow(rest, 0, ln.no, depth)
         if rest[end:].strip():
@@ -241,17 +257,10 @@ def _key_rest(content: str) -> str | None:
         return None
 
 
-def _is_dash(content: str) -> bool:
-    return content == "-" or content.startswith("- ")
-
-
 class _Parser:
     def __init__(self, lines: list[_Line]) -> None:
         self.lines = lines
         self.pos = 0
-
-    def more(self) -> bool:
-        return self.pos < len(self.lines)
 
     def block(self, indent: int, depth: int) -> Any:
         ln = self.lines[self.pos]
@@ -268,13 +277,13 @@ class _Parser:
 
     def seq(self, indent: int, depth: int) -> list[Any]:
         items: list[Any] = []
-        while self.more() and self.lines[self.pos].indent == indent and _is_dash(self.lines[self.pos].content):
+        while self.lines[self.pos].indent == indent and _is_dash(self.lines[self.pos].content):
             ln = self.lines[self.pos]
             rest = ln.content[1:]
             body = rest.lstrip(" ")
             if not body:
                 self.pos += 1
-                if self.more() and self.lines[self.pos].indent > indent:
+                if self.lines[self.pos].indent > indent:
                     items.append(self.block(self.lines[self.pos].indent, depth - 1))
                 else:
                     items.append(None)
@@ -290,17 +299,17 @@ class _Parser:
 
     def mapping(self, indent: int, depth: int) -> dict[Any, Any]:
         out: dict[Any, Any] = {}
-        while self.more() and self.lines[self.pos].indent == indent:
+        while self.lines[self.pos].indent == indent:
             ln = self.lines[self.pos]
             if _is_dash(ln.content):
                 raise YAMLError("unexpected sequence item in mapping", ln.no)
             key, rest = _split_key(ln.content, ln.no)
-            self.pos += 1
+            self.pos, key = self.pos + 1, _check_key(key, ln.no)
             if rest:
                 out[key] = _value(rest, ln, depth - 1)
-            elif self.more() and self.lines[self.pos].indent > indent:
+            elif self.lines[self.pos].indent > indent:
                 out[key] = self.block(self.lines[self.pos].indent, depth - 1)
-            elif self.more() and self.lines[self.pos].indent == indent and _is_dash(self.lines[self.pos].content):
+            elif self.lines[self.pos].indent == indent and _is_dash(self.lines[self.pos].content):
                 out[key] = self.seq(indent, depth - 1)
             else:
                 out[key] = None
@@ -308,24 +317,26 @@ class _Parser:
         return out
 
     def no_deeper(self, indent: int) -> None:
-        if self.more() and self.lines[self.pos].indent > indent:
+        if self.lines[self.pos].indent > indent:
             raise YAMLError("unexpected indentation", self.lines[self.pos].no)
 
 
-# ---- lines and block scalars ------------------------------------------------------------------------------------
-def _block_owner(indent: int, content: str) -> int | None:
+def _block_owner(indent: int, content: str, max_depth: int) -> int | None:
     """Column of the node that owns a block scalar whose header ends ``content``; None when there is none."""
-    col = indent
-    while _is_dash(content) and content != "-":
-        body = content[1:].lstrip(" ")
-        if _BLOCK_HEAD.match(body):
-            return col  # "- |": the sequence at the dash owns it
-        col += len(content) - len(body)
-        content = body
-    if _BLOCK_HEAD.match(content):
-        return col - 1  # a bare "|" line
-    rest = _key_rest(content)
-    return col if rest is not None and _BLOCK_HEAD.match(rest) else None
+    j = 0
+    for _ in range(max_depth + 1):  # more leading dashes than that: the parser refuses the line anyway
+        if not content.startswith("- ", j):
+            break
+        k = _SPACES.match(content, j + 1).end()  # type: ignore[union-attr]
+        if _BLOCK_HEAD.match(content, k):
+            return indent + j  # "- |": the sequence at the dash owns it
+        j = k
+    else:
+        return None
+    if _BLOCK_HEAD.match(content, j):
+        return indent + j - 1  # a bare "|" line
+    rest = _key_rest(content[j:])
+    return indent + j if rest is not None and _BLOCK_HEAD.match(rest) else None
 
 
 def _fold(lines: list[str], folded: bool) -> tuple[str, str]:
@@ -336,20 +347,17 @@ def _fold(lines: list[str], folded: bool) -> tuple[str, str]:
         if not line:
             continue
         breaks = i - prev - 1
-        if prev < 0:
-            out.append("\n" * i)
-        elif folded and lines[prev][0] not in " \t" and line[0] not in " \t":
+        if prev >= 0 and folded and lines[prev][0] not in " \t" and line[0] not in " \t":
             out.append("\n" * breaks if breaks else " ")  # one break between two normal lines folds to a space
         else:
-            out.append("\n" * (breaks + 1))
+            out.append("\n" * (breaks + (prev >= 0)))
         out.append(line)
         prev = i
     return "".join(out), "\n" * (len(lines) - prev - 1)
 
 
 def _block_scalar(raw: list[str], start: int, owner: int, header: str, last_break: bool) -> tuple[str, int]:
-    """The block scalar after its header line raw[start - 1]: (value, index of the next line). ``last_break``
-    False: the text ends without a line break, so its last line has none either."""
+    """The block scalar after its header line raw[start - 1]: (value, next index); last_break: text ends in \\n."""
     min_indent = max(owner + 1, 1)  # right of the owning node, never column 0 (as in PyYAML)
     i, lines, indent = start, [], None
     while i < len(raw):
@@ -373,11 +381,10 @@ def _block_scalar(raw: list[str], start: int, owner: int, header: str, last_brea
     return value, i
 
 
-def _tokenize(text: str) -> list[_Line]:
+def _tokenize(text: str, max_depth: int) -> list[_Line]:
     raw = text.lstrip(_BOM).replace("\r\n", "\n").replace("\r", "\n").split("\n")
     last_break = raw[-1] == ""
-    if last_break:
-        raw.pop()
+    raw = raw[:-1] if last_break else raw
     lines: list[_Line] = []
     started = False
     no = 0
@@ -396,9 +403,9 @@ def _tokenize(text: str) -> list[_Line]:
             continue
         if content in ("---", "...") or content.startswith(("--- ", "... ")):
             raise YAMLError("multiple documents / document markers are not supported", line_no)
-        if _BLOCK_INDICATOR.search(content):
+        if content[-1] in "123456789-+" and _BLOCK_INDICATOR.search(content):
             raise YAMLError("unsupported YAML feature: block scalar indentation indicator", line_no)
-        owner = _block_owner(len(lead), content)
+        owner = _block_owner(len(lead), content, max_depth) if content[-1] in "|>-+" else None
         block, no = (None, no) if owner is None else _block_scalar(raw, no, owner, content.split()[-1], last_break)
         lines.append(_Line(len(lead), content, line_no, block))
     return lines
@@ -415,20 +422,19 @@ def load(text: str, *, max_chars: int = MAX_CHARS, max_depth: int = MAX_DEPTH) -
     if bad:
         raise YAMLError(f"character U+{ord(bad.group()):04X} is not allowed (write it as an escape)",
                         text.count("\n", 0, bad.start()) + 1)
-    lines = _tokenize(text)
+    lines = _tokenize(text, max_depth)
     if not lines:
         return None
-    p = _Parser(lines)
+    p = _Parser([*lines, _Line(-1, "", 0)])  # the sentinel matches no indentation
     try:
         result = p.block(lines[0].indent, max_depth)
     except RecursionError:
         raise YAMLError(_TOO_DEEP) from None
-    if p.more():
+    if p.pos < len(lines):
         raise YAMLError("unexpected content", p.lines[p.pos].no)
     return result
 
 
-# ---- writer -----------------------------------------------------------------------------------------------------
 # plain only when it starts with a letter, "_" or "/": a leading digit could be a YAML 1.1 date, time or
 # sexagesimal number for PyYAML even where this reader sees a string
 _PLAIN = re.compile(r"[A-Za-z_/][A-Za-z0-9_ ./:@+()=,-]*\Z")
@@ -437,17 +443,13 @@ _PLAIN = re.compile(r"[A-Za-z_/][A-Za-z0-9_ ./:@+()=,-]*\Z")
 def _float(x: float) -> str:
     if not math.isfinite(x):
         return ".nan" if math.isnan(x) else (".inf" if x > 0 else "-.inf")
-    text = repr(float(x))
-    if "e" in text:  # YAML 1.1 (PyYAML) wants a dot in the mantissa and a sign in the exponent
-        mant, _, exp = text.partition("e")
-        return f"{mant if '.' in mant else mant + '.0'}e{exp if exp[0] in '+-' else '+' + exp}"
-    return text
+    mant, e, exp = repr(float(x)).partition("e")  # YAML 1.1 (PyYAML) wants a dot and an exponent sign: 1.0e+20
+    return f"{mant if '.' in mant else mant + '.0'}e{exp if exp[0] in '+-' else '+' + exp}" if e else mant
 
 
 def _str(s: str) -> str:
-    plain = (_PLAIN.match(s) is not None and ": " not in s and " #" not in s and not s.endswith((":", " "))
-             and not s.startswith("- ") and load(f"k: {s}") == {"k": s})
-    if plain:
+    if (len(s) <= _PLAIN_MAX and _PLAIN.match(s) and ": " not in s and " #" not in s and not s.endswith((":", " "))
+            and not s.startswith("- ") and load(f"k: {s}") == {"k": s}):
         return s
     return _UNSAFE.sub(lambda m: "\\u%04x" % ord(m.group()) if ord(m.group()) < 0x10000
                        else "\\U%08x" % ord(m.group()), json.dumps(s, ensure_ascii=False))
@@ -481,10 +483,9 @@ def _emit(obj: Any, ind: int, out: list[str], depth: int) -> None:
     elif isinstance(obj, (list, tuple)) and obj:
         for item in obj:
             if isinstance(item, (dict, list, tuple)) and item:
-                sub: list[str] = []
-                _emit(item, ind + 2, sub, depth - 1)
-                sub[0] = sp + "- " + sub[0][ind + 2:]
-                out.extend(sub)
+                first = len(out)
+                _emit(item, ind + 2, out, depth - 1)
+                out[first] = sp + "- " + out[first][ind + 2:]
             else:
                 out.append(f"{sp}- {_scalar(item)}")
     else:
@@ -492,9 +493,8 @@ def _emit(obj: Any, ind: int, out: list[str], depth: int) -> None:
 
 
 def dump(obj: Any, *, comments: Iterable[str] = (), max_depth: int = MAX_DEPTH) -> str:
-    """``obj`` (dicts, lists / tuples, str, int, float, bool, None) as block YAML ending in a newline; each of
-    ``comments`` becomes ``# `` line(s) on top. ``TypeError`` for other types; ``YAMLError`` when nested deeper
-    than ``max_depth`` (also catches circular objects)."""
+    """``obj`` (dicts, lists / tuples, str, int, float, bool, None) as block YAML, ``comments`` as ``#`` lines on
+    top. ``TypeError`` for other types; ``YAMLError`` when deeper than ``max_depth`` (or circular)."""
     out = [("# " + _UNSAFE.sub("?", part)).rstrip() for c in comments for part in (str(c).splitlines() or [""])]
     _emit(obj, 0, out, max_depth)
     return "\n".join(out) + "\n"

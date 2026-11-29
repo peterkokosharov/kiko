@@ -5,12 +5,18 @@
 New module `yaml_utils`: a safe reader (`load`) and writer (`dump`) for the YAML subset config files use
 (mappings, lists, scalars, quoted strings, comments, one-line flow collections, `|` / `>` block scalars), with
 `YAMLError` carrying the line number. No eval, no tags or object construction, no anchors / aliases; size
-(`max_chars`) and depth (`max_depth`) limits against hostile input. Additive: no existing module changed.
-kiko-lite still uses its private `yaml_lite` for now.
+(`max_chars`, default 128 Ki characters) and depth (`max_depth`, default 64) limits against hostile input, every
+hostile case at the size limit parses or fails in well under a second. Typing follows PyYAML `safe_load` except
+that dates / times and base-60 numbers stay strings. Additive: no existing behaviour changed (other modules
+changed only in docstrings and how the secret-tool attribute string is built). kiko-lite still uses its private
+`yaml_lite` for now.
+
+Versioning note: a new module in a 0.x patch release. It adds API and breaks none, so it stays a patch release
+under the versioning rule (user guide, "Versioning": while 0.x, only a minor release may break the public API).
 
 README wording made neutral; references to private projects removed. A guard test keeps private project
-words and local paths out of the package. No other behaviour or API change: every keystore backend, including the
-`secret-tool` attribute, works exactly as in 0.3.1.
+words and local paths out of the package. Every keystore backend, including the `secret-tool` attribute, works
+exactly as in 0.3.1.
 
 ## 0.3.1 - code-smell cleanup, no behaviour change
 
