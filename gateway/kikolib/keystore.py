@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """API keys straight from the OS secret store (no third-party keyring).
 
 Backends (factory kind "keystore", override with env KIKO_KEYSTORE_IMPL):
@@ -205,7 +205,7 @@ class KWalletStore:
     def set(self, name: str, value: str) -> bool:
         return _ok(_run(["kwallet-query", "-w", name.upper(), "-f", "Passwords", "kdewallet"], stdin=value))
 
-    def delete(self, name: str) -> bool:
+    def delete(self, name: str) -> bool:  # NOSONAR backend interface signature
         return False  # kwallet-query has no delete
 
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """Blocking, thread-safe HTTP/1.1 client on http.client + ssl (no asyncio, no gzip, no HTTP/2).
 
 Replaces httpx / aiohttp / requests (and certifi: the OS trust store is used).
@@ -199,7 +199,7 @@ class Response:
         if self._body is None:
             try:
                 self._body = self._src.read()
-            except BaseException as exc:
+            except BaseException as exc:  # NOSONAR any exit (KeyboardInterrupt too) releases the connection; a mapped error is raised
                 self._finish(False)
                 raise (self._lost() if self._aborted else _map_io_error(exc)) from None
             self._finish(True)
@@ -214,7 +214,7 @@ class Response:
         while True:
             try:
                 raw = self._src.readline(1 << 20)
-            except BaseException as exc:
+            except BaseException as exc:  # NOSONAR any exit (KeyboardInterrupt too) releases the connection; a mapped error is raised
                 self._finish(False)
                 err = self._lost() if self._aborted else _map_io_error(exc)
             else:
@@ -417,7 +417,7 @@ class StdlibBackend:
                 conn.request(method, req_target, body=body, headers=req_hdrs)
                 phase = "recv"
                 resp = conn.getresponse()
-            except BaseException as exc:
+            except BaseException as exc:  # NOSONAR any exit (KeyboardInterrupt too) releases the connection; a mapped error is raised
                 if conn is not None:
                     conn.close()
                 if (reused and attempt == 0 and phase == "send" and isinstance(
@@ -427,7 +427,7 @@ class StdlibBackend:
                 err = self._map_error(exc, host, port, phase)
             if err is not None:
                 raise err  # raised outside the except block: no __context__ that could hold a secret
-            return self._wrap(key, conn, resp, stream, method)
+            return self._wrap(key, conn, resp, stream)
         raise HttpError("unreachable")  # pragma: no cover
 
     @staticmethod
@@ -453,7 +453,7 @@ class StdlibBackend:
         return exc
 
     def _wrap(self, key: tuple[str, str, int], conn: http.client.HTTPConnection,
-              resp: http.client.HTTPResponse, stream: bool, method: str) -> Response:
+              resp: http.client.HTTPResponse, stream: bool) -> Response:
         headers = Headers(resp.getheaders())
 
         def release(reuse: bool) -> None:
@@ -466,9 +466,9 @@ class StdlibBackend:
             return Response(resp.status, resp.reason, headers, resp, release, sock=conn.sock)
         try:
             data = resp.read()
-        except BaseException as exc:
+        except BaseException as exc:  # NOSONAR any exit (KeyboardInterrupt too) releases the connection; a mapped error is raised
             conn.close()
-            raise _map_io_error(exc) from None
+            raise _map_io_error(exc) from None  # NOSONAR _map_io_error returns a specific HttpError subclass
         release(True)
         return Response(resp.status, resp.reason, headers, io.BytesIO(data))
 

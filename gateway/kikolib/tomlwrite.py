@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """A small TOML writer for ``kiko.toml``: update, insert or remove a key in a ``[section]`` and keep everything
 else (comments, blank lines, order, line endings). Reading stays with ``tomllib``.
 
@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 _BARE = re.compile(r"[A-Za-z0-9_-]+\Z")
-_HEADER = re.compile(r"^\s*\[(?!\[)\s*([^\[\]]+?)\s*\]\s*(?:#.*)?$")
+_HEADER = re.compile(r"^\s*\[(?!\[)\s*([^\[\]]+?)\s*\]\s*(?:#.*)?$")  # NOSONAR one short config line
 _ARRAY_HEADER = re.compile(r"^\s*\[\[")
 LINE_SEPARATORS = chr(0x85) + chr(0x2028) + chr(0x2029)  # refused: splitlines() would break on them
 _ESCAPES = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t", "\b": "\\b", "\f": "\\f"}
@@ -140,13 +140,11 @@ def update_text(text: str, changes: Mapping[tuple[str, str], Value | None]) -> s
 def _apply(lines: list[str], section: str, key: str, value: Value | None) -> list[str]:
     start = -1  # index of the header of ``section``
     end = len(lines)  # first line after the section
-    cur = ""
     for i, line in enumerate(lines):
         if _ARRAY_HEADER.match(line):
             if start >= 0:
                 end = i
                 break
-            cur = "\0"
             continue
         m = _HEADER.match(line)
         if m:

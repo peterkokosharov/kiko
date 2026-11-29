@@ -1,5 +1,14 @@
 # kikolib changes
 
+## 0.3.1 - code-smell cleanup, no behaviour change
+
+SonarQube findings fixed without changing behaviour or API: `logger.exception` instead of
+`logger.error(..., exc_info=True)`; duplicated literals in `server` and `config` became module constants;
+redundant exception classes dropped (`binascii.Error`, `BlockingIOError` were already caught as their
+parents); unused `cur` in `tomlwrite._apply` and the unused `method` argument of the private `http._wrap`
+removed; `sse` merges a nested `if`. Deliberate patterns (catching `BaseException` to release a connection
+before raising a mapped error, interface signatures with unused arguments) carry a `NOSONAR` reason.
+
 ## 0.3.0 - yaml_lite leaves kikolib
 
 `yaml_lite` is removed from kikolib (a YAML reader does not belong in the shared base). kiko-lite keeps the

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """Native Windows HTTP backend: WinHTTP (winhttp.dll) through ctypes, factory kind "http", name "winhttp".
 
 Chosen automatically on Windows 10 / 11 (priority 5, before the stdlib backend at 10); everywhere else, and
@@ -280,7 +280,7 @@ class _Abortable:
     def __init__(self, handles: _Handles) -> None:
         self._h = handles
 
-    def shutdown(self, how: int) -> None:
+    def shutdown(self, how: int) -> None:  # NOSONAR socket.shutdown signature
         self._h.abort()
 
 
@@ -320,6 +320,7 @@ class _Body:
 
     def read(self) -> bytes:
         while self._fill():
+            # _fill() appends the next chunk to self._buf; loop until the body is complete
             pass
         out = bytes(self._buf)
         self._buf.clear()

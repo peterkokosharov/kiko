@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """Server-Sent Events: encode events for the client, parse upstream streams.
 
 ``encode`` / ``ping`` build the bytes kiko-lite sends to Claude Code (Anthropic style).
@@ -42,7 +42,7 @@ def ping() -> bytes:
 class Event:
     """A dispatched SSE event. ``event`` is None when the stream gave no event name."""
 
-    event: str | None
+    event: str | None  # NOSONAR the SSE field name; part of the public API
     data: str
     id: str | None = None
 
@@ -69,9 +69,8 @@ class Parser:
             self._event = value
         elif name == "data":
             self._data.append(value)
-        elif name == "id":
-            if "\0" not in value:
-                self._id = value
+        elif name == "id" and "\0" not in value:
+            self._id = value
         return None
 
     def finish(self) -> Event | None:

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """kikolib - small library for kiko-lite: threads (no asyncio), standard library only.
 
 Rule: modules here import only the Python standard library and other kikolib
@@ -31,4 +31,4 @@ __all__ = [
     "winhttp",
 ]
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"

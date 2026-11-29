@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """Guards: kikolib parses as Python 3.11, uses no asyncio (except http/server stubs), has headers."""
 import ast
 from pathlib import Path
@@ -48,6 +48,6 @@ def test_headers_and_no_vendor_name():
 def test_package_metadata_and_all_modules_import():
     import importlib
 
-    assert kikolib.__version__ == "0.3.0"
+    assert kikolib.__version__ == "0.3.1"
     for name in kikolib.__all__:
         importlib.import_module(f"kikolib.{name}")

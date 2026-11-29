@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Claude Sonnet 5.5
+# LLM: Claude Sonnet 5.5, claude-opus-5-5
 """kikolib/SHA256SUMS must match the package (run `python gateway/tools/kikolib_manifest.py write` after edits)."""
 import importlib.util
 from pathlib import Path
@@ -22,8 +22,8 @@ def test_manifest_is_current():
 def test_version_is_pinned_release():
     import kikolib
 
-    assert kikolib.__version__ == "0.3.0"
-    assert "## 0.3.0" in (GATEWAY / "kikolib" / "CHANGES.md").read_text(encoding="utf-8")
+    assert kikolib.__version__ == "0.3.1"
+    assert "## 0.3.1" in (GATEWAY / "kikolib" / "CHANGES.md").read_text(encoding="utf-8")
 
 
 def test_stray_pyc_is_reported_but_pycache_is_ignored(tmp_path):

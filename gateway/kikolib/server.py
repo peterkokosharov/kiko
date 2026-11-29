@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """Threaded HTTP/1.1 server and router for kiko-proxy (http.server + threads, no asyncio).
 
 Replaces (long term): ``fastapi`` (+starlette), ``uvicorn`` (+h11, click) and ``python-multipart``.
@@ -36,6 +36,10 @@ from typing import Any
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from . import config, factory, posix
+
+_HTTP11 = "HTTP/1.1"
+_MSG_INTERNAL = "internal server error"
+_JSON_TYPE = "application/json"
 
 logger = logging.getLogger("kikolib.server")
 
@@ -127,7 +131,7 @@ class Takeover:
         raise NotImplementedError
 
     def abort_on_stop(self) -> None:
-        pass
+        """Default: nothing to abort; a takeover holding a blocking resource overrides this."""
 
 
 Handler = Callable[[Request], "JsonResponse | StreamResponse | Takeover"]
@@ -339,7 +343,7 @@ class _HTTPServer(ThreadingHTTPServer):
                     threading.Thread(target=self._linger_and_close, args=(request,), name="kiko-503-linger",
                                      daemon=True).start()
                     return
-                except BaseException:  # could not start a thread
+                except BaseException:  # NOSONAR could not start a thread: free the slot, close the socket below
                     self._lingerers.release()
             self.shutdown_request(request)
             return
@@ -377,7 +381,7 @@ class _HTTPServer(ThreadingHTTPServer):
 
 
 class _Handler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
+    protocol_version = _HTTP11
     server_version = "kiko-lite"
     sys_version = ""
     disable_nagle_algorithm = True  # TCP_NODELAY: every SSE chunk goes out at once
@@ -388,7 +392,7 @@ class _Handler(BaseHTTPRequestHandler):
         super().setup()
 
     def log_message(self, format: str, *args: Any) -> None:
-        pass
+        """Silence http.server's stderr access log (kikolib logs through `logging`)."""
 
     def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
         self.close_connection = True
@@ -419,14 +423,14 @@ class _Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             status = 499
         except Exception:
-            logger.error("unhandled error in %s %s", req.method, req.path, exc_info=True)
+            logger.exception("unhandled error in %s %s", req.method, req.path)
             self.close_connection = True
         finally:
             for fn in srv.app._after:
                 try:
                     fn(req, status, time.monotonic() - t0)
                 except Exception:
-                    logger.error("after hook failed", exc_info=True)
+                    logger.exception("after hook failed")
             with srv.cond:
                 srv.active -= 1
                 srv.cond.notify_all()
@@ -455,8 +459,8 @@ class _Handler(BaseHTTPRequestHandler):
         except _ClientGone:
             raise
         except Exception:  # includes handler-side OSError (e.g. upstream failure): a 500, not a client disconnect
-            logger.error("unhandled error in %s %s", req.method, req.path, exc_info=True)
-            resp = _error_response(HTTPError(500, "api_error", "internal server error"))
+            logger.exception("unhandled error in %s %s", req.method, req.path)
+            resp = _error_response(HTTPError(500, "api_error", _MSG_INTERNAL))
         if isinstance(resp, Takeover):
             self.close_connection = True
             self._body_unread = False  # the Takeover owns the socket
@@ -482,13 +486,13 @@ class _Handler(BaseHTTPRequestHandler):
                 if not own:
                     raise HTTPError(403, "permission_error", "browser requests (Origin header) are not allowed")
             if host is None:
-                if self.request_version == "HTTP/1.1":
+                if self.request_version == _HTTP11:
                     raise HTTPError(400, "invalid_request_error", "Host header required")
             elif not self.server.host_allowed(host):
                 raise HTTPError(403, "permission_error", "Host header not allowed")
             if req.method == "POST":
                 ctype = h.get("content-type", "").split(";", 1)[0].strip().lower()
-                if ctype != "application/json":
+                if ctype != _JSON_TYPE:
                     raise HTTPError(415, "invalid_request_error", "Content-Type must be application/json")
         except HTTPError:
             self.close_connection = True  # the body is not read: do not reuse the connection
@@ -536,15 +540,15 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _send_json(self, resp: JsonResponse) -> int:
         body = json.dumps(resp.data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-        base = {"Content-Type": "application/json", "Content-Length": str(len(body))}
+        base = {"Content-Type": _JSON_TYPE, "Content-Length": str(len(body))}
         try:
             headers = _merge_headers(base, resp.headers)
         except ValueError:
             logger.error("handler returned an invalid response header (CR/LF); answering 500")
-            body = json.dumps(_error_response(HTTPError(500, "api_error", "internal server error")).data,
+            body = json.dumps(_error_response(HTTPError(500, "api_error", _MSG_INTERNAL)).data,
                               separators=(",", ":")).encode("utf-8")
             resp = JsonResponse(None, 500)
-            headers = {"Content-Type": "application/json", "Content-Length": str(len(body))}
+            headers = {"Content-Type": _JSON_TYPE, "Content-Length": str(len(body))}
         self._head(resp.status, headers)
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -552,21 +556,21 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _send_stream(self, resp: StreamResponse) -> int:
         it = iter(resp.chunks)
-        chunked = self.request_version == "HTTP/1.1"
+        chunked = self.request_version == _HTTP11
         try:
             try:  # pull the first chunk before the status line so an early failure can still be a real error
                 chunk = _next_chunk(it)
             except HTTPError as e:
                 return self._send_json(_error_response(e))
             except Exception:
-                logger.error("stream source failed before first chunk", exc_info=True)
-                return self._send_json(_error_response(HTTPError(500, "api_error", "internal server error")))
+                logger.exception("stream source failed before first chunk")
+                return self._send_json(_error_response(HTTPError(500, "api_error", _MSG_INTERNAL)))
             base = {"Content-Type": resp.content_type, "Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
             try:
                 headers = _merge_headers(base, resp.headers)
             except ValueError:
                 logger.error("handler returned an invalid response header (CR/LF); answering 500")
-                return self._send_json(_error_response(HTTPError(500, "api_error", "internal server error")))
+                return self._send_json(_error_response(HTTPError(500, "api_error", _MSG_INTERNAL)))
             if chunked:
                 headers["Transfer-Encoding"] = "chunked"
             else:
@@ -577,7 +581,7 @@ class _Handler(BaseHTTPRequestHandler):
                 try:
                     chunk = _next_chunk(it)
                 except Exception:  # abort without the terminating chunk so the client sees a truncated stream
-                    logger.error("stream source failed mid-stream", exc_info=True)
+                    logger.exception("stream source failed mid-stream")
                     self.close_connection = True
                     return resp.status
             if chunked:

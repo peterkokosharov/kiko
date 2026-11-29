@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """RFC 6455 WebSocket server for ``kikolib.server`` (stdlib only, no extensions, no TLS).
 
 Usage::
@@ -41,7 +41,6 @@ or ``App.allow_same_origin`` on.
 from __future__ import annotations
 
 import base64
-import binascii
 import codecs
 import hashlib
 import logging
@@ -447,7 +446,7 @@ class Upgrade(Takeover):
         key = hd.get("sec-websocket-key", "").strip()
         try:
             ok = len(base64.b64decode(key, validate=True)) == 16 and key.isascii()
-        except (binascii.Error, ValueError):
+        except ValueError:  # includes binascii.Error
             ok = False
         if not ok:
             raise HTTPError(400, None, "invalid Sec-WebSocket-Key")
@@ -500,7 +499,7 @@ class Upgrade(Takeover):
             except WebSocketClosed:
                 logger.debug("WebSocket closed during handler for %s", self.request.path, exc_info=True)
             except Exception:
-                logger.error("WebSocket handler failed for %s", self.request.path, exc_info=True)
+                logger.exception("WebSocket handler failed for %s", self.request.path)
                 ws.close(1011, "internal error")
         except OSError:
             return 499
@@ -518,7 +517,7 @@ class Upgrade(Takeover):
         try:
             data = rfile.peek(1)
             return rfile.read(len(data)) if data else b""
-        except (BlockingIOError, OSError, ValueError):
+        except (OSError, ValueError):  # OSError includes BlockingIOError
             return b""
 
 

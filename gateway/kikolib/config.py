@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """The one place for kiko's configuration: paths, ports and settings (standard library ``tomllib``, Python 3.11+).
 
 Every kiko module takes paths and ports only from here; nothing else hard-codes them.
@@ -30,6 +30,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
+_PROXY_CMD = "python -m kiko_lite serve"
+
 logger = logging.getLogger("kikolib.config")
 _warned_log: set[str] = set()
 
@@ -42,7 +44,7 @@ ENV_NAME = ".env"
 LOG_DIR_NAME = "logs"
 PASSWORD_FILES = {"web": "web-initial-password", "webui": "web-ui-initial-password"}  # new web UI, old web-ui
 DEFAULT_BASE_PORT = 4000
-SERVERS = ("proxy", "web", "spy")  # port = base + index
+SERVERS = ("proxy", "web", "spy")  # each port is the base port plus the index here
 DEFAULT_HOST = "127.0.0.1"
 MAX_BASE_PORT = 65535 - (len(SERVERS) - 1)
 MAX_RETENTION_DAYS = 3650
@@ -97,17 +99,17 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("Servers", "kiko", "base_port", "base_port", DEFAULT_BASE_PORT,
             "Base port: proxy = base, web = base + 1, spy = base + 2. Two installs side by side use different bases "
             "(and different KIKO_CONFIG_DIR).", "python -m kiko_lite serve, python -m web", restart=True),
-    *_server("proxy", 0, "python -m kiko_lite serve"),
+    *_server("proxy", 0, _PROXY_CMD),
     Setting("Servers", "proxy", "no_auth", "bool", False,
             "Home mode: the proxy accepts requests without a client key (MASTER_KEY ignored). Refused unless the "
-            "proxy host is loopback.", "python -m kiko_lite serve", restart=True),
+            "proxy host is loopback.", _PROXY_CMD, restart=True),
     Setting("Servers", "proxy", "upstream_timeout", "float", 300.0,
             "Seconds the proxy waits on a model without any answer: for the response head (the first byte), then "
             "between two chunks of the answer. A long streaming answer is never cut while bytes keep coming; it is "
             "not a limit on the whole answer. Slow free models may need more. A model's own timeout (add-model "
             "--timeout, set-timeout, the Models page) wins. More than 0, at most "
             f"{int(MAX_TIMEOUT_SECONDS)}; serve --upstream-timeout overrides it. Read when the proxy starts.",
-            "python -m kiko_lite serve", restart=True),
+            _PROXY_CMD, restart=True),
     Setting("Servers", "proxy", "probe_timeout", "float", 20.0,
             "Seconds a background health probe waits on a model (same meaning as upstream_timeout). A model with "
             "its own timeout is probed with that timeout. More than 0. Read when the proxy starts.",

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """The two ``[logs]`` settings of kiko.toml: a log file and the retention of old request logs.
 
 ``setup_logging`` is the one place that configures logging for the proxy and the web (the console handler plus the
@@ -69,7 +69,7 @@ class Pruner:
                 logger.info("log retention: deleted %d row(s) older than %d day(s)", deleted, days)
             return deleted
         except Exception:
-            logger.error("log retention failed", exc_info=True)
+            logger.exception("log retention failed")
             return 0
 
     def _run(self) -> None:
