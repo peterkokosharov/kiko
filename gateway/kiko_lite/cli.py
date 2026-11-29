@@ -38,10 +38,10 @@ from typing import Any
 from kikolib import config as kconfig, dotenv, factory, http as _http, keystore, logs as klogs, server as kserver  # noqa: F401
 from . import yaml_lite
 from . import app as lite
-from . import catalog_xml, doctor, management, prices, ui
+from . import catalog_xml, cli_parser, doctor, management, prices, ui
 from .keys import WatchedEnv, dotenv_values as _dotenv_values, key_source as _key_source
 from . import providers as ptable
-from .db import CLASSES, Database, SCHEMA_VERSION, THINKING_MODES, TOOLSHIM_MODES, check_timeout, default_path, fmt_timeout, fmt_tokens
+from .db import CLASSES, Database, SCHEMA_VERSION, THINKING_MODES, TOOLSHIM_MODES, check_timeout, default_path, fmt_timeout, fmt_tokens  # noqa: F401  (modes: cli_parser)
 from .resolver import (HIDDEN, MappingError, build_db_app, check_api_base, check_provider, custom_provider_names,
                        key_name_problem, map_row, show_name, valid_key_name)
 
@@ -221,55 +221,68 @@ def build_plan(conf: Any, classes: Sequence[str] = CLASSES) -> Plan:
         if not isinstance(entry, dict) or not entry.get("model_name"):
             plan.problems.append(f"model_list[{i}]: no model_name, skipped")
             continue
-        alias = str(entry["model_name"])
-        params = entry.get("litellm_params") or {}
-        if not isinstance(params, dict):
-            params = {}
-        for k in entry:
-            if k not in ("model_name", "litellm_params", "model_class", "priority", "enabled", "status"):
-                plan.ignored.append(f"model_list[{alias}].{k}")
-        for k in params:
-            if k not in ("model", "api_base", "api_key"):
-                plan.ignored.append(f"model_list[{alias}].litellm_params.{k}")
-        provider = str(params.get("model") or entry.get("provider") or "")
-        ref = str(params.get("api_key") or "")
-        flat = False
-        if not ref and entry.get("api_key_env"):  # flat kiko-full form: a NAME, but may hold a key value
-            ref, flat = str(entry["api_key_env"]), True
-        literal = None
-        key_name = ""
-        if ref.startswith(_ENV_REF):
-            key_name = ref[len(_ENV_REF):]
-        elif ref and flat and key_name_problem(ref) is None:
-            key_name = ref
-        elif ref and flat and key_name_problem(ref) == "name":
-            plan.problems.append(f"model_list[{alias}]: api_key_env is not a valid NAME, skipped")
-            continue
-        elif ref:  # a literal key value (never kept in the DB, never printed): the name is made at import time
-            literal = ref
-        if key_name and not valid_key_name(key_name):
-            plan.problems.append(f"model_list[{alias}]: the key name is not a valid NAME, skipped")
-            continue
-        cls = str(entry.get("model_class") or "SONNET").upper()
-        if cls not in classes:
-            plan.problems.append(f"model_list[{alias}]: unknown model_class, using SONNET")
-            cls = "SONNET"
-        try:
-            prio = int(entry.get("priority", 100))
-        except (TypeError, ValueError):
-            plan.problems.append(f"model_list[{alias}]: bad priority, using 100")
-            prio = 100
-        plan.models.append(PlanModel(
-            alias, provider, str(params.get("api_base") or entry.get("api_base") or "") or None, key_name, literal,
-            cls, prio, bool(entry["enabled"]) if "enabled" in entry else None,
-            str(entry["status"]) if entry.get("status") else None))
+        m = _plan_model(plan, entry, classes)
+        if m is not None:
+            plan.models.append(m)
     aliases = conf.get("model_aliases") or {}
     if isinstance(aliases, dict):
         plan.aliases = [(str(g), str(t)) for g, t in aliases.items()]
     else:
         plan.problems.append("model_aliases is not a mapping, skipped")
     gs = conf.get("general_settings") or {}
-    for k, v in (gs.items() if isinstance(gs, dict) else []):
+    _plan_settings(plan, gs.items() if isinstance(gs, dict) else [])
+    return plan
+
+
+def _plan_model(plan: Plan, entry: dict, classes: Sequence[str]) -> PlanModel | None:
+    """One ``model_list`` entry -> PlanModel (None = skipped; the reason is in ``plan.problems``)."""
+    alias = str(entry["model_name"])
+    params = entry.get("litellm_params") or {}
+    if not isinstance(params, dict):
+        params = {}
+    for k in entry:
+        if k not in ("model_name", "litellm_params", "model_class", "priority", "enabled", "status"):
+            plan.ignored.append(f"model_list[{alias}].{k}")
+    for k in params:
+        if k not in ("model", "api_base", "api_key"):
+            plan.ignored.append(f"model_list[{alias}].litellm_params.{k}")
+    provider = str(params.get("model") or entry.get("provider") or "")
+    ref = str(params.get("api_key") or "")
+    flat = False
+    if not ref and entry.get("api_key_env"):  # flat kiko-full form: a NAME, but may hold a key value
+        ref, flat = str(entry["api_key_env"]), True
+    literal = None
+    key_name = ""
+    if ref.startswith(_ENV_REF):
+        key_name = ref[len(_ENV_REF):]
+    elif ref and flat and key_name_problem(ref) is None:
+        key_name = ref
+    elif ref and flat and key_name_problem(ref) == "name":
+        plan.problems.append(f"model_list[{alias}]: api_key_env is not a valid NAME, skipped")
+        return None
+    elif ref:  # a literal key value (never kept in the DB, never printed): the name is made at import time
+        literal = ref
+    if key_name and not valid_key_name(key_name):
+        plan.problems.append(f"model_list[{alias}]: the key name is not a valid NAME, skipped")
+        return None
+    cls = str(entry.get("model_class") or "SONNET").upper()
+    if cls not in classes:
+        plan.problems.append(f"model_list[{alias}]: unknown model_class, using SONNET")
+        cls = "SONNET"
+    try:
+        prio = int(entry.get("priority", 100))
+    except (TypeError, ValueError):
+        plan.problems.append(f"model_list[{alias}]: bad priority, using 100")
+        prio = 100
+    return PlanModel(
+        alias, provider, str(params.get("api_base") or entry.get("api_base") or "") or None, key_name, literal,
+        cls, prio, bool(entry["enabled"]) if "enabled" in entry else None,
+        str(entry["status"]) if entry.get("status") else None)
+
+
+def _plan_settings(plan: Plan, items: Any) -> None:
+    """``general_settings`` items -> ``plan.settings`` / ``plan.ignored`` / ``plan.problems``."""
+    for k, v in items:
         if k in SETTING_KEYS:
             if k == "monthly_cap_usd":
                 try:
@@ -282,67 +295,59 @@ def build_plan(conf: Any, classes: Sequence[str] = CLASSES) -> Plan:
             plan.ignored.append("general_settings.billing_db (use --db or env KIKO_DB_PATH)")
         else:
             plan.ignored.append(f"general_settings.{k}")
-    return plan
 
 
-def cmd_import(args: argparse.Namespace) -> int:
+def _import_one(m: PlanModel, plan: Plan, db: Database | None, dry: bool) -> bool:
+    """``kiko import`` of one planned model; True when imported (or, in a dry run, importable)."""
     try:
-        conf = yaml_lite.load_file(args.yaml)
-    except (OSError, ValueError) as e:  # YamlError is a ValueError
-        return _err(f"cannot read {args.yaml}: {e}")
-    path = default_path(args.db)
-    plan = build_plan(conf, _class_names(path))
-    dry = args.dry_run
-    print(f"kiko import {'(dry run, nothing is written) ' if dry else ''}-> {path}")
-    db = None if dry else Database(path)
-    done = 0
-    for m in plan.models:
+        mapped = map_row({"provider": m.provider, "api_base": m.api_base,
+                          "api_key_env": m.key_name or ("KIKO_PENDING_API_KEY" if m.literal_key is not None else "")})
+    except MappingError as e:
+        plan.problems.append(f"model {m.alias}: {e}, skipped")
+        return False
+    if not m.key_name and m.literal_key is None:  # no key in the YAML: the provider's default name, if any
+        defaults = ptable.PROVIDERS.get(mapped.provider, {}).get("key_names") or []
+        if not defaults:
+            plan.problems.append(f"model {m.alias}: no api_key in the YAML, skipped")
+            return False
+        m.key_name = defaults[0]
+    price = prices.lookup(mapped.provider, mapped.model_id)
+    where = f"{mapped.provider}/{mapped.model_id}"
+    if dry:
+        via = ("store its key in the keystore under a generated KIKO_..._API_KEY name" if m.literal_key
+               else f"key name {m.key_name}")
+        print(f"  would import model {m.alias} -> {where} ({via}), class {m.model_class}, priority {m.priority},"
+              f" price {'known' if price else 'unknown'}")
+        return True
+    assert db is not None
+    if m.literal_key is not None:
         try:
-            mapped = map_row({"provider": m.provider, "api_base": m.api_base,
-                              "api_key_env": m.key_name or ("KIKO_PENDING_API_KEY" if m.literal_key is not None else "")})
-        except MappingError as e:
-            plan.problems.append(f"model {m.alias}: {e}, skipped")
-            continue
-        if not m.key_name and m.literal_key is None:  # no key in the YAML: the provider's default name, if any
-            defaults = ptable.PROVIDERS.get(mapped.provider, {}).get("key_names") or []
-            if not defaults:
-                plan.problems.append(f"model {m.alias}: no api_key in the YAML, skipped")
-                continue
-            m.key_name = defaults[0]
-        price = prices.lookup(mapped.provider, mapped.model_id)
-        where = f"{mapped.provider}/{mapped.model_id}"
-        if dry:
-            via = ("store its key in the keystore under a generated KIKO_..._API_KEY name" if m.literal_key
-                   else f"key name {m.key_name}")
-            print(f"  would import model {m.alias} -> {where} ({via}), class {m.model_class}, priority {m.priority},"
-                  f" price {'known' if price else 'unknown'}")
-            done += 1
-            continue
-        assert db is not None
-        if m.literal_key is not None:
-            try:
-                db.check_alias(m.alias)
-            except ValueError as e:
-                plan.problems.append(f"model {m.alias}: {e}, skipped")
-                continue
-            m.key_name = generated_key_name(m.alias, db.next_model_id(m.alias), db.key_names_in_use(m.alias))
-            existed = bool(keystore.get_secret(m.key_name, env={}))
-            if not _store_key(m.key_name, m.literal_key):
-                plan.problems.append(f"model {m.alias}: could not store its key in the keystore, skipped")
-                continue
-            print(f"  stored key for {m.alias} in {_store_name()} as {m.key_name}")
-        try:
-            new = db.upsert_model(m.alias, m.provider, m.key_name, m.api_base, m.model_class, m.priority,
-                                  price[0] if price else None, price[1] if price else None,
-                                  price[2] if price else None, m.enabled, m.status)
+            db.check_alias(m.alias)
         except ValueError as e:
             plan.problems.append(f"model {m.alias}: {e}, skipped")
-            if m.literal_key is not None and not existed and not _drop_key(m.key_name):
-                plan.problems.append(f"model {m.alias}: orphaned keystore entry {m.key_name} (remove it by hand)")
-            continue
-        print(f"  {'added' if new else 'updated'} model {m.alias} -> {where}"
-              f"{'' if price else '  (no known price: cost 0)'}")
-        done += 1
+            return False
+        m.key_name = generated_key_name(m.alias, db.next_model_id(m.alias), db.key_names_in_use(m.alias))
+        existed = bool(keystore.get_secret(m.key_name, env={}))
+        if not _store_key(m.key_name, m.literal_key):
+            plan.problems.append(f"model {m.alias}: could not store its key in the keystore, skipped")
+            return False
+        print(f"  stored key for {m.alias} in {_store_name()} as {m.key_name}")
+    try:
+        new = db.upsert_model(m.alias, m.provider, m.key_name, m.api_base, m.model_class, m.priority,
+                              price[0] if price else None, price[1] if price else None,
+                              price[2] if price else None, m.enabled, m.status)
+    except ValueError as e:
+        plan.problems.append(f"model {m.alias}: {e}, skipped")
+        if m.literal_key is not None and not existed and not _drop_key(m.key_name):
+            plan.problems.append(f"model {m.alias}: orphaned keystore entry {m.key_name} (remove it by hand)")
+        return False
+    print(f"  {'added' if new else 'updated'} model {m.alias} -> {where}"
+          f"{'' if price else '  (no known price: cost 0)'}")
+    return True
+
+
+def _import_report(args: argparse.Namespace, plan: Plan, db: Database | None, dry: bool, done: int) -> None:
+    """Aliases and settings of ``kiko import`` (written unless dry), then the summary."""
     for glob, target in plan.aliases:
         print(f"  {'would set' if dry else 'alias'} {glob} -> {target}")
         if db is not None:
@@ -359,6 +364,20 @@ def cmd_import(args: argparse.Namespace) -> int:
           f"{'' if not plan.problems else ', ' + str(len(plan.problems)) + ' problem(s)'}")
     if not dry and not plan.problems:
         print(f"{args.yaml} is no longer needed and can be deleted.")
+
+
+def cmd_import(args: argparse.Namespace) -> int:
+    try:
+        conf = yaml_lite.load_file(args.yaml)
+    except (OSError, ValueError) as e:  # YamlError is a ValueError
+        return _err(f"cannot read {args.yaml}: {e}")
+    path = default_path(args.db)
+    plan = build_plan(conf, _class_names(path))
+    dry = args.dry_run
+    print(f"kiko import {'(dry run, nothing is written) ' if dry else ''}-> {path}")
+    db = None if dry else Database(path)
+    done = sum(_import_one(m, plan, db, dry) for m in plan.models)
+    _import_report(args, plan, db, dry, done)
     return 1 if plan.problems else 0
 
 
@@ -765,6 +784,22 @@ def cmd_doctor(args: argparse.Namespace) -> int | None:
     env_file = _dotenv_values(path)
     if getattr(args, "json", False):
         return _doctor_json(args, path, env_file)
+    warnings = _doctor_runtime(args)
+    if not path.exists():
+        print(f"Database: {path} (does not exist yet; created by serve / import / add-model)")
+        print(f"\n{warnings} warning(s)")
+        return
+    db = Database(path, readonly=True)  # doctor never modifies a DB
+    models = db.models()
+    warnings += _doctor_db(db, path, models)
+    custom = custom_provider_names(db)
+    for r in models:
+        warnings += _doctor_model(r, custom, env_file)
+    print(f"\n{warnings} warning(s)")
+
+
+def _doctor_runtime(args: argparse.Namespace) -> int:
+    """Python, implementations, master key and auth mode; returns the warnings."""
     warnings = 0
     print(f"Python {platform.python_version()} on {sys.platform}")
     print("Implementations (kikolib factory):")
@@ -785,12 +820,12 @@ def cmd_doctor(args: argparse.Namespace) -> int | None:
     else:
         print("Auth mode: client key required (home mode: serve --no-auth, env KIKO_AUTH=none or [proxy] no_auth)")
         warnings += src is None
-    if not path.exists():
-        print(f"Database: {path} (does not exist yet; created by serve / import / add-model)")
-        print(f"\n{warnings} warning(s)")
-        return
-    db = Database(path, readonly=True)  # doctor never modifies a DB
-    models = db.models()
+    return warnings
+
+
+def _doctor_db(db: Database, path: Path, models: list[dict[str, Any]]) -> int:
+    """Schema, pending wipe, monthly cap; returns the warnings."""
+    warnings = 0
     print(f"Database: {path}  schema version {db.schema_version()} (kiko-lite {SCHEMA_VERSION})  "
           f"{len(models)} model(s)")
     if db.schema_version() < SCHEMA_VERSION:
@@ -808,45 +843,48 @@ def cmd_doctor(args: argparse.Namespace) -> int | None:
     if kconfig.db_cap_zero(settings):
         print(f"  WARNING {kconfig.CAP_ZERO_NOTE}")
         warnings += 1
-    custom = custom_provider_names(db)
-    for r in models:
-        line = f"  {r['alias']}: {'enabled' if r['enabled'] else 'DISABLED'}, class {r['model_class']}"
-        try:
-            m = map_row(r, custom)
-        except MappingError as e:
-            print(f"{line}\n      mapping: ERROR {e}")
-            warnings += 1
-            continue
-        print(line)
-        print(f"      provider: {r['provider']} -> {m.provider}/{m.model_id} ({m.entry['kind']}, {m.entry['base_url']})")
-        if not lite.valid_model_id(m.model_id, str(m.entry["kind"])):
-            print("      WARNING: model id has characters the gateway refuses")
-            warnings += 1
-        name = r["api_key_env"]
-        problem = key_name_problem(name)
-        if problem is not None:
-            print(f"      key: {HIDDEN}")
-            if problem == "value":
-                print(f"      WARNING row {r['alias']} holds a key value in api_key_env; "
-                      f"run `kiko fix-key {r['alias']}`")
-            else:
-                print(f"      WARNING row {r['alias']} has no valid key NAME in api_key_env (fix-key does not "
-                      f"apply); run `kiko add-model {r['alias']} --provider PROVIDER/ID --api-key-env NAME`")
+    return warnings
+
+
+def _doctor_model(r: dict[str, Any], custom: Any, env_file: Any) -> int:
+    """One model of ``kiko doctor``; returns its warnings."""
+    warnings = 0
+    line = f"  {r['alias']}: {'enabled' if r['enabled'] else 'DISABLED'}, class {r['model_class']}"
+    try:
+        m = map_row(r, custom)
+    except MappingError as e:
+        print(f"{line}\n      mapping: ERROR {e}")
+        return warnings + 1
+    print(line)
+    print(f"      provider: {r['provider']} -> {m.provider}/{m.model_id} ({m.entry['kind']}, {m.entry['base_url']})")
+    if not lite.valid_model_id(m.model_id, str(m.entry["kind"])):
+        print("      WARNING: model id has characters the gateway refuses")
+        warnings += 1
+    name = r["api_key_env"]
+    problem = key_name_problem(name)
+    if problem is not None:
+        print(f"      key: {HIDDEN}")
+        if problem == "value":
+            print(f"      WARNING row {r['alias']} holds a key value in api_key_env; "
+                  f"run `kiko fix-key {r['alias']}`")
+        else:
+            print(f"      WARNING row {r['alias']} has no valid key NAME in api_key_env (fix-key does not "
+                  f"apply); run `kiko add-model {r['alias']} --provider PROVIDER/ID --api-key-env NAME`")
+        warnings += 1
+    else:
+        where, no_answer = _lookup(_key_source, name, env_file)
+        if where:
+            print(f"      key {name}: found in {where}")
+        elif no_answer:
+            print(f"      key {name}: {keystore.NO_ANSWER}")
             warnings += 1
         else:
-            where, no_answer = _lookup(_key_source, name, env_file)
-            if where:
-                print(f"      key {name}: found in {where}")
-            elif no_answer:
-                print(f"      key {name}: {keystore.NO_ANSWER}")
-                warnings += 1
-            else:
-                print(f"      key {name}: NOT FOUND")
-                warnings += 1
-        has_price = r.get("price_in_per_mtok") is not None and r.get("price_out_per_mtok") is not None
-        print(f"      price: {'known' if has_price else 'UNKNOWN (cost recorded as 0)'}")
-        warnings += not has_price
-    print(f"\n{warnings} warning(s)")
+            print(f"      key {name}: NOT FOUND")
+            warnings += 1
+    has_price = r.get("price_in_per_mtok") is not None and r.get("price_out_per_mtok") is not None
+    print(f"      price: {'known' if has_price else 'UNKNOWN (cost recorded as 0)'}")
+    warnings += not has_price
+    return warnings
 
 
 # ---- v13: backends, accounts, launchers, key move (docs/design/2026-11-28-backends-and-routing.md) -------------
@@ -1004,141 +1042,11 @@ def build_parser() -> argparse.ArgumentParser:
         sp.set_defaults(func=fn)
         return sp
 
-    s = add("serve", cmd_serve, "run the server (needs MASTER_KEY in env or keystore, or --no-auth)")
-    s.add_argument("--no-auth", action="store_true",
-                   help="home mode: accept requests without a client key (also env KIKO_AUTH=none); trusted LAN only")
-    s.add_argument("--host", default=None, help=f"bind address (default: [proxy] host of {kconfig.TOML_NAME}, now {kconfig.proxy_host()})")
-    s.add_argument("--port", type=int, default=None, help=f"port (default: [proxy] port or base_port of {kconfig.TOML_NAME}, now {kconfig.proxy_port()})")
-    s.add_argument("--upstream-timeout", default=None, metavar="SECONDS",
-                   help="seconds to wait on a model for the first byte and between chunks (default: [proxy] "
-                        f"upstream_timeout of {kconfig.TOML_NAME}, now {kconfig.value('proxy.upstream_timeout'):g}); "
-                        "a model's own timeout wins")
-    s.add_argument("--rss-limit-mb", type=float, default=None, metavar="MB",
-                   help="restart gracefully (exit code 75, for systemd Restart=on-failure) when the process "
-                        "memory passes MB; default: no limit")
-    s = add("config", cmd_config, "show the resolved paths, hosts, ports and settings (never a secret)")
-    s.add_argument("--json", action="store_true", help="machine readable (one key per line; for scripts, units, trays)")
-    s.add_argument("--get", metavar="KEY", help="print only the value of one top-level key, e.g. proxy_port")
-    s = add("import", cmd_import, "import an old kiko.yaml once (models, aliases, settings; keys -> keystore)")
-    s.add_argument("yaml")
-    s.add_argument("--dry-run", action="store_true", help="print the plan, write nothing")
-    s = add("add-model", cmd_add_model, "add or update a model")
-    s.add_argument("alias")
-    s.add_argument("--provider", metavar="PROVIDER/ID", help="e.g. gemini/gemini-3.8-flash (old form; or --backend)")
-    s.add_argument("--api-key-env", metavar="NAME", help="NAME of the API key (not the key); with --provider")
-    s.add_argument("--backend", metavar="NAME", help="v13: the backend (see backends); with --upstream")
-    s.add_argument("--upstream", metavar="ID", help="v13: the model id sent to the backend")
-    s.add_argument("--key-ref", dest="key_ref", metavar="REF", help="v13 with --backend: override the backend's key")
-    s.add_argument("--api-base", metavar="URL",
-                   help=f"own API base (https); refused for {ptable.fixed_base_hint()}, whose base kiko fixes")
-    s.add_argument("--class", dest="model_class", type=_class, default=None, metavar="CLASS",
-                   help="the PRIMARY class from list-classes (default: the first --role, else SONNET)")
-    s.add_argument("--role", metavar="A,B,C",
-                   help="all classes (roles) the model serves, comma separated, e.g. OPUS,CODER,EYES; the primary "
-                        "(--class, else the first one) is always included; a model keeps at least one role; "
-                        "kept when omitted")
-    s.add_argument("--display-name", metavar="TEXT",
-                   help="human name for the catalog export, e.g. \"Anthropic Opus 5.5\" (kept when omitted; empty clears)")
-    s.add_argument("--priority", type=int, default=100)
-    s.add_argument("--price-in", type=float, metavar="USD_PER_MTOK")
-    s.add_argument("--price-out", type=float, metavar="USD_PER_MTOK")
-    s.add_argument("--price-cache", type=float, metavar="USD_PER_MTOK", help="cache-read price")
-    s.add_argument("--thinking", choices=THINKING_MODES,
-                   help="OpenAI-compatible models: off = send chat_template_kwargs enable_thinking=false, on = true, "
-                        "off-prompt = add a /no_think system line, default = send nothing (kept when omitted)")
-    s.add_argument("--timeout", metavar="SECONDS",
-                   help="upstream timeout of this model in seconds (first byte, then idle between chunks; for slow "
-                        "free models); 0 or 'default' = use [proxy] upstream_timeout (kept when omitted)")
-    s.add_argument("--context-window", type=int, metavar="TOKENS",
-                   help="context window of the model in tokens (kept when omitted; unknown = not set)")
-    s.add_argument("--max-output", type=int, metavar="TOKENS",
-                   help="largest answer of the model in tokens (kept when omitted; unknown = not set)")
-    s.add_argument("--toolshim", choices=TOOLSHIM_MODES,
-                   help="on = turn a tool call the model wrote as text into a real tool call; off = leave answers "
-                        "alone (kept when omitted)")
-    add("backends", cmd_backends, "list backends (name, kind, profile, models, status, base)")
-    s = add("add-backend", cmd_add_backend, "add or update a backend (a routing prefix <backend>/<model>)")
-    s.add_argument("name")
-    s.add_argument("--from-catalogue", action="store_true", help="start from the catalogue defaults (e.g. "
-                   "claude-personal, opencode, openrouter)")
-    s.add_argument("--kind", choices=("provider", "openai_compat", "local_proxy", "cli_gateway"))
-    s.add_argument("--base-url", dest="base_url", metavar="URL")
-    s.add_argument("--key-ref", dest="key_ref", metavar="REF", help="NAME, env:NAME, keystore:NAME or /<profile>/NAME")
-    s.add_argument("--profile", choices=("WORK", "PERSONAL", "FREE"))
-    s.add_argument("--launcher", choices=("cgw",))
-    s.add_argument("--port", type=int)
-    s.add_argument("--config-dir", dest="config_dir", metavar="sessions",
-                   help="'sessions' = <home>/sessions/<name> (the only allowed folder); empty = the CLI default")
-    s.add_argument("--vendor", choices=("anthropic",))
-    s.add_argument("--note")
-    for flag in ("confidential-ok", "allow-env-keys", "managed", "autostart", "enabled"):
-        s.add_argument(f"--{flag}", dest=flag.replace("-", "_"), choices=("0", "1"))
-    for name, fn in (("start-backend", lambda a: _backend_action(a, "start")),
-                     ("stop-backend", lambda a: _backend_action(a, "stop"))):
-        s = add(name, fn, f"{name.split('-')[0]} a managed backend in the running kiko")
-        s.add_argument("name")
-    s = add("account", cmd_account, "show the active accounts, or switch: account anthropic claude-personal")
-    s.add_argument("vendor", nargs="?")
-    s.add_argument("backend", nargs="?")
-    s = add("account-launchers", cmd_account_launchers, "write the claude-personal launchers (.cmd and sh)")
-    s.add_argument("--dir", metavar="DIR", help="where to write them (default: next to the kiko tools)")
-    add("move-keys", cmd_move_keys, "copy path-referenced keys from the old keystore target to profile folders")
-    add("list-providers", cmd_list_providers, "list providers (name, API base, key name, models using it)")
-    s = add("add-provider", cmd_add_provider, "add or update a provider offered by the web form")
-    s.add_argument("name", help="lower case, e.g. gemini; becomes the PROVIDER/ prefix of a model")
-    s.add_argument("--api-base", required=True, metavar="URL", help="default API base (https)")
-    s.add_argument("--api-key-env", required=True, metavar="NAME", help="NAME of the API key (not the key)")
-    s = add("delete-provider", cmd_delete_provider, "delete a provider no model uses")
-    s.add_argument("name")
-    add("list-models", cmd_list_models, "list models, aliases and settings")
-    s = add("export-models", cmd_export_models, "write the model catalog as XML (key names only, no key values)")
-    s.add_argument("--xml", action="store_true", help="XML format (docs/schema/kiko-models.xsd)")
-    s.add_argument("--out", metavar="FILE", help="write to FILE instead of stdout")
-    s = add("import-models", cmd_import_models,
-            "upsert models from a catalog XML file (all or nothing; new models start disabled)")
-    s.add_argument("--xml", metavar="FILE", required=True, help="catalog file written by export-models --xml")
-    s.add_argument("--dry-run", action="store_true", help="show what would be added / changed, write nothing")
-    s.add_argument("--allow-retarget", action="store_true",
-                   help="also re-point existing models (name, key or api_base changed); they are left disabled")
-    add("list-classes", cmd_list_classes, "list model classes (name, keyword, role, enabled models)")
-    s = add("add-class", cmd_add_class, "add a model class (detected by KEYWORD in the requested model name)")
-    s.add_argument("name", help="upper-case, e.g. VOICE")
-    s.add_argument("--keyword", required=True, help="lower-case text looked for in the requested model name")
-    s.add_argument("--role", default="", help="what the class is for")
-    for name in ("enable", "disable", "delete"):
-        s = add(f"{name}-model", lambda a, n=name: _change(a, n), f"{name} a model")
-        s.add_argument("alias")
-    s = add("set-thinking", cmd_set_thinking, "set a model's thinking switch (default sends nothing)")
-    s.add_argument("alias")
-    s.add_argument("mode", choices=THINKING_MODES)
-    s = add("set-toolshim", cmd_set_toolshim, "set a model's toolshim (on = parse text tool calls; default off)")
-    s.add_argument("alias")
-    s.add_argument("mode", choices=TOOLSHIM_MODES)
-    s = add("set-timeout", cmd_set_timeout, "set a model's upstream timeout (default = the global timeout)")
-    s.add_argument("alias")
-    s.add_argument("seconds", metavar="SECONDS|default", help="e.g. 600; 0 or default clears it")
-    s = add("add-alias", cmd_add_alias, "route client model names matching GLOB to a model alias")
-    s.add_argument("glob")
-    s.add_argument("target")
-    s = add("delete-alias", cmd_delete_alias, "remove an alias glob")
-    s.add_argument("glob")
-    s = add("set-setting", cmd_set_setting, f"set one of: {', '.join(SETTING_KEYS)}")
-    s.add_argument("key")
-    s.add_argument("value")
-    s = add("unset-setting", cmd_unset_setting, "remove a setting")
-    s.add_argument("key")
-    s = add("fix-key", cmd_fix_key, "move a key VALUE found in a legacy row's api_key_env into the keystore")
-    s.add_argument("alias")
-    s = add("costs", cmd_costs, "cost summary from the billing table")
-    s.add_argument("--days", type=int, default=30)
-    s = add("doctor", cmd_doctor, "check the installation (no network unless --ping, never prints a secret)")
-    s.add_argument("--json", action="store_true",
-                   help="the model-list report as JSON (keys present, last ping, config problems; for the trays)")
-    s.add_argument("--ping", action="store_true",
-                   help="with --json: ping every model whose key is present (4 at a time, minimal requests that may "
-                        "cost a little; paid models are skipped once the monthly cap is reached) and store the result")
+    me = sys.modules[__name__]
+    for group in (cli_parser.parsers_setup, cli_parser.parsers_add_model, cli_parser.parsers_backends,
+                  cli_parser.parsers_catalog, cli_parser.parsers_model_settings):
+        group(add, me)
     return p
-
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)

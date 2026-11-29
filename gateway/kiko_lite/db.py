@@ -50,6 +50,7 @@ import threading
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -59,6 +60,9 @@ from kikolib import config as kconfig
 from kikolib import posix
 
 from .backends import FIELDS as _BACKEND_FIELDS
+from .db_schema import (  # noqa: F401  (re-exported: db.CLASSES, db._SCHEMA, ... stay importable)
+    CLASSES, CLASS_NAME, DEFAULT_CLASSES, DEFAULT_PROVIDERS, PROVIDER_NAME, _CLASSES_V13, _CLASSES_V2, _CLASSES_V3,
+    _COLUMNS, _PROVIDERS_V4, _SCHEMA, _V1, _V10, _V10_TRIGGERS, _V10_TRIGGER_NAMES, _V13, _V2, _V4, _V5)
 
 _RO_SUFFIX = "?mode=ro"
 
@@ -112,188 +116,6 @@ def fmt_timeout(value: object) -> str:
     return "" if x is None else f"{x:g}"
 
 
-# (name, keyword found in the lower-cased requested model name, role, sort); keyword order as in kiko-full.
-_CLASSES_V2 = (
-    ("OPUS", "opus", "manager and evaluator of the work", 10),
-    ("SONNET", "sonnet", "craftsman (main implementation work)", 20),
-    ("HAIKU", "haiku", "laborer (bulk simple work)", 30),
-    ("FABLE", "fable", "external auditor", 40),
-)
-# Planned and proposed classes (docs/site/en/MODEL-CLASSES.md), added by schema v3. Keywords are chosen so that
-# no ordinary model name used today (claude-*, gemini-*, gpt-*, deepseek-*, llama-*, openrouter/*) contains one:
-# the risky words (coder, guard, router, ocr, realtime, action) carry a "kiko-" prefix.
-_CLASSES_V3 = (
-    ("VOICE", "voice", "text-to-speech", 50),
-    ("EYES", "eyes", "understands images and screenshots", 60),
-    ("EARS", "ears", "speech-to-text", 70),
-    ("MEMORY", "memory", "embeddings for search and memory (also called EMBED)", 80),
-    ("RERANK", "rerank", "reorders search results by relevance", 90),
-    ("GUARD", "kiko-guard", "moderation and safety filter", 100),
-    ("CODER", "kiko-coder", "code-specialized model", 110),
-    ("ROUTER", "kiko-router",
-     "tiny fast model that decides which class or handler a request needs (also called CLASSIFIER)", 120),
-    ("TUTOR", "tutor", "cheap long-context reader that digests big documents (also called SCOUT)", 130),
-    ("OCR", "kiko-ocr", "text and tables from scans or PDFs (also called DOC)", 140),
-    ("PAINTER", "painter", "image generation", 150),
-    ("VIDEO", "video", "video generation or understanding", 160),
-    ("MUSIC", "music", "music and audio generation", 170),
-    ("WATCH", "watch",
-     "object detection on camera streams, including plates and faces (also called DETECT)", 180),
-    ("SENSOR", "sensor", "models over sensor or time-series data, e.g. anomaly detection", 190),
-    ("REALTIME", "kiko-realtime", "low-latency voice or chat sessions, streaming both ways", 200),
-    ("ACTION", "kiko-action", "computer-use or tool-acting models", 210),
-)
-# v13: the reviewer class (free providers, reached explicitly by alias, full id or kiko-reviewer)
-_CLASSES_V13 = (("REVIEWER", "kiko-reviewer", "reviewer of the work (free providers, used explicitly)", 220),)
-DEFAULT_CLASSES = _CLASSES_V2 + _CLASSES_V3 + _CLASSES_V13
-CLASSES = tuple(c[0] for c in DEFAULT_CLASSES)  # the seeded names; the model_classes table is the truth
-CLASS_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,31}\Z")
-# (name, default api_base, conventional key NAME, sort): the providers kiko_lite.providers supports, with the
-# base URLs it already uses (schema v4; gemini: the OpenAI-compatible base since v12). A provider the owner deleted
-# later is not re-added.
-_PROVIDERS_V4 = (
-    ("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", 10),
-    ("nvidia", "https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY", 20),
-    ("openai", "https://api.openai.com/v1", "OPENAI_API_KEY", 30),
-    ("groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY", 40),
-    ("dashscope", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "DASHSCOPE_API_KEY", 50),
-    ("mistral", "https://api.mistral.ai/v1", "MISTRAL_API_KEY", 60),
-)
-DEFAULT_PROVIDERS = _PROVIDERS_V4
-PROVIDER_NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}\Z")
-
-# Copied from kiko-full litellm/proxy/integrations/kiko_sqlite_logger.py (_SCHEMA); keep identical.
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS billing (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    model      TEXT    NOT NULL,
-    tokens_in  INTEGER NOT NULL DEFAULT 0,
-    tokens_out INTEGER NOT NULL DEFAULT 0,
-    cost_usd   REAL    NOT NULL DEFAULT 0.0,
-    ts         TEXT    NOT NULL,
-    route      TEXT
-);
-CREATE TABLE IF NOT EXISTS models (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    alias       TEXT UNIQUE NOT NULL,
-    provider    TEXT NOT NULL,
-    api_base    TEXT,
-    api_key_env TEXT NOT NULL,
-    enabled     INTEGER NOT NULL DEFAULT 1,
-    status      TEXT NOT NULL DEFAULT 'unknown',
-    last_check  TEXT,
-    model_class TEXT NOT NULL DEFAULT 'SONNET',
-    priority    INTEGER NOT NULL DEFAULT 100
-);
-CREATE TABLE IF NOT EXISTS responses (
-    id          TEXT PRIMARY KEY,
-    input_json  TEXT NOT NULL,
-    output_json TEXT NOT NULL,
-    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
-);
-"""
-
-# (table, column, definition) added when missing; the first three are kiko-full's own old ad-hoc migrations.
-_COLUMNS = (
-    ("billing", "route", "TEXT"),
-    ("models", "model_class", "TEXT NOT NULL DEFAULT 'SONNET'"),
-    ("models", "priority", "INTEGER NOT NULL DEFAULT 100"),
-    ("models", "price_in_per_mtok", "REAL"),
-    ("models", "price_out_per_mtok", "REAL"),
-    ("models", "price_cache_read_per_mtok", "REAL"),
-    ("models", "thinking", "TEXT"),
-    ("models", "timeout", "REAL"),
-    ("models", "toolshim", "TEXT"),
-    ("models", "context_window", "INTEGER"),
-    ("models", "max_output", "INTEGER"),
-    ("models", "display_name", "TEXT"),
-    ("models", "key_ref", "TEXT"),
-    ("models", "last_ping_at", "TEXT"),
-    ("models", "last_ping_ok", "INTEGER"),
-    ("models", "last_ping_ms", "INTEGER"),
-    ("models", "last_ping_error", "TEXT"),
-    ("models", "backend", "TEXT"),
-    ("models", "upstream_model", "TEXT"),
-    ("models", "confidential_ok", "INTEGER"),
-    ("billing", "attempts", "INTEGER"),
-    ("billing", "latency_ms", "INTEGER"),
-    ("billing", "upstream_model", "TEXT"),
-    ("billing", "error", "TEXT"),
-    ("billing", "request_id", "TEXT"),
-)
-
-_V1 = """
-CREATE TABLE IF NOT EXISTS aliases (glob TEXT PRIMARY KEY, target TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS billing_ts ON billing(ts);
-"""
-
-_V2 = """
-CREATE TABLE IF NOT EXISTS model_classes (
-    name    TEXT PRIMARY KEY,
-    keyword TEXT NOT NULL UNIQUE,
-    role    TEXT NOT NULL DEFAULT '',
-    sort    INTEGER NOT NULL DEFAULT 100
-);
-"""
-
-_V5 = """
-CREATE INDEX IF NOT EXISTS billing_request_id ON billing(request_id);
-CREATE INDEX IF NOT EXISTS responses_created_at ON responses(created_at);
-"""
-
-_V10 = """
-CREATE TABLE IF NOT EXISTS model_roles (
-    model_id   INTEGER NOT NULL REFERENCES models(id) ON DELETE CASCADE,
-    class_name TEXT    NOT NULL REFERENCES model_classes(name),
-    PRIMARY KEY (model_id, class_name)
-);
-"""
-
-# Keep model_roles in step when something else (kiko-full, a SQL client) changes models.model_class or deletes a
-# model. CREATE ... IF NOT EXISTS: also applied to a database that is already at v10 (see _migrate).
-_V10_TRIGGERS = """
-CREATE TRIGGER IF NOT EXISTS models_role_follow_class AFTER UPDATE OF model_class ON models
-WHEN OLD.model_class IS NOT NEW.model_class
-BEGIN
-    DELETE FROM model_roles WHERE model_id = OLD.id AND class_name = OLD.model_class;
-    INSERT OR IGNORE INTO model_roles(model_id, class_name)
-        SELECT NEW.id, NEW.model_class WHERE EXISTS (SELECT 1 FROM model_classes WHERE name = NEW.model_class);
-END;
-CREATE TRIGGER IF NOT EXISTS models_roles_cleanup AFTER DELETE ON models
-BEGIN
-    DELETE FROM model_roles WHERE model_id = OLD.id;
-END;
-"""
-_V10_TRIGGER_NAMES = {"models_role_follow_class", "models_roles_cleanup"}
-
-_V13 = """
-CREATE TABLE IF NOT EXISTS backends (
-    name            TEXT PRIMARY KEY,
-    kind            TEXT NOT NULL,
-    provider_type   TEXT,
-    base_url        TEXT,
-    quirks          TEXT,
-    managed         INTEGER NOT NULL DEFAULT 0,
-    launcher        TEXT,
-    port            INTEGER,
-    config_dir      TEXT,
-    autostart       INTEGER NOT NULL DEFAULT 0,
-    auth            TEXT NOT NULL DEFAULT 'key_ref',
-    key_ref         TEXT,
-    allow_env_keys  INTEGER NOT NULL DEFAULT 0,
-    confidential_ok INTEGER NOT NULL DEFAULT 1,
-    vendor          TEXT,
-    profile         TEXT,
-    enabled         INTEGER NOT NULL DEFAULT 1,
-    sort            INTEGER NOT NULL DEFAULT 100,
-    note            TEXT,
-    status          TEXT,
-    status_at       TEXT,
-    status_error    TEXT,
-    status_ms       INTEGER
-);
-"""
 _ALIAS = re.compile(r"[A-Za-z0-9._:-]{1,64}\Z")  # v13: a new alias has no "/" (legacy aliases with "/" still route)
 
 
@@ -305,16 +127,6 @@ def ptable_overridable() -> frozenset[str]:
 def _default_base(canonical: str) -> str:
     from . import providers
     return str(providers.PROVIDERS[canonical].get("base_url") or "").rstrip("/")
-
-
-_V4 = """
-CREATE TABLE IF NOT EXISTS providers (
-    name        TEXT PRIMARY KEY,
-    api_base    TEXT NOT NULL,
-    api_key_env TEXT NOT NULL,
-    sort        INTEGER NOT NULL DEFAULT 100
-);
-"""
 
 
 def default_path(cli_value: str | os.PathLike[str] | None = None,
@@ -357,6 +169,63 @@ def ro_uri(path: str | os.PathLike[str]) -> str:
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+@dataclass(frozen=True)
+class ModelUpsert:
+    """One model for ``Database.upsert_model`` / ``upsert_models`` (same order and defaults as their arguments)."""
+    alias: str
+    provider: str
+    api_key_env: str
+    api_base: str | None = None
+    model_class: str = "SONNET"
+    priority: int = 100
+    price_in: float | None = None
+    price_out: float | None = None
+    price_cache: float | None = None
+    enabled: bool | None = None
+    status: str | None = None
+    thinking: str | None = None
+    timeout: float | str | None = None
+    toolshim: str | None = None
+    context_window: int | None = None
+    max_output: int | None = None
+    roles: Any = None
+    display_name: str | None = None
+    key_ref: str | None = None
+    backend: str | None = None
+    upstream_model: str | None = None
+    confidential_ok: bool | None = None
+
+
+_SQL_UPSERT_MODEL = (
+    "INSERT INTO models(alias, provider, api_base, api_key_env, model_class, priority, enabled, status,"
+    " price_in_per_mtok, price_out_per_mtok, price_cache_read_per_mtok, thinking, timeout, toolshim, context_window, max_output, display_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    " ON CONFLICT(alias) DO UPDATE SET provider=excluded.provider, api_base=excluded.api_base,"
+    " api_key_env=excluded.api_key_env, model_class=excluded.model_class, priority=excluded.priority,"
+    " enabled=COALESCE(?, models.enabled), status=COALESCE(?, models.status),"
+    " price_in_per_mtok=COALESCE(excluded.price_in_per_mtok, models.price_in_per_mtok),"
+    " price_out_per_mtok=COALESCE(excluded.price_out_per_mtok, models.price_out_per_mtok),"
+    " price_cache_read_per_mtok=COALESCE(excluded.price_cache_read_per_mtok,"
+    " models.price_cache_read_per_mtok),"
+    " thinking=CASE WHEN ? THEN models.thinking ELSE excluded.thinking END,"
+    " timeout=CASE WHEN ? THEN models.timeout ELSE excluded.timeout END,"
+    " toolshim=CASE WHEN ? THEN models.toolshim ELSE excluded.toolshim END,"
+    " context_window=COALESCE(excluded.context_window, models.context_window),"
+    " max_output=COALESCE(excluded.max_output, models.max_output),"
+    " display_name=CASE WHEN ? THEN models.display_name ELSE excluded.display_name END"
+)
+
+
+def _upsert_params(m: ModelUpsert, cls: str, tmo: float | None) -> tuple[Any, ...]:
+    """Parameters of ``_SQL_UPSERT_MODEL``: the insert values, then the "keep the stored value" switches."""
+    display = None if m.display_name is None else (m.display_name.strip() or None)
+    return (m.alias, m.provider, m.api_base, m.api_key_env, cls, int(m.priority),
+            1 if m.enabled is None else int(m.enabled), m.status or "unknown", m.price_in, m.price_out, m.price_cache,
+            None if m.thinking in (None, "default") else m.thinking, None if m.timeout is None else tmo,
+            "on" if m.toolshim == "on" else None, m.context_window, m.max_output, display,
+            None if m.enabled is None else int(m.enabled), m.status, int(m.thinking is None), int(m.timeout is None),
+            int(m.toolshim is None), int(m.display_name is None))
 
 
 class Database:
@@ -442,18 +311,7 @@ class Database:
     @staticmethod
     def _migrate(con: sqlite3.Connection) -> None:
         if con.execute(_SQL_USER_VERSION).fetchone()[0] >= SCHEMA_VERSION:
-            have = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='index'")}
-            if not {"billing_request_id", "responses_created_at"} <= have:
-                try:
-                    con.executescript(_V5)  # on every open: an index dropped or lost is rebuilt
-                except sqlite3.OperationalError:
-                    pass  # a write-protected file must still open
-            triggers = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
-            if not _V10_TRIGGER_NAMES <= triggers:
-                try:
-                    con.executescript(_V10_TRIGGERS)  # a v10 database made before the triggers existed
-                except sqlite3.OperationalError:
-                    pass  # a write-protected file must still open
+            Database._repair_current(con)
             return  # already migrated and complete: no write at all
         con.executescript(_SCHEMA)
         for table, column, definition in _COLUMNS:
@@ -482,41 +340,62 @@ class Database:
             if version >= SCHEMA_VERSION:
                 con.rollback()
                 return
-            if version < 2:  # the four kiko-full classes, seeded once
-                con.executemany(_SQL_INSERT_CLASS,
-                                _CLASSES_V2)
-            if version < 3:  # the planned classes, added once; a class deleted later is not re-added
-                have = [(n, k.lower()) for n, k in con.execute(_SQL_CLASS_KEYWORDS)]
-                top = con.execute(_SQL_MAX_CLASS_SORT).fetchone()[0]
-                base = max(c[3] for c in _CLASSES_V2)
-                for name, keyword, role, sort in _CLASSES_V3:
-                    if any(n == name or k in keyword or keyword in k for n, k in have):
-                        continue  # the user already has this name or an overlapping keyword: leave theirs alone
-                    # after every class that exists now (the owner's own too), in the order of the table
-                    con.execute(_SQL_INSERT_CLASS,
-                                (name, keyword, role, int(top) + sort - base))
-                    have.append((name, keyword))
-            if version < 4:  # the supported providers, seeded once; one deleted later is not re-added
-                con.executemany("INSERT OR IGNORE INTO providers(name, api_base, api_key_env, sort) VALUES(?,?,?,?)",
-                                _PROVIDERS_V4)
-            if version < 10:  # every model keeps its current class as its first (primary) role
-                con.execute("INSERT OR IGNORE INTO model_roles(model_id, class_name)"
-                            " SELECT id, model_class FROM models")
-            if version < 11:  # today's key resolution written down: the key NAME (no keystore call here)
-                from .resolver import valid_key_name  # late: resolver imports this module
-                for mid, name in con.execute("SELECT id, api_key_env FROM models WHERE key_ref IS NULL").fetchall():
-                    if valid_key_name(name) and len(name) <= 64:
-                        con.execute(_SQL_SET_KEY_REF, (name, mid))
-            if version < 12:  # upstream = OpenAI chat completions only: native Gemini bases -> the compat base
-                Database._migrate_gemini_v12(con)
-            if version < 13:  # backends (only additions; v12 code ignores the new table and columns)
-                Database._migrate_backends_v13(con, upgrade=version > 0)
+            Database._seed(con, version)
             con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             con.commit()
         except BaseException:
             if con.in_transaction:
                 con.rollback()
             raise
+
+    @staticmethod
+    def _repair_current(con: sqlite3.Connection) -> None:
+        """A current DB: rebuild a lost index or missing v10 trigger (best effort: a write-protected file opens)."""
+        have = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        if not {"billing_request_id", "responses_created_at"} <= have:
+            try:
+                con.executescript(_V5)  # on every open: an index dropped or lost is rebuilt
+            except sqlite3.OperationalError:
+                pass  # a write-protected file must still open
+        triggers = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
+        if not _V10_TRIGGER_NAMES <= triggers:
+            try:
+                con.executescript(_V10_TRIGGERS)  # a v10 database made before the triggers existed
+            except sqlite3.OperationalError:
+                pass  # a write-protected file must still open
+
+    @staticmethod
+    def _seed(con: sqlite3.Connection, version: int) -> None:
+        """The data steps from ``version`` up to SCHEMA_VERSION (inside the caller's write transaction)."""
+        if version < 2:  # the four kiko-full classes, seeded once
+            con.executemany(_SQL_INSERT_CLASS,
+                            _CLASSES_V2)
+        if version < 3:  # the planned classes, added once; a class deleted later is not re-added
+            have = [(n, k.lower()) for n, k in con.execute(_SQL_CLASS_KEYWORDS)]
+            top = con.execute(_SQL_MAX_CLASS_SORT).fetchone()[0]
+            base = max(c[3] for c in _CLASSES_V2)
+            for name, keyword, role, sort in _CLASSES_V3:
+                if any(n == name or k in keyword or keyword in k for n, k in have):
+                    continue  # the user already has this name or an overlapping keyword: leave theirs alone
+                # after every class that exists now (the owner's own too), in the order of the table
+                con.execute(_SQL_INSERT_CLASS,
+                            (name, keyword, role, int(top) + sort - base))
+                have.append((name, keyword))
+        if version < 4:  # the supported providers, seeded once; one deleted later is not re-added
+            con.executemany("INSERT OR IGNORE INTO providers(name, api_base, api_key_env, sort) VALUES(?,?,?,?)",
+                            _PROVIDERS_V4)
+        if version < 10:  # every model keeps its current class as its first (primary) role
+            con.execute("INSERT OR IGNORE INTO model_roles(model_id, class_name)"
+                        " SELECT id, model_class FROM models")
+        if version < 11:  # today's key resolution written down: the key NAME (no keystore call here)
+            from .resolver import valid_key_name  # late: resolver imports this module
+            for mid, name in con.execute("SELECT id, api_key_env FROM models WHERE key_ref IS NULL").fetchall():
+                if valid_key_name(name) and len(name) <= 64:
+                    con.execute(_SQL_SET_KEY_REF, (name, mid))
+        if version < 12:  # upstream = OpenAI chat completions only: native Gemini bases -> the compat base
+            Database._migrate_gemini_v12(con)
+        if version < 13:  # backends (only additions; v12 code ignores the new table and columns)
+            Database._migrate_backends_v13(con, upgrade=version > 0)
 
     @staticmethod
     def _migrate_gemini_v12(con: sqlite3.Connection) -> None:
@@ -615,27 +494,7 @@ class Database:
                     "profile": "FREE" if canonical in B.FREE_ALLOWLIST else None, "sort": 100})
                 made.append({"backend": name, "kind": "provider", "from": f"model {r['alias']}"})
         elif base:
-            hit = None
-            for b in con.execute("SELECT name, kind, provider_type, base_url, key_ref FROM backends ORDER BY sort, name"):
-                same_base = str(b["base_url"] or "").rstrip("/") == base.rstrip("/")
-                same_key = (b["key_ref"] or "").rpartition(":")[2].rpartition("/")[2] == (key or "")
-                if same_base and same_key and (canonical is None or b["provider_type"] == canonical):
-                    hit = b["name"]
-                    break
-            if hit is None:
-                host = B.host_of(base)
-                if canonical is not None:  # a base-overridable provider on its own base (azure resource, proxy)
-                    hit = B.slug_name(canonical, host, names)
-                    row_b = {"kind": "provider", "provider_type": canonical, "quirks": B.default_quirks("provider", canonical)}
-                else:
-                    hit = B.slug_name("custom", host, names)
-                    row_b = {"kind": "local_proxy" if B.is_loopback_url(base) else "openai_compat",
-                             "provider_type": None, "quirks": "custom"}
-                Database._insert_backend(con, {**row_b, "name": hit, "base_url": base.rstrip("/"),
-                                               "auth": "key_ref" if key else "none", "key_ref": key,
-                                               "allow_env_keys": 1, "profile": None, "sort": 200})
-                made.append({"backend": hit, "kind": row_b["kind"], "from": f"model {r['alias']}"})
-            name = hit
+            name = Database._backend_on_base(con, base, key, canonical, names, made, r["alias"])
         else:  # a bare OpenAI id (map_row allowed it): the built-in openai backend
             name = "openai"
             if name not in names:
@@ -650,11 +509,44 @@ class Database:
             record.setdefault("models", []).append({"alias": r["alias"], "backend": name,
                                                     "upstream_model": upstream})
         if reviewer:
-            prof = con.execute("SELECT profile FROM backends WHERE name=?", (name,)).fetchone()
-            if prof is not None and prof[0] == "FREE" and con.execute(
-                    "SELECT 1 FROM model_classes WHERE name='REVIEWER'").fetchone() is not None:
-                con.execute("INSERT OR IGNORE INTO model_roles(model_id, class_name) VALUES(?, 'REVIEWER')", (mid,))
+            Database._add_reviewer_role(con, name, mid)
         return name
+
+    @staticmethod
+    def _add_reviewer_role(con: sqlite3.Connection, backend: str, mid: int) -> None:
+        """A model on a FREE backend also serves REVIEWER (when that class exists)."""
+        prof = con.execute("SELECT profile FROM backends WHERE name=?", (backend,)).fetchone()
+        if prof is not None and prof[0] == "FREE" and con.execute(
+                "SELECT 1 FROM model_classes WHERE name='REVIEWER'").fetchone() is not None:
+            con.execute("INSERT OR IGNORE INTO model_roles(model_id, class_name) VALUES(?, 'REVIEWER')", (mid,))
+
+    @staticmethod
+    def _backend_on_base(con: sqlite3.Connection, base: str, key: str | None, canonical: str | None,
+                         names: set[str], made: list[dict[str, Any]], alias: str) -> str:
+        """``_assign_backend`` for a row with its own api_base: an existing backend with the same base and key,
+        else a new ``<provider>-<host>`` / ``custom-<host>`` backend."""
+        from . import backends as B
+        hit = None
+        for b in con.execute("SELECT name, kind, provider_type, base_url, key_ref FROM backends ORDER BY sort, name"):
+            same_base = str(b["base_url"] or "").rstrip("/") == base.rstrip("/")
+            same_key = (b["key_ref"] or "").rpartition(":")[2].rpartition("/")[2] == (key or "")
+            if same_base and same_key and (canonical is None or b["provider_type"] == canonical):
+                hit = b["name"]
+                break
+        if hit is None:
+            host = B.host_of(base)
+            if canonical is not None:  # a base-overridable provider on its own base (azure resource, proxy)
+                hit = B.slug_name(canonical, host, names)
+                row_b = {"kind": "provider", "provider_type": canonical, "quirks": B.default_quirks("provider", canonical)}
+            else:
+                hit = B.slug_name("custom", host, names)
+                row_b = {"kind": "local_proxy" if B.is_loopback_url(base) else "openai_compat",
+                         "provider_type": None, "quirks": "custom"}
+            Database._insert_backend(con, {**row_b, "name": hit, "base_url": base.rstrip("/"),
+                                           "auth": "key_ref" if key else "none", "key_ref": key,
+                                           "allow_env_keys": 1, "profile": None, "sort": 200})
+            made.append({"backend": hit, "kind": row_b["kind"], "from": f"model {alias}"})
+        return hit
 
     @staticmethod
     def _migrate_backends_v13(con: sqlite3.Connection, upgrade: bool = True) -> None:
@@ -806,10 +698,11 @@ class Database:
             provider, base, key_name, ref = self._model_key(b, upstream_model, key_ref)
             known = [c["name"] for c in self._classes_in(con)]
             wanted = self._check_roles(known, roles if roles is not None else ["SONNET"])
-            self._upsert_in(con, alias, provider, key_name, base, wanted[0], priority, enabled=False,
-                            context_window=context_window, max_output=max_output, roles=wanted, key_ref=ref,
-                            backend=backend, upstream_model=upstream_model,
-                            confidential_ok=None if confidential_ok is None else bool(confidential_ok))
+            self._upsert_in(con, ModelUpsert(
+                alias, provider, key_name, base, wanted[0], priority, enabled=False,
+                context_window=context_window, max_output=max_output, roles=wanted, key_ref=ref,
+                backend=backend, upstream_model=upstream_model,
+                confidential_ok=None if confidential_ok is None else bool(confidential_ok)))
             con.execute("UPDATE models SET key_ref=? WHERE alias=?", (ref, alias))  # NULL = the backend's key
         return True
 
@@ -837,44 +730,8 @@ class Database:
                     raise B.BackendRuleError("exists", f"model {new_alias} already exists")
                 self._check_alias(con, new_alias)
                 con.execute("UPDATE models SET alias=? WHERE id=?", (new_alias, cur["id"]))
-            retarget = any(k in fields and fields[k] != cur.get(k) for k in ("backend", "upstream_model"))
-            backend = fields.get("backend", cur.get("backend"))
-            upstream = fields.get("upstream_model", cur.get("upstream_model"))
-            if retarget or "key_ref" in fields:
-                if not backend or not upstream:
-                    raise B.BackendRuleError("bad_request", "backend and upstream_model are both needed")
-                b = self._backend_for_model(con, backend, upstream)
-                if "key_ref" in fields:
-                    ref_in = fields["key_ref"]
-                else:
-                    ref_in = None if retarget else cur.get("key_ref")
-                provider, base, key_name, ref = self._model_key(b, upstream, ref_in)
-                con.execute("UPDATE models SET provider=?, api_base=?, api_key_env=?, key_ref=?, backend=?,"
-                            " upstream_model=? WHERE id=?", (provider, base, key_name, ref, backend, upstream,
-                                                             cur["id"]))
-                if retarget:
-                    con.execute("UPDATE models SET enabled=0 WHERE id=?", (cur["id"],))
-            if "confidential_ok" in fields:
-                v = fields["confidential_ok"]
-                if v is not None and not isinstance(v, bool):
-                    raise B.BackendRuleError("bad_request", "confidential_ok must be true, false or null")
-                con.execute("UPDATE models SET confidential_ok=? WHERE id=?",
-                            (None if v is None else int(v), cur["id"]))
-            for f in ("context_window", "max_output"):
-                if f in fields:
-                    v = fields[f]
-                    if v is not None and (isinstance(v, bool) or not isinstance(v, int) or v <= 0):
-                        raise B.BackendRuleError("bad_request", f"{f} must be a positive integer (tokens)")
-                    con.execute(f"UPDATE models SET {f}=? WHERE id=?", (v, cur["id"]))
-            if "priority" in fields:
-                v = fields["priority"]
-                if isinstance(v, bool) or not isinstance(v, int):
-                    raise B.BackendRuleError("bad_request", "priority must be a number")
-                con.execute("UPDATE models SET priority=? WHERE id=?", (v, cur["id"]))
-            if "enabled" in fields:
-                if fields["enabled"] is not False:
-                    raise B.BackendRuleError("bad_request", "enable a model with POST .../enabled (it pings first)")
-                con.execute("UPDATE models SET enabled=0 WHERE id=?", (cur["id"],))
+            self._update_target(con, cur, fields)
+            self._update_scalars(con, cur, fields)
             if "roles" in fields:
                 known = [c["name"] for c in self._classes_in(con)]
                 wanted = self._check_roles(known, fields["roles"])
@@ -883,6 +740,52 @@ class Database:
                 con.execute(_SQL_SET_MODEL_CLASS, (primary, cur["id"]))
                 self._store_roles(con, int(cur["id"]), wanted)
         return new_alias
+
+    def _update_target(self, con: sqlite3.Connection, cur: dict[str, Any], fields: Mapping[str, Any]) -> None:
+        """``update_model``: a new backend / upstream_model (the model is disabled) or a new key_ref."""
+        from . import backends as B
+        retarget = any(k in fields and fields[k] != cur.get(k) for k in ("backend", "upstream_model"))
+        if not retarget and "key_ref" not in fields:
+            return
+        backend = fields.get("backend", cur.get("backend"))
+        upstream = fields.get("upstream_model", cur.get("upstream_model"))
+        if not backend or not upstream:
+            raise B.BackendRuleError("bad_request", "backend and upstream_model are both needed")
+        b = self._backend_for_model(con, backend, upstream)
+        if "key_ref" in fields:
+            ref_in = fields["key_ref"]
+        else:
+            ref_in = None if retarget else cur.get("key_ref")
+        provider, base, key_name, ref = self._model_key(b, upstream, ref_in)
+        con.execute("UPDATE models SET provider=?, api_base=?, api_key_env=?, key_ref=?, backend=?,"
+                    " upstream_model=? WHERE id=?", (provider, base, key_name, ref, backend, upstream, cur["id"]))
+        if retarget:
+            con.execute("UPDATE models SET enabled=0 WHERE id=?", (cur["id"],))
+
+    @staticmethod
+    def _update_scalars(con: sqlite3.Connection, cur: dict[str, Any], fields: Mapping[str, Any]) -> None:
+        """``update_model``: confidential_ok, context_window, max_output, priority, enabled (False only)."""
+        from . import backends as B
+        if "confidential_ok" in fields:
+            v = fields["confidential_ok"]
+            if v is not None and not isinstance(v, bool):
+                raise B.BackendRuleError("bad_request", "confidential_ok must be true, false or null")
+            con.execute("UPDATE models SET confidential_ok=? WHERE id=?", (None if v is None else int(v), cur["id"]))
+        for f in ("context_window", "max_output"):
+            if f in fields:
+                v = fields[f]
+                if v is not None and (isinstance(v, bool) or not isinstance(v, int) or v <= 0):
+                    raise B.BackendRuleError("bad_request", f"{f} must be a positive integer (tokens)")
+                con.execute(f"UPDATE models SET {f}=? WHERE id=?", (v, cur["id"]))
+        if "priority" in fields:
+            v = fields["priority"]
+            if isinstance(v, bool) or not isinstance(v, int):
+                raise B.BackendRuleError("bad_request", "priority must be a number")
+            con.execute("UPDATE models SET priority=? WHERE id=?", (v, cur["id"]))
+        if "enabled" in fields:
+            if fields["enabled"] is not False:
+                raise B.BackendRuleError("bad_request", "enable a model with POST .../enabled (it pings first)")
+            con.execute("UPDATE models SET enabled=0 WHERE id=?", (cur["id"],))
 
     @staticmethod
     def _check_new_alias(alias: Any) -> None:
@@ -1106,14 +1009,14 @@ class Database:
     def upsert_model(self, *args: Any, **kwargs: Any) -> bool:
         """Insert or update one model by alias, in its own transaction (arguments: ``_upsert_in`` minus ``con``)."""
         with self._write() as con:
-            return self._upsert_in(con, *args, **kwargs)
+            return self._upsert_in(con, ModelUpsert(*args, **kwargs))
 
     def upsert_models(self, items: list[dict[str, Any]], delete: Any = ()) -> list[bool]:
         """Upsert several models in ONE transaction: all or none (a ValueError rolls everything back). Each item holds
         the keyword arguments of ``_upsert_in`` (``alias``, ``provider``, ``api_key_env``, ...). One bool per item:
         True if new. ``delete``: aliases removed in the same transaction (an import with prune)."""
         with self._write() as con:
-            out = [self._upsert_in(con, **item) for item in items]
+            out = [self._upsert_in(con, ModelUpsert(**item)) for item in items]
             for alias in delete:
                 con.execute("DELETE FROM model_roles WHERE model_id IN (SELECT id FROM models WHERE alias=?)",
                             (alias,))
@@ -1121,15 +1024,7 @@ class Database:
             return out
 
 
-    def _upsert_in(self, con: sqlite3.Connection, alias: str, provider: str, api_key_env: str, api_base: str | None = None,
-                     model_class: str = "SONNET", priority: int = 100, price_in: float | None = None,
-                     price_out: float | None = None, price_cache: float | None = None,
-                     enabled: bool | None = None, status: str | None = None,
-                     thinking: str | None = None, timeout: float | str | None = None, toolshim: str | None = None,
-                     context_window: int | None = None, max_output: int | None = None,
-                     roles: Any = None, display_name: str | None = None, key_ref: str | None = None,
-                     backend: str | None = None, upstream_model: str | None = None,
-                     confidential_ok: bool | None = None) -> bool:
+    def _upsert_in(self, con: sqlite3.Connection, m: ModelUpsert) -> bool:
         """Insert or update by alias (id, status, enabled and given prices are kept on update). True if new.
 
         ``thinking``: one of ``THINKING_MODES``; None keeps the stored value on update ("default" clears it).
@@ -1144,56 +1039,13 @@ class Database:
         stored one on update, a new row gets ``api_key_env`` when that is a valid NAME.
         ``backend`` / ``upstream_model`` (v13): the row's backend; when not given, the row is mapped to a backend the
         way the v13 migration does (old ``--provider/--api-base`` callers keep working and pick or create one)."""
-        check_display_name(display_name)
-        if key_ref is not None:
-            from .keys import parse_key_ref, format_key_ref  # late: keys imports nothing of this module at load
-            source, profile, ref_name = parse_key_ref(key_ref)
-            if ref_name != api_key_env:
-                raise ValueError("the NAME in key_ref must be the model's API key name")
-            key_ref = format_key_ref(source, ref_name, profile)
-        for name, val in (("context_window", context_window), ("max_output", max_output)):
-            if val is not None and (isinstance(val, bool) or not isinstance(val, int) or val <= 0):
-                raise ValueError(f"{name} must be a positive integer (tokens)")
-        cls = model_class.upper()
-        tmo = check_timeout(timeout)
-        if thinking is not None and thinking not in THINKING_MODES:
-            raise ValueError(f"thinking must be one of {', '.join(THINKING_MODES)}")
-        if toolshim is not None and toolshim not in TOOLSHIM_MODES:
-            raise ValueError(f"toolshim must be one of {', '.join(TOOLSHIM_MODES)}")
-        known = [c["name"] for c in self._classes_in(con)]
-        if cls not in known:
-            raise ValueError(f"model class must be one of {', '.join(known)}")
-        wanted = None if roles is None else self._check_roles(known, roles)
-        self._check_alias(con, alias)
-        old = con.execute(_SQL_MODEL_CLASS_BY_ALIAS, (alias,)).fetchone()
+        cls, tmo, wanted, key_ref = self._check_upsert(con, m)
+        old = con.execute(_SQL_MODEL_CLASS_BY_ALIAS, (m.alias,)).fetchone()
         existed = old is not None
         old_roles = [r[0] for r in con.execute("SELECT class_name FROM model_roles WHERE model_id=?",
                                                (old["id"],))] if existed else []
-        con.execute(
-            "INSERT INTO models(alias, provider, api_base, api_key_env, model_class, priority, enabled, status,"
-            " price_in_per_mtok, price_out_per_mtok, price_cache_read_per_mtok, thinking, timeout, toolshim, context_window, max_output, display_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-            " ON CONFLICT(alias) DO UPDATE SET provider=excluded.provider, api_base=excluded.api_base,"
-            " api_key_env=excluded.api_key_env, model_class=excluded.model_class, priority=excluded.priority,"
-            " enabled=COALESCE(?, models.enabled), status=COALESCE(?, models.status),"
-            " price_in_per_mtok=COALESCE(excluded.price_in_per_mtok, models.price_in_per_mtok),"
-            " price_out_per_mtok=COALESCE(excluded.price_out_per_mtok, models.price_out_per_mtok),"
-            " price_cache_read_per_mtok=COALESCE(excluded.price_cache_read_per_mtok,"
-            " models.price_cache_read_per_mtok),"
-            " thinking=CASE WHEN ? THEN models.thinking ELSE excluded.thinking END,"
-            " timeout=CASE WHEN ? THEN models.timeout ELSE excluded.timeout END,"
-            " toolshim=CASE WHEN ? THEN models.toolshim ELSE excluded.toolshim END,"
-            " context_window=COALESCE(excluded.context_window, models.context_window),"
-            " max_output=COALESCE(excluded.max_output, models.max_output),"
-            " display_name=CASE WHEN ? THEN models.display_name ELSE excluded.display_name END",
-            (alias, provider, api_base, api_key_env, cls, int(priority),
-             1 if enabled is None else int(enabled), status or "unknown", price_in, price_out, price_cache,
-             None if thinking in (None, "default") else thinking, None if timeout is None else tmo,
-             "on" if toolshim == "on" else None, context_window, max_output,
-             None if display_name is None else (display_name.strip() or None),
-             None if enabled is None else int(enabled), status, int(thinking is None), int(timeout is None),
-             int(toolshim is None), int(display_name is None)),
-        )
-        mid = int(con.execute("SELECT id FROM models WHERE alias=?", (alias,)).fetchone()[0])
+        con.execute(_SQL_UPSERT_MODEL, _upsert_params(m, cls, tmo))
+        mid = int(con.execute("SELECT id FROM models WHERE alias=?", (m.alias,)).fetchone()[0])
         if wanted is not None:
             final = wanted
         elif existed:  # a changed primary class replaces the old primary role; the other roles stay
@@ -1201,19 +1053,51 @@ class Database:
         else:
             final = []
         self._store_roles(con, mid, [cls] + [r for r in final if r != cls])
+        self._upsert_key_and_backend(con, m, mid, key_ref, existed)
+        return not existed
+
+    def _check_upsert(self, con: sqlite3.Connection, m: ModelUpsert) -> tuple[str, float | None, list[str] | None,
+                                                                               str | None]:
+        """Validate one upsert: (primary class, timeout, roles or None, normalised key_ref or None)."""
+        check_display_name(m.display_name)
+        key_ref = m.key_ref
+        if key_ref is not None:
+            from .keys import parse_key_ref, format_key_ref  # late: keys imports nothing of this module at load
+            source, profile, ref_name = parse_key_ref(key_ref)
+            if ref_name != m.api_key_env:
+                raise ValueError("the NAME in key_ref must be the model's API key name")
+            key_ref = format_key_ref(source, ref_name, profile)
+        for name, val in (("context_window", m.context_window), ("max_output", m.max_output)):
+            if val is not None and (isinstance(val, bool) or not isinstance(val, int) or val <= 0):
+                raise ValueError(f"{name} must be a positive integer (tokens)")
+        cls = m.model_class.upper()
+        tmo = check_timeout(m.timeout)
+        if m.thinking is not None and m.thinking not in THINKING_MODES:
+            raise ValueError(f"thinking must be one of {', '.join(THINKING_MODES)}")
+        if m.toolshim is not None and m.toolshim not in TOOLSHIM_MODES:
+            raise ValueError(f"toolshim must be one of {', '.join(TOOLSHIM_MODES)}")
+        known = [c["name"] for c in self._classes_in(con)]
+        if cls not in known:
+            raise ValueError(f"model class must be one of {', '.join(known)}")
+        wanted = None if m.roles is None else self._check_roles(known, m.roles)
+        self._check_alias(con, m.alias)
+        return cls, tmo, wanted, key_ref
+
+    def _upsert_key_and_backend(self, con: sqlite3.Connection, m: ModelUpsert, mid: int, key_ref: str | None,
+                                existed: bool) -> None:
         if key_ref is not None:
             con.execute(_SQL_SET_KEY_REF, (key_ref, mid))
         elif not existed:
             from .resolver import valid_key_name  # late: resolver imports this module
-            if valid_key_name(api_key_env) and len(api_key_env) <= 64:
-                con.execute(_SQL_SET_KEY_REF, (api_key_env, mid))
+            if valid_key_name(m.api_key_env) and len(m.api_key_env) <= 64:
+                con.execute(_SQL_SET_KEY_REF, (m.api_key_env, mid))
         if self._has_table(con, "backends"):
-            if backend is not None:
+            if m.backend is not None:
                 con.execute("UPDATE models SET backend=?, upstream_model=?, confidential_ok=? WHERE id=?",
-                            (backend, upstream_model, None if confidential_ok is None else int(confidential_ok), mid))
+                            (m.backend, m.upstream_model,
+                             None if m.confidential_ok is None else int(m.confidential_ok), mid))
             else:
                 self._assign_backend(con, mid)
-        return not existed
 
     @staticmethod
     def _check_alias(con: sqlite3.Connection, alias: str) -> None:

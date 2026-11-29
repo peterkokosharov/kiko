@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import dataclasses
 import fnmatch
+import functools
 import hmac
 import json
 import logging
@@ -61,6 +62,7 @@ from . import providers as ptable
 from . import chat_front, gemini_front, responses_front, toolshim
 from .providers import openai_compat as oc
 from .providers import quirks as pquirks
+from .request_check import _TRANSLATE_ERRORS, _bad, _check_blocks, _validate, validate_request  # noqa: F401
 
 logger = logging.getLogger("kiko_lite.app")
 
@@ -429,87 +431,16 @@ class Cooldowns:
 
 # ---- request shape ------------------------------------------------------------------------------
 
-_TRANSLATE_ERRORS = (TypeError, AttributeError, KeyError, ValueError, IndexError, RecursionError)
-
-
-def _bad(msg: str) -> HTTPError:
-    return HTTPError(400, "invalid_request_error", msg)
-
-
-def _check_blocks(blocks: list, path: str) -> None:
-    """Every client value the translators dereference (block dicts, text, ids, source, tool_result content)."""
-    for j, b in enumerate(blocks):
-        where = f"{path}.{j}"
-        if not isinstance(b, dict):
-            raise _bad(f"{where}: Input should be a valid dictionary")
-        kind = b.get("type")
-        if kind == "text" and not isinstance(b.get("text", ""), str):
-            raise _bad(f"{where}.text: Input should be a valid string")
-        if kind in ("image", "document"):
-            src = b.get("source")
-            if not isinstance(src, dict) or not isinstance(src.get("type"), str):
-                raise _bad(f"{where}.source: Input should be an object with a string type")
-        if kind == "tool_use":
-            if not (isinstance(b.get("id", ""), str) and isinstance(b.get("name", ""), str)):
-                raise _bad(f"{where}: tool_use id and name must be strings")
-            if not isinstance(b.get("input"), (dict, type(None))):
-                raise _bad(f"{where}.input: Input should be an object")
-        if kind == "tool_result":
-            if not isinstance(b.get("tool_use_id", ""), str):
-                raise _bad(f"{where}.tool_use_id: Input should be a valid string")
-            inner = b.get("content")
-            if not isinstance(inner, (str, list, type(None))):
-                raise _bad(f"{where}.content: Input should be a string or a list")
-            if isinstance(inner, list):
-                _check_blocks(inner, f"{where}.content")
-
-
-def validate_request(body: dict) -> None:
-    """Check the Anthropic request shape once, before any translator, so a malformed client body is a 400 for
-    every provider kind (never a 500). Only what the translators rely on is checked: unknown block types and
-    extra fields (thinking, cache_control, images, documents, metadata ...) pass through. A body nested so
-    deeply that checking it overflows the stack is a 400 too."""
-    try:
-        _validate(body)
-    except RecursionError:
-        raise _bad("request body is nested too deeply") from None
-
-
-def _validate(body: dict) -> None:
-    msgs = body.get("messages")
-    if not isinstance(msgs, list):
-        raise _bad("messages: Input should be a valid list")
-    for i, m in enumerate(msgs):
-        if not isinstance(m, dict):
-            raise _bad(f"messages.{i}: Input should be a valid dictionary")
-        if m.get("role") not in ("user", "assistant"):
-            raise _bad(f"messages.{i}.role: Input should be 'user' or 'assistant'")
-        content = m.get("content")
-        if isinstance(content, str):
-            continue
-        if not isinstance(content, list):
-            raise _bad(f"messages.{i}.content: Input should be a string or a list of blocks")
-        _check_blocks(content, f"messages.{i}.content")
-    system = body.get("system")
-    if system is not None and not isinstance(system, str):
-        if not isinstance(system, list):
-            raise _bad("system: Input should be a string or a list of text blocks")
-        _check_blocks(system, "system")
-    stops = body.get("stop_sequences")
-    if stops is not None and not (isinstance(stops, list) and all(isinstance(x, str) for x in stops)):
-        raise _bad("stop_sequences: Input should be a list of strings")
-    tools = body.get("tools")
-    if tools is not None:
-        if not isinstance(tools, list) or not all(isinstance(t, dict) and isinstance(t.get("name"), str)
-                                                  for t in tools):
-            raise _bad("tools: Input should be a list of objects with a string name")
-    if "max_tokens" in body:
-        mt = body["max_tokens"]
-        if isinstance(mt, bool) or not isinstance(mt, int) or mt <= 0:
-            raise _bad("max_tokens: Input should be a positive integer")
-
-
 # ---- the gateway --------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class _StreamLink:
+    """What the upstream worker thread of ``_Gateway._stream`` shares with the generator."""
+    q: "queue.Queue[tuple[Any, ...]]"
+    cancel: threading.Event
+    holder: list  # the open upstream response, so the generator can abort it
+    cur: list  # [the candidate in use]; the worker moves it on a failover
+
 
 class _Gateway:
     def __init__(self, resolver: ModelResolver, master_key: str | None, providers: Mapping[str, Mapping[str, Any]],
@@ -1027,80 +958,82 @@ class _Gateway:
         res.response = message
         return JsonResponse(message)
 
+    @staticmethod
+    def _give_up(worst: tuple[int, _Plan, tuple], res: RequestResult, link: _StreamLink) -> None:
+        """The last candidate failed too: report the most meaningful failure, on behalf of its plan."""
+        _, link.cur[0], item = worst
+        res.provider, res.upstream_model = link.cur[0].provider, link.cur[0].upstream_model
+        link.q.put(item)
+
+    def _stream_worker(self, plans: list[_Plan], res: RequestResult, calls: list[int], link: _StreamLink) -> None:
+        """Upstream side of ``_stream`` (own thread): candidates in order, then the SSE events into link.q."""
+        q, cancel, holder, cur = link.q, link.cancel, link.holder, link.cur
+
+        def on_wait(piece: float, attempt: int, why: str) -> None:
+            if cancel.is_set():
+                raise _Cancelled
+            q.put(("ping",))
+        give_up = functools.partial(self._give_up, res=res, link=link)
+        resp = None
+        worst: tuple[int, _Plan, tuple] | None = None  # most meaningful failure: (rank, plan, queue item)
+        try:
+            for i, cand in enumerate(plans):
+                last = i == len(plans) - 1
+                cur[0] = cand
+                res.provider, res.upstream_model = cand.provider, cand.upstream_model
+                try:
+                    resp, _ = retry.send_with_retry(self._sender(cand, calls, cancel), self._policy_for(last),
+                                                    on_wait=on_wait)
+                except (khttp.ConnectError, khttp.HttpTimeout, khttp.ConnectionLost) as e:
+                    self._cool(cand)
+                    if worst is None or _failure_rank(0) >= worst[0]:
+                        worst = (_failure_rank(0), cand, ("exc", e))
+                    if not last:
+                        continue  # failover: nothing was sent to the client but pings
+                    return give_up(worst)
+                holder.append(resp)
+                if cancel.is_set():
+                    return
+                if resp.status == 200:
+                    break
+                raw = resp.read()
+                ra = resp.headers.get("Retry-After")
+                status = upstream_status(resp.status, raw)
+                if not live_failover_status(status):
+                    q.put(("status", resp.status, raw, ra))
+                    return
+                self._cool(cand, ra, raw, status)
+                if worst is None or _failure_rank(status) >= worst[0]:
+                    worst = (_failure_rank(status), cand, ("status", status, raw, ra))
+                if last:
+                    return give_up(worst)
+                holder.remove(resp)
+                resp.close()
+                resp = None
+            self._worked(cur[0])
+            q.put(("open",))
+            for ev in sse.iter_events(resp.iter_lines()):
+                if cancel.is_set():
+                    return
+                q.put(("data", ev.data))
+            q.put(("end",))
+        except _Cancelled:
+            return
+        except Exception as e:  # HttpError and anything unexpected; the generator turns it into an event
+            if not cancel.is_set():
+                q.put(("exc", e))
+        finally:
+            if resp is not None:
+                resp.close()
+
     def _stream(self, plans: list[_Plan], body: dict, res: RequestResult, calls: list[int],
                 t0: float, front: Front | None = None) -> Iterator[bytes]:
         q: queue.Queue[tuple[Any, ...]] = queue.Queue()
         cancel = threading.Event()
         holder: list[khttp.Response] = []  # the open upstream response, so the generator can close it
         cur = [plans[0]]  # the candidate in use; the worker moves it on a failover (before any body byte)
-        plan = plans[0]
-
-        def on_wait(piece: float, attempt: int, why: str) -> None:
-            if cancel.is_set():
-                raise _Cancelled
-            q.put(("ping",))
-
-        def worker() -> None:
-            resp = None
-            worst: tuple[int, _Plan, tuple] | None = None  # most meaningful failure: (rank, plan, queue item)
-            try:
-                for i, cand in enumerate(plans):
-                    last = i == len(plans) - 1
-                    cur[0] = cand
-                    res.provider, res.upstream_model = cand.provider, cand.upstream_model
-                    try:
-                        resp, _ = retry.send_with_retry(self._sender(cand, calls, cancel), self._policy_for(last),
-                                                        on_wait=on_wait)
-                    except (khttp.ConnectError, khttp.HttpTimeout, khttp.ConnectionLost) as e:
-                        self._cool(cand)
-                        if worst is None or _failure_rank(0) >= worst[0]:
-                            worst = (_failure_rank(0), cand, ("exc", e))
-                        if not last:
-                            continue  # failover: nothing was sent to the client but pings
-                        _, cur[0], item = worst
-                        res.provider, res.upstream_model = cur[0].provider, cur[0].upstream_model
-                        q.put(item)
-                        return
-                    holder.append(resp)
-                    if cancel.is_set():
-                        return
-                    if resp.status == 200:
-                        break
-                    raw = resp.read()
-                    ra = resp.headers.get("Retry-After")
-                    status = upstream_status(resp.status, raw)
-                    if live_failover_status(status):
-                        self._cool(cand, ra, raw, status)
-                        if worst is None or _failure_rank(status) >= worst[0]:
-                            worst = (_failure_rank(status), cand, ("status", status, raw, ra))
-                        if not last:
-                            holder.remove(resp)
-                            resp.close()
-                            resp = None
-                            continue
-                        _, cur[0], item = worst
-                        res.provider, res.upstream_model = cur[0].provider, cur[0].upstream_model
-                        q.put(item)
-                        return
-                    q.put(("status", resp.status, raw, ra))
-                    return
-                self._worked(cur[0])
-                q.put(("open",))
-                for ev in sse.iter_events(resp.iter_lines()):
-                    if cancel.is_set():
-                        return
-                    q.put(("data", ev.data))
-                q.put(("end",))
-            except _Cancelled:
-                return
-            except Exception as e:  # HttpError and anything unexpected; the generator turns it into an event
-                if not cancel.is_set():
-                    q.put(("exc", e))
-            finally:
-                if resp is not None:
-                    resp.close()
-
-        threading.Thread(target=worker, name="kiko-upstream", daemon=True).start()
+        threading.Thread(target=self._stream_worker, args=(plans, res, calls, _StreamLink(q, cancel, holder, cur)),
+                         name="kiko-upstream", daemon=True).start()
         tr = None
         out_text: list[str] = []
         asm = MessageAssembler()
