@@ -207,6 +207,7 @@ static void test_reload_keeps_edits(void)
     CHECK_INT(kt_edit_nmodels(e), 4);
     CHECK_STR(kt_edit_roles_text(e, 0), "OPUS, CODER");          /* unsaved edit survived */
     CHECK_STR(kt_edit_model_status(e, 0), "down");                /* the display columns are fresh */
+    CHECK_STR(kt_edit_model_status(e, 1), "not checked");         /* "ok" but never pinged */
     CHECK_INT(kt_edit_enabled(e, 1), 1);                          /* unsaved enable survived */
     CHECK_INT(kt_edit_enabled(e, 2), 0);                          /* untouched row follows the server */
     CHECK_STR(kt_edit_roles_text(e, 2), "SONNET");
@@ -387,6 +388,9 @@ static void test_key_and_ping_columns(void)
     CHECK(strstr(buf, "failed: timeout after 40 s") != NULL);
     kt_edit_status_reason(e, 2, buf, sizeof buf);
     CHECK_STR(buf, "not checked yet - press Ping");
+    CHECK_STR(kt_edit_model_status(e, 0), "ok");
+    CHECK_STR(kt_edit_model_status(e, 1), "ping failed");            /* last ping failed, status only unknown */
+    CHECK_STR(kt_edit_model_status(e, 2), "not checked");            /* never pinged */
 
     /* a ping: pinging..., refused twice, the answer updates the row at once */
     CHECK_INT(kt_edit_set_pinging(e, 2), 0);
@@ -406,6 +410,7 @@ static void test_key_and_ping_columns(void)
     kt_json_free(rep);
     CHECK_INT(kt_edit_pinging(e, 2), 0);
     CHECK_STR(kt_edit_status(e), "local: ping ok, 12 ms");
+    CHECK_STR(kt_edit_model_status(e, 2), "ok");                     /* was "unknown" on the server: now ok */
     kt_edit_status_reason(e, 2, buf, sizeof buf);
     CHECK(strstr(buf, " ok, 12 ms") != NULL);
 
@@ -415,6 +420,7 @@ static void test_key_and_ping_columns(void)
     kt_edit_ping_done(e, "opus", rep, 200, "", "");
     kt_json_free(rep);
     CHECK_STR(kt_edit_status(e), "opus: ping failed - HTTP 401 from upstream");
+    CHECK_STR(kt_edit_model_status(e, 0), "ping failed");            /* server status stays ok */
     kt_edit_status_reason(e, 0, buf, sizeof buf);
     CHECK(strstr(buf, "failed: HTTP 401 from upstream") != NULL);
     kt_edit_set_pinging(e, 1);

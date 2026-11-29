@@ -9,6 +9,15 @@ Release tags so far exist only for the libraries (`kikolib-v0.2.1`, `pkgkit-v0.1
 
 ## Unreleased (next version, planned 0.4.0)
 
+### Fixed: Ping sets the model status; never-checked models say so
+
+- `POST /kiko/v1/models/{name}/ping` (and the pings of `/enabled` and the doctor) now set the health status
+  `models.status` to `ok` when they succeed (a failed ping leaves it alone, as the health prober does for an
+  unclear answer, so a rate limit does not evict a healthy model). Before, a model only ever pinged kept `unknown` in the
+  tray's Status column next to "last check ok".
+- Native tray "Edit models": the Status cell shows `not checked` for a model never pinged whose status is only
+  `ok` / `unknown` (from an import or old traffic) and `ping failed` after a failed ping; a real `error` stays visible. A finished Ping updates the cell at once.
+
 ### Changed: portable installer copies the split gateway
 
 - `tools/win/install.py kiko` also copies `scripts/cgw/*.py` from the rex git HEAD to `gateway/scripts/cgw/`

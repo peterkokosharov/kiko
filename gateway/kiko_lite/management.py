@@ -159,12 +159,8 @@ class ManagementAPI:
     def status(self, req: Request) -> JsonResponse:
         rows = self.db.models()
         return JsonResponse({
-            "api_version": API_VERSION,
-            "version": getattr(kikolib, "__version__", ""),
-            "state": "ok",
-            "uptime_s": int(time.time() - self.started),
-            "pid": os.getpid(),
-            "db_path": str(self.db_path),
+            "api_version": API_VERSION, "version": getattr(kikolib, "__version__", ""), "state": "ok",
+            "uptime_s": int(time.time() - self.started), "pid": os.getpid(), "db_path": str(self.db_path),
             "models_enabled": sum(1 for r in rows if r.get("enabled")),
         })
 
@@ -209,8 +205,10 @@ class ManagementAPI:
 
     def ping_and_store(self, alias: str, timeout: float | None = None) -> dict[str, Any] | None:
         """One ping through ``pinger`` (the gateway's probe, as ``enabled`` uses it), stored with ``record_ping``;
-        returns ``{"name","ok","ms","error","at"}``. None (nothing sent, nothing stored) for an unknown model or a
-        paid one while the monthly cap refuses traffic. The error text is redacted and at most 200 characters."""
+        returns ``{"name","ok","ms","error","at"}``; a success also sets ``models.status`` ok. None (nothing sent,
+        nothing stored) for an unknown model or a paid one while the monthly cap refuses traffic. The error text is
+        redacted and at most 200 characters. A failed ping never writes status "error": as for the health prober,
+        an unclear answer (rate limit, odd reply; the pinger calls it a failure) must not evict a model."""
         row = self.db.get_model(alias)
         if row is None or (doctor._paid(row) and self.capped()):
             return None
@@ -221,8 +219,9 @@ class ManagementAPI:
             ok, note = False, type(e).__name__
         ms = int((time.perf_counter() - t0) * 1000)
         error = None if ok else _redact(str(note or "no answer"))[:200]
-        at = now_iso()
-        self.db.record_ping(alias, bool(ok), ms, error, ts=at)
+        self.db.record_ping(alias, bool(ok), ms, error, ts=(at := now_iso()))
+        if ok and row.get("status") != "ok" and self.db.set_status(alias, "ok", ts=at):
+            self.on_change()  # routing sees the new status now, not after the catalog TTL
         return {"name": alias, "ok": bool(ok), "ms": ms, "error": error, "at": at}
 
     @_guarded

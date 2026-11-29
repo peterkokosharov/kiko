@@ -354,7 +354,6 @@ const char *kt_edit_class_name(const kt_edit *e, int c)
 }
 
 const char *kt_edit_model_name(const kt_edit *e, int row) { const row_t *r = row_at(e, row); return r ? r->name : ""; }
-const char *kt_edit_model_status(const kt_edit *e, int row) { const row_t *r = row_at(e, row); return r ? r->status : ""; }
 const char *kt_edit_model_context(const kt_edit *e, int row) { const row_t *r = row_at(e, row); return r ? r->context : ""; }
 const char *kt_edit_model_maxout(const kt_edit *e, int row) { const row_t *r = row_at(e, row); return r ? r->maxout : ""; }
 int         kt_edit_enabled(const kt_edit *e, int row) { const row_t *r = row_at(e, row); return r ? r->enabled : 0; }
@@ -504,6 +503,20 @@ void kt_edit_fmt_clock(const char *iso, long long now, char *buf, size_t sz)
 
 static int never_pinged(const row_t *r) { return !r->ping_at || !r->ping_at[0] || r->ping_ok < 0; }
 
+/* The Status cell: the server's health status, except while it is only "ok" / "unknown": then "not checked" for a
+ * model never pinged (an import or old traffic, not a check the owner can see) and "ping failed" after a failed
+ * ping (the server keeps the health status then).  A real "error" stays visible. */
+const char *kt_edit_model_status(const kt_edit *e, int row)
+{
+    const row_t *r = row_at(e, row);
+    int soft;
+    if (!r) return "";
+    soft = !r->status[0] || strcmp(r->status, "ok") == 0 || strcmp(r->status, "unknown") == 0;
+    if (soft && never_pinged(r)) return "not checked";
+    if (soft && !r->ping_ok) return "ping failed";
+    return r->status;
+}
+
 void kt_edit_last_check(const kt_edit *e, int row, char *buf, size_t sz)
 {
     const row_t *r = row_at(e, row);
@@ -566,6 +579,7 @@ void kt_edit_ping_done(kt_edit *e, const char *name, const struct cJSON *reply, 
             replace_str(&r->ping_err, ok ? "" : err);
             r->ping_ok = ok;
             r->ping_ms = kt_json_is_number(ms) ? (int)kt_json_number(ms, 0.0) : -1;
+            if (ok) replace_str(&r->status, "ok");   /* the server sets the same status on a successful ping */
         }
         if (ok && kt_json_is_number(ms)) snprintf(buf, sizeof buf, "%s: ping ok, %d ms", name, (int)kt_json_number(ms, 0.0));
         else if (ok) snprintf(buf, sizeof buf, "%s: ping ok", name);

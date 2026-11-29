@@ -40,7 +40,7 @@ int         kt_edit_nmodels(const kt_edit *e);
 int         kt_edit_nclasses(const kt_edit *e);
 const char *kt_edit_class_name(const kt_edit *e, int c);
 const char *kt_edit_model_name(const kt_edit *e, int row);
-const char *kt_edit_model_status(const kt_edit *e, int row);   /* "ok", "unknown", ... */
+const char *kt_edit_model_status(const kt_edit *e, int row);   /* "ok", "error", "not checked", "ping failed" */
 const char *kt_edit_model_context(const kt_edit *e, int row);  /* "1M", "128k", "?" */
 const char *kt_edit_model_maxout(const kt_edit *e, int row);
 int         kt_edit_enabled(const kt_edit *e, int row);

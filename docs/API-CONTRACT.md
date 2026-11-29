@@ -88,6 +88,7 @@ gateway's probe - the same path and the same 40 s limit as enabling - and stores
 `ok`, else a short redacted reason (at most 200 characters). `404` unknown model; `409`
 `{"error":{"code":"cap_reached",...}}` for a paid model while the monthly cap refuses traffic (nothing sent, nothing
 stored). The ping is billed with route `probe` like the health probes. Enabling (`/enabled`) stores its ping too.
+A successful ping also sets the model's `status` to `ok` (with `last_check`); a failed one leaves `status` unchanged.
 
 ### POST /kiko/v1/models/{name}/key_ref
 Request `{"key_ref":"keystore:ANTHROPIC_API_KEY"}`. Reply `200` `{"name":"opus-4","key_ref":"keystore:ANTHROPIC_API_KEY",

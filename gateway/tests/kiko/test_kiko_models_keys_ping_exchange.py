@@ -246,6 +246,29 @@ def test_ping_runs_stores_and_returns_the_result(srv):
     assert by["fast"]["last_ping_ok"] is True and by["codestral"]["last_ping_ok"] is False
 
 
+def test_ping_sets_the_health_status(srv):
+    """A successful ping sets status ok (the tray's Status column); a failed one leaves the status alone (a rate
+    limit must not evict a healthy model from routing, as the health prober does)."""
+    s, api = srv
+    api.db.set_status("fast", "unknown")
+    api.db.set_status("codestral", "ok")
+    changes = []
+    api.on_change = lambda: changes.append(1)
+    status, body = _call(s, "/kiko/v1/models/fast/ping", "POST", body={})
+    assert status == 200 and body["ok"] is True
+    row = api.db.get_model("fast")
+    assert row["status"] == "ok" and row["last_check"] == body["at"]
+    status, body = _call(s, "/kiko/v1/models/codestral/ping", "POST", body={})
+    assert status == 200 and body["ok"] is False
+    assert api.db.get_model("codestral")["status"] == "ok"
+    assert len(changes) == 1
+    _, listing = _call(s, "/kiko/v1/models")
+    by = {m["name"]: m for m in listing["models"]}
+    assert by["fast"]["status"] == "ok" and by["codestral"]["status"] == "ok"
+    _call(s, "/kiko/v1/models/fast/ping", "POST", body={})  # unchanged status: no catalog reload
+    assert len(changes) == 1
+
+
 def test_ping_of_a_paid_model_is_refused_while_the_cap_is_reached(srv):
     s, api = srv
     api.capped = lambda: "Monthly spending cap of 1.00 USD reached"

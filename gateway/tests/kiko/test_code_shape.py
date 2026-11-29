@@ -46,7 +46,7 @@ ALLOWED = {
     "gateway/kiko_lite/exchange.py": 744,
     "gateway/kiko_lite/exchange.py::export_litellm": 64,
     "gateway/kiko_lite/exchange.py::parse_litellm": 97,
-    "gateway/kiko_lite/management.py": 760,
+    "gateway/kiko_lite/management.py": 759,
     "gateway/kiko_lite/management.py::install()": 8,
     "gateway/kiko_lite/providers/openai_compat.py": 670,
     "gateway/kiko_lite/providers/openai_compat.py::to_openai": 64,
