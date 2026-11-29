@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kikolib user guide</title>
+<style>
+:root { --fg: #1d1d1f; --muted: #5b5b66; --bg: #ffffff; --code-bg: #f4f4f6; --rule: #dcdce2; --link: #1f5fbf; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e6e6ea; --muted: #a0a0ab; --bg: #16161a; --code-bg: #24242a; --rule: #3a3a42; --link: #7fb0ff; }
+}
+html { background: var(--bg); color: var(--fg); }
+body { font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; max-width: 46rem;
+       margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1 { font-size: 2rem; margin: 0 0 .25rem; } h2 { margin-top: 2.2rem; border-bottom: 1px solid var(--rule); }
+h3 { margin-top: 1.6rem; } a { color: var(--link); }
+code, pre { font: 13.5px/1.45 ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace; }
+code { background: var(--code-bg); padding: .1em .3em; border-radius: 4px; }
+pre { background: var(--code-bg); padding: .8rem 1rem; border-radius: 6px; overflow-x: auto; }
+pre code { background: none; padding: 0; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; display: block; overflow-x: auto; }
+th, td { border: 1px solid var(--rule); padding: .35rem .55rem; text-align: left; vertical-align: top; }
+.demo { color: var(--muted); font-size: 14px; margin-bottom: -.6rem; }
+@media print {
+  :root { --fg: #000; --bg: #fff; --code-bg: #f2f2f2; --rule: #bbb; --link: #000; }
+  body { max-width: none; padding: 0; font-size: 11pt; } pre { white-space: pre-wrap; break-inside: avoid; }
+  h2, h3 { break-after: avoid; } table { display: table; }
+}
+</style>
+</head>
+<body>
+<h1 id="kikolib-user-guide">kikolib user guide</h1>
+<p>kikolib 0.3.1 - the standard library for small servers. Ten minutes to read.</p>
+<h2 id="what-it-is">What it is</h2>
+<p>kikolib is a folder of plain Python modules that gives a program what the standard library leaves out when you write a small server or service: a threaded HTTP server with a router, an HTTP client with a connection pool and retry, Server-Sent Events, WebSocket, TOML writing, <code>.env</code> files, OS secret stores and a plug-in factory.</p>
+<ul><li><strong>Standard library only.</strong> No pip, no wheels, no build step. Python 3.11 or newer.</li><li><strong>Threads, no asyncio.</strong> Code reads top to bottom; one thread per connection.</li><li><strong>The OS does the native work</strong> (ctypes on system libraries, subprocess on system tools).</li><li><strong>Small.</strong> About 4,300 lines in 15 files. You can read all of it.</li></ul>
+<p>It was written for kiko (a local proxy that lets Claude Code talk to other model providers) and is shared by the author's other tools. Some defaults still say "kiko" (<code>~/.kiko</code>, <code>KIKO_*</code> variables).</p>
+<h2 id="install">Install</h2>
+<p>Pick one:</p>
+<ol><li><strong>Copy the folder.</strong> Take <code>gateway/kikolib/</code> from the repository <a href="https://github.com/peterkokosharov/kiko">github.com/peterkokosharov/kiko</a> (release tags <code>kikolib-vX.Y.Z</code>; 0.3.x is on <code>main</code>, not tagged yet) and put it next to your program. <code>import kikolib</code> works. Do not edit the copy.</li><li><strong>The kiko .deb</strong> (Debian, Mint, Q4OS) installs kikolib as part of kiko under <code>/opt/kiko/gateway/kikolib</code>. There is no separate kikolib package yet.</li><li><strong>Clone from GitHub</strong> and add <code>gateway/</code> to <code>sys.path</code> (or <code>PYTHONPATH</code>).</li></ol>
+<p>To check a copy is unmodified, keep its <code>SHA256SUMS</code> and run <code>python gateway/tools/kikolib_manifest.py check &lt;copy&gt;/kikolib</code> (on Windows add <code>&lt;dir&gt;/kikolib/** text eol=lf</code> to your <code>.gitattributes</code>, so git does not change line endings).</p>
+<p>All demos below live in <code>gateway/demos/kikolib/</code> and run as is: <code>python -I demo_json_server.py</code>. Their first import line only puts the folder that holds <code>kikolib/</code> on <code>sys.path</code>; drop it in your own program.</p>
+<h2 id="modules">Modules</h2>
+<table><thead><tr><th>Module</th><th>What it gives you</th></tr></thead><tbody>
+<tr><td><code>server</code></td><td>threaded HTTP/1.1 server, router, <code>serve()</code> with signals, systemd notify, RSS limit, graceful drain</td></tr>
+<tr><td><code>http</code></td><td>HTTP client: keep-alive pool, streamed lines, proxy CONNECT, OS trust store</td></tr>
+<tr><td><code>winhttp</code></td><td>the same client interface over WinHTTP (Windows proxy / PAC); the default on Windows</td></tr>
+<tr><td><code>retry</code></td><td>backoff with jitter, <code>Retry-After</code>, a soft time budget</td></tr>
+<tr><td><code>sse</code></td><td>Server-Sent Events: encode, ping, parse</td></tr>
+<tr><td><code>websocket</code></td><td>RFC 6455 WebSocket server on top of <code>server</code></td></tr>
+<tr><td><code>config</code></td><td>paths, ports and typed settings from <code>kiko.toml</code> (read with <code>tomllib</code>)</td></tr>
+<tr><td><code>tomlwrite</code></td><td>change one TOML key and keep comments; atomic write</td></tr>
+<tr><td><code>dotenv</code></td><td><code>.env</code> reader and a watched file</td></tr>
+<tr><td><code>keystore</code></td><td>secrets: environment first, then the OS store</td></tr>
+<tr><td><code>factory</code></td><td>register several implementations of one thing, pick the best that works</td></tr>
+<tr><td><code>posix</code></td><td>signals, RSS, <code>sd_notify</code>, private (0600) atomic writes</td></tr>
+<tr><td><code>logs</code></td><td>log file handler and old-log pruner</td></tr>
+<tr><td><code>tokens</code></td><td>rough token estimate for LLM requests (not a tokenizer)</td></tr>
+</tbody></table>
+<h3 id="server-a-json-http-server">server: a JSON HTTP server</h3>
+<p><code>App</code> holds the routes; a handler takes a <code>Request</code> and returns <code>JsonResponse</code>, <code>StreamResponse</code> or a WebSocket upgrade. <code>{name}</code> matches one path segment, <code>{name:path}</code> the rest. <code>serve()</code> blocks until SIGTERM / Ctrl+C, then waits for running requests. For tests or embedding use <code>Server(app, host, port)</code> as a context manager (port 0 = a free port). The default bind is 127.0.0.1. A server reachable from browsers should set <code>app.browser_guard = True</code> (refuses cross-site requests).</p>
+<p class="demo">gateway/demos/kikolib/demo_json_server.py (runs as is: <code>python -I demo_json_server.py</code>)</p>
+<pre><code>&quot;&quot;&quot;Minimal JSON HTTP server: two routes, serve() until Ctrl+C. PORT=0 picks a free port.&quot;&quot;&quot;
+import os, sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # the folder holding kikolib/
+from kikolib import server
+
+app = server.App()
+
+
+@app.route(&quot;GET&quot;, &quot;/hello/{name}&quot;)
+def hello(req):
+    return server.JsonResponse({&quot;hello&quot;: req.params[&quot;name&quot;]})
+
+
+@app.route(&quot;POST&quot;, &quot;/echo&quot;)
+def echo(req):
+    return server.JsonResponse({&quot;you_sent&quot;: req.json()})
+
+
+server.serve(app, &quot;127.0.0.1&quot;, int(os.environ.get(&quot;PORT&quot;, &quot;8080&quot;)), ready=lambda s: print(s.url, flush=True))</code></pre>
+<h3 id="http-and-retry-a-client-that-tries-again">http and retry: a client that tries again</h3>
+<p><code>http.client()</code> returns the backend picked by the factory (WinHTTP on Windows, <code>http.client</code> + <code>ssl</code> elsewhere; <code>KIKO_HTTP_IMPL=stdlib</code> forces the second). <code>request(method, url, headers, body, timeout, stream)</code> returns a <code>Response</code> with <code>status</code>, <code>headers</code>, <code>read()</code>, <code>json()</code> and <code>iter_lines()</code>. <code>retry.send_with_retry</code> repeats the call on connection errors and on 408/429/5xx, but never after a body byte was read, so a stream stays intact.</p>
+<p class="demo">gateway/demos/kikolib/demo_http_retry.py (runs as is: <code>python -I demo_http_retry.py</code>)</p>
+<pre><code>&quot;&quot;&quot;HTTP client with retry: a local server answers 503 twice, the client retries and gets 200.&quot;&quot;&quot;
+import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # the folder holding kikolib/
+from kikolib import http, retry, server
+
+app, calls = server.App(), []
+
+
+@app.route(&quot;GET&quot;, &quot;/flaky&quot;)
+def flaky(req):
+    calls.append(req.path)
+    ok = len(calls) &gt; 2
+    return server.JsonResponse({&quot;ok&quot;: ok}, status=200 if ok else 503, headers={&quot;Retry-After&quot;: &quot;0&quot;})
+
+
+with server.Server(app, &quot;127.0.0.1&quot;, 0) as srv:
+    policy = retry.RetryPolicy(attempts=5, base_delay=0.1, budget=10)
+    resp, attempts = retry.send_with_retry(lambda: http.client().request(&quot;GET&quot;, srv.url + &quot;/flaky&quot;, timeout=5), policy)
+    print(resp.status, resp.json(), &quot;after&quot;, attempts, &quot;attempts&quot;)</code></pre>
+<h3 id="sse-streaming-events">sse: streaming events</h3>
+<p class="demo">gateway/demos/kikolib/demo_sse_stream.py (runs as is: <code>python -I demo_sse_stream.py</code>)</p>
+<pre><code>&quot;&quot;&quot;Server-Sent Events: the server streams three events, the client reads them line by line.&quot;&quot;&quot;
+import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # the folder holding kikolib/
+from kikolib import http, server, sse
+
+app = server.App()
+
+
+@app.route(&quot;GET&quot;, &quot;/events&quot;)
+def events(req):
+    return server.StreamResponse(sse.encode(&quot;tick&quot;, {&quot;n&quot;: n}) for n in range(3))
+
+
+with server.Server(app, &quot;127.0.0.1&quot;, 0) as srv:
+    with http.client().request(&quot;GET&quot;, srv.url + &quot;/events&quot;, stream=True, timeout=5) as resp:
+        for ev in sse.iter_events(resp.iter_lines()):
+            print(ev.event, ev.data)</code></pre>
+<h3 id="websocket-an-echo-server">websocket: an echo server</h3>
+<p><code>websocket.route(app, path, **options)</code> registers the endpoint; the function runs in the connection's thread and owns <code>recv()</code>. Sends may come from any thread. Options include <code>max_message</code>, <code>ping_interval</code>, <code>idle_timeout</code>, <code>origins</code> and <code>subprotocols</code>. kikolib has only the server side; the demo uses a raw socket as client.</p>
+<p class="demo">gateway/demos/kikolib/demo_websocket_echo.py (runs as is: <code>python -I demo_websocket_echo.py</code>)</p>
+<pre><code>&quot;&quot;&quot;WebSocket echo server (kikolib.websocket). kikolib has no WebSocket client, so a raw socket plays one.&quot;&quot;&quot;
+import base64, os, socket, sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # kikolib/
+from kikolib import server, websocket
+
+app = server.App()
+
+
+@websocket.route(app, &quot;/ws&quot;)
+def echo(ws, req):
+    while (msg := ws.recv()) is not None:
+        ws.send(msg)
+
+
+with server.Server(app, &quot;127.0.0.1&quot;, 0) as srv, socket.create_connection((srv.host, srv.port), timeout=5) as s:
+    key = base64.b64encode(os.urandom(16)).decode()
+    s.sendall(f&quot;GET /ws HTTP/1.1\r\nHost: {srv.host}:{srv.port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n&quot;
+              f&quot;Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n&quot;.encode())
+    print(s.recv(1024).split(b&quot;\r\n&quot;)[0].decode())                 # HTTP/1.1 101 Switching Protocols
+    s.sendall(bytes([0x81, 0x80 | 5]) + b&quot;\0\0\0\0&quot; + b&quot;hello&quot;)     # one masked text frame (all-zero mask)
+    print(&quot;echo:&quot;, s.recv(1024)[2:].decode())                       # server frames: 2-byte header, no mask</code></pre>
+<h3 id="config-and-tomlwrite-settings-in-a-toml-file">config and tomlwrite: settings in a TOML file</h3>
+<p>Reading uses <code>tomllib</code>. <code>tomlwrite.set_value(path, section, key, value)</code> and <code>remove_key</code> change one line, keep comments, order and line endings, and refuse what they cannot write safely (<code>TomlWriteError</code>). The file is replaced atomically.</p>
+<p class="demo">gateway/demos/kikolib/demo_toml_config.py (runs as is: <code>python -I demo_toml_config.py</code>)</p>
+<pre><code>&quot;&quot;&quot;TOML config: write keys with tomlwrite (comments survive), read them back with config / tomllib.&quot;&quot;&quot;
+import sys, pathlib, tempfile; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # the folder holding kikolib/
+from kikolib import config, tomlwrite
+
+with tempfile.TemporaryDirectory() as tmp:
+    env = {&quot;KIKO_CONFIG_DIR&quot;: tmp}                                  # where kiko.toml lives (default ~/.kiko)
+    path = config.toml_path(env)
+    path.write_text(&quot;# my settings\n[kiko]\nbase_port = 4000  # proxy = base, web = base + 1\n&quot;, encoding=&quot;utf-8&quot;)
+    tomlwrite.set_value(path, &quot;kiko&quot;, &quot;base_port&quot;, 5000)            # update in place, both comments stay
+    tomlwrite.set_value(path, &quot;app&quot;, &quot;greeting&quot;, &quot;hi&quot;)              # new section and key
+    cfg = config.load_config(env)
+    print(path.read_text(encoding=&quot;utf-8&quot;), end=&quot;&quot;)
+    print(&quot;base_port =&quot;, config.base_port(cfg), &quot;| app.greeting =&quot;, config.get(&quot;app.greeting&quot;, config=cfg))</code></pre>
+<h3 id="dotenv-env-files">dotenv: <code>.env</code> files</h3>
+<p class="demo">gateway/demos/kikolib/demo_dotenv.py (runs as is: <code>python -I demo_dotenv.py</code>)</p>
+<pre><code>&quot;&quot;&quot;Reading a .env file: values stay in the object (os.environ is never touched); a changed file is re-read.&quot;&quot;&quot;
+import sys, pathlib, tempfile; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # kikolib/
+from kikolib import dotenv
+
+print(dotenv.parse(&#x27;# comment\nAPI_KEY=abc123\nexport NAME=&quot;Kiko Lite&quot;\n&#x27;))
+with tempfile.TemporaryDirectory() as tmp:
+    env_file = pathlib.Path(tmp, &quot;.env&quot;)
+    env_file.write_text(&quot;TOKEN=first\n&quot;, encoding=&quot;utf-8&quot;)
+    watched = dotenv.WatchedFile(env_file, ttl=0)            # ttl=0: look at the file on every get()
+    print(watched.get(&quot;TOKEN&quot;), &quot;version&quot;, watched.version())</code></pre>
+<h3 id="keystore-secrets">keystore: secrets</h3>
+<p><code>get_secret(name)</code> reads the environment first, then the OS secret store: Windows Credential Manager, macOS Keychain, <code>secret-tool</code> (GNOME / KDE), <code>kwallet-query</code> (KDE), or DCOP <code>kwalletd</code> (TDE / Q4OS). Values are never logged. <code>KIKO_KEYSTORE_IMPL=&lt;name&gt;</code> pins one store.</p>
+<p class="demo">gateway/demos/kikolib/demo_keystore.py (runs as is: <code>python -I demo_keystore.py</code>)</p>
+<pre><code>&quot;&quot;&quot;Secret lookup: environment first, then the OS store (Credential Manager, Keychain, secret-tool, KWallet, DCOP).&quot;&quot;&quot;
+import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # the folder holding kikolib/
+from kikolib import factory, keystore
+
+env = {&quot;DEMO_API_KEY&quot;: &quot;sk-from-env&quot;}                       # normally os.environ (the default)
+print(&quot;DEMO_API_KEY -&gt;&quot;, keystore.get_secret(&quot;DEMO_API_KEY&quot;, env=env))
+print(&quot;stores on this machine:&quot;, [name for name, _ in factory.available(&quot;keystore&quot;)] or &quot;none&quot;)
+# keystore.set_secret(&quot;DEMO_API_KEY&quot;, &quot;sk-...&quot;) writes to the first store; KIKO_KEYSTORE_IMPL=&lt;name&gt; pins one</code></pre>
+<h3 id="factory-pluggable-parts">factory: pluggable parts</h3>
+<p>Every swappable part (HTTP backend, key store, server) is registered with a probe and a priority. <code>choose(kind)</code> takes an explicit override, else the environment variable <code>KIKO_&lt;KIND&gt;_IMPL</code>, else the implementation with the lowest priority number whose probe passes. <code>report()</code> tells why.</p>
+<p class="demo">gateway/demos/kikolib/demo_factory.py (runs as is: <code>python -I demo_factory.py</code>)</p>
+<pre><code>&quot;&quot;&quot;Pluggable parts: two implementations of one kind; the factory picks the best one whose probe is OK.&quot;&quot;&quot;
+import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # the folder holding kikolib/
+from kikolib import factory
+
+factory.register(&quot;greeter&quot;, &quot;fancy&quot;, probe=lambda: (False, &quot;needs a GPU&quot;), load=lambda: &quot;*** hi ***&quot;, priority=5)
+factory.register(&quot;greeter&quot;, &quot;plain&quot;, probe=lambda: (True, &quot;always there&quot;), load=lambda: &quot;hi&quot;, priority=10)
+print(&quot;chosen:&quot;, factory.choose(&quot;greeter&quot;))                 # lower priority wins, but fancy&#x27;s probe failed
+for row in factory.report():
+    if row.get(&quot;kind&quot;) == &quot;greeter&quot;:
+        print(row)</code></pre>
+<h2 id="configuration">Configuration</h2>
+<table><thead><tr><th>Setting</th><th>Where</th></tr></thead><tbody>
+<tr><td>config folder</td><td><code>KIKO_CONFIG_DIR</code>, else <code>~/.kiko</code>; settings file <code>kiko.toml</code> in it</td></tr>
+<tr><td>ports</td><td><code>[kiko] base_port</code> (default 4000); <code>[proxy] port</code> and others override</td></tr>
+<tr><td>HTTP backend</td><td><code>KIKO_HTTP_IMPL=stdlib</code> or <code>winhttp</code></td></tr>
+<tr><td>CA bundle</td><td><code>KIKO_CA_BUNDLE=&lt;pem file&gt;</code> (also turns WinHTTP off)</td></tr>
+<tr><td>proxy</td><td><code>HTTPS_PROXY</code>, <code>HTTP_PROXY</code>, <code>NO_PROXY</code></td></tr>
+<tr><td>key store</td><td><code>KIKO_KEYSTORE_IMPL</code>, <code>KIKO_KEYSTORE_TIMEOUT</code> (seconds, default 15)</td></tr>
+<tr><td>extra Host names</td><td><code>KIKO_ALLOWED_HOSTS=a.example,b.example</code> for a non-loopback bind</td></tr>
+</tbody></table>
+<p>Every <code>config</code> call reads the file again; a missing or broken file gives the defaults and a logged warning.</p>
+<h2 id="versioning">Versioning</h2>
+<p><code>kikolib.__version__</code> is the version; releases are git tags <code>kikolib-vX.Y.Z</code> (0.2.0 and 0.2.1 so far); <code>CHANGES.md</code> lists every change. A copy is pinned to one version and checked with <code>SHA256SUMS</code>. 0.3.0 removed <code>yaml_lite</code> (the only breaking change since 0.2.x); 0.3.1 is clean-up with no behaviour change. A consumer on 0.2.1 that does not import <code>yaml_lite</code> can move to 0.3.1 by re-copying.</p>
+<h2 id="limits">Limits</h2>
+<ul><li>HTTP/1.1 only: no HTTP/2, no TLS in the server (put it behind a reverse proxy), no chunked request bodies.</li><li>One thread per connection: fine for tens of long connections, not for ten thousand.</li><li>Response bodies are not size-capped (only streamed lines, 16 MiB): meant for trusted upstreams.</li><li>No WebSocket client. No asyncio integration.</li><li><code>config</code> knows kiko's settings table; for your own keys use <code>config.get(&quot;section.key&quot;)</code> or <code>tomllib</code>.</li><li>Some keystore tools take the secret on the command line while they run (macOS <code>security</code>, TDE <code>dcop</code>).</li></ul>
+<h2 id="license-and-support">License and support</h2>
+<p>MIT: free to use, change, cut and sell in your products. Keep the copyright line "Copyright (c) Peter Kokosharov".</p>
+<p>Optional, not a condition: if it helps you, mention where it came from.</p>
+<p>If something does not work or you do not like it, post in the forum (GitHub Discussions / Issues at <a href="https://github.com/peterkokosharov/kiko">github.com/peterkokosharov/kiko</a>); the author will try to fix it. No warranty.</p>
+</body>
+</html>
