@@ -13,6 +13,7 @@
 #include <windows.h>
 
 #include "kt_edit.h"
+#include "kt_model_form.h"
 #include "kt_presenter.h"
 #include "kt_view.h"
 
@@ -52,6 +53,38 @@ void wx_show(void);                                     /* create, or raise */
 void wx_done(const kt_exchange_result *r);              /* a result of kt_events.on_exchange */
 void wx_close(void);
 int  wx_is_message(MSG *msg);                           /* 1 = consumed (keyboard navigation) */
+
+/* win_util.c: ListView and drawing helpers (UI thread). */
+void  wu_lv_set_textw(HWND lv, int item, int sub, const wchar_t *text);
+void  wu_lv_set_check(HWND lv, int item, int on);
+int   wu_lv_get_check(HWND lv, int item);
+void  wu_lv_add_column(HWND lv, int idx, const wchar_t *name, int width);
+void  wu_lv_put_item(HWND lv, int item, const wchar_t *text);      /* insert or replace column 0 */
+void  wu_fill(HDC dc, const RECT *rc, COLORREF c);
+void  wu_frame(HDC dc, const RECT *rc, COLORREF c, int thickness);
+void  wu_draw_key(HDC dc, int x, int cy, int size, int pen_width, COLORREF color);
+char *wu_get_text(HWND h);                                         /* UTF-8, malloc'd */
+void  wu_set_text(HWND h, const char *utf8);
+
+/* win_model.c: the Add / Edit model dialog (modal over the Edit models window). */
+typedef struct {
+    const kt_model_form        *form;      /* filled in (orig = "" for a new model) */
+    const kt_mf_backend         *backends;
+    int                         nbackends;
+    const char *const          *classes;   /* UTF-8 class names, in kiko's order */
+    int                         nclasses;
+} wm_open_args;
+void wm_init(HINSTANCE hinst);
+void wm_set_events(const kt_events *events);
+int  wm_open(HWND owner, const wm_open_args *a);   /* 0 = shown (or already open) */
+void wm_done(const kt_model_result *r);            /* SAVE and KEY answers */
+void wm_close(void);
+int  wm_is_open(void);
+int  wm_is_message(MSG *msg);                      /* 1 = consumed (keyboard navigation) */
+/* win_delete.c: "Delete..." - ask, delete, ask again on 409 last_of_role (then force). */
+void wdel_set_events(const kt_events *events);
+void wdel_ask(HWND owner, const char *name);
+void wdel_done(const kt_model_result *r);          /* DELETE answers */
 
 /* win_host.c: start/stop kiko as a child process. */
 void win_host_init(const wchar_t *command_line);

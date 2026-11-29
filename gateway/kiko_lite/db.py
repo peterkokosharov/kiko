@@ -689,7 +689,7 @@ class Database:
                      priority: int = 100) -> bool:
         """A new model on a backend, added DISABLED (enabling pings first). The legacy columns are derived from the
         backend. BackendRuleError / ValueError for a bad value; ``exists`` when the alias is taken."""
-        from . import backends as B
+        from . import backends as B, model_api as MA
         self._check_new_alias(alias)
         with self._write() as con:
             if con.execute("SELECT 1 FROM models WHERE alias=?", (alias,)).fetchone():
@@ -704,6 +704,7 @@ class Database:
                 backend=backend, upstream_model=upstream_model,
                 confidential_ok=None if confidential_ok is None else bool(confidential_ok)))
             con.execute("UPDATE models SET key_ref=? WHERE alias=?", (ref, alias))  # NULL = the backend's key
+            MA.check_model_confidential(con, alias)
         return True
 
     def update_model(self, alias: str, fields: Mapping[str, Any]) -> str | None:
@@ -711,7 +712,7 @@ class Database:
         ``key_ref``, ``roles``, ``confidential_ok``, ``context_window``, ``max_output``, ``priority``,
         ``enabled`` (False only; enabling pings first and goes through ``set_enabled``). Returns the (new) alias,
         None when the model does not exist."""
-        from . import backends as B
+        from . import backends as B, model_api as MA
         allowed = {"alias", "backend", "upstream_model", "key_ref", "roles", "confidential_ok", "context_window",
                    "max_output", "priority", "enabled"}
         bad = sorted(set(fields) - allowed)
@@ -739,6 +740,7 @@ class Database:
                 wanted = [primary] + [r for r in wanted if r != primary]
                 con.execute(_SQL_SET_MODEL_CLASS, (primary, cur["id"]))
                 self._store_roles(con, int(cur["id"]), wanted)
+            MA.check_model_confidential(con, new_alias)
         return new_alias
 
     def _update_target(self, con: sqlite3.Connection, cur: dict[str, Any], fields: Mapping[str, Any]) -> None:
@@ -752,10 +754,7 @@ class Database:
         if not backend or not upstream:
             raise B.BackendRuleError("bad_request", "backend and upstream_model are both needed")
         b = self._backend_for_model(con, backend, upstream)
-        if "key_ref" in fields:
-            ref_in = fields["key_ref"]
-        else:
-            ref_in = None if retarget else cur.get("key_ref")
+        ref_in = fields["key_ref"] if "key_ref" in fields else (None if retarget else cur.get("key_ref"))
         provider, base, key_name, ref = self._model_key(b, upstream, ref_in)
         con.execute("UPDATE models SET provider=?, api_base=?, api_key_env=?, key_ref=?, backend=?,"
                     " upstream_model=? WHERE id=?", (provider, base, key_name, ref, backend, upstream, cur["id"]))

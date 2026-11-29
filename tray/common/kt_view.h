@@ -76,6 +76,20 @@ int        kt_dialog_add_button(kt_dialog *d, const char *id, const char *label)
 /* ---- events: view -> presenter ---- */
 
 struct kt_edit;   /* kt_edit.h: the state of the "Edit models" panel */
+struct kt_model_form;   /* kt_model_form.h: the fields of the Add / Edit model dialog */
+
+/* ---- model dialog results (optional; see kt_view.model_done) ---- */
+typedef enum { KT_MR_SAVE = 0, KT_MR_DELETE, KT_MR_KEY } kt_mr_kind;
+
+typedef struct {               /* presenter -> view; valid only during the call */
+    kt_mr_kind  kind;
+    int         ok;            /* SAVE: written (enable / ping may still have failed: see message); DELETE: deleted */
+    const char *name;          /* the model (SAVE: its new name) */
+    const char *code;          /* a refusal's error code ("last_of_role", "exists", ...), "" otherwise */
+    const char *message;       /* one plain sentence */
+    const char *key_ref;       /* KEY: the reference that was checked */
+    int         key_present;   /* KEY */
+} kt_model_result;
 
 /* ---- Export / Import window (optional; texts and rules in kt_exchange.h) ---- */
 typedef enum { KT_EX_EXPORT = 0, KT_EX_PREVIEW, KT_EX_APPLY, KT_EX_DOCTOR } kt_ex_action;
@@ -119,6 +133,14 @@ typedef struct kt_events {
     /* Set the key reference of a row (POST /kiko/v1/models/{name}/key_ref): "keystore:NAME", "env:NAME", ... */
     void (*on_edit_key_ref)(void *ctx, int row, const char *key_ref);
     void (*on_exchange)(void *ctx, const kt_exchange_req *req);   /* Export / Import window */
+    /* Model dialog (only when the view has model_done).  Save: before = the form as the dialog opened, NULL for a new
+     * model; the presenter checks it again, writes it, switches it on / pings it and answers with model_done(SAVE).
+     * Delete: force = 0 first; a 409 last_of_role comes back as model_done(DELETE, code "last_of_role") so the view can
+     * ask once more and send force = 1.  Key check: is a key stored under key_ref (model_done(KEY)).  Data is copied
+     * before the call returns. */
+    void (*on_model_save)(void *ctx, const struct kt_model_form *now, const struct kt_model_form *before);
+    void (*on_model_delete)(void *ctx, const char *name, int force);
+    void (*on_model_key_check)(void *ctx, const char *key_ref);
 } kt_events;
 
 /* ---- the view: presenter -> GUI layer ---- */
@@ -151,6 +173,9 @@ typedef struct kt_view {
     void (*show_exchange)(void *ctx);
     /* OPTIONAL (required with show_exchange): the result of an on_exchange request. */
     void (*exchange_done)(void *ctx, const kt_exchange_result *result);
+    /* OPTIONAL (NULL = the Edit models window offers no Add / Edit / Delete): the answer to on_model_save,
+     * on_model_delete or on_model_key_check.  After a SAVE or DELETE the presenter also reloads the table. */
+    void (*model_done)(void *ctx, const kt_model_result *result);
 } kt_view;
 
 #ifdef __cplusplus

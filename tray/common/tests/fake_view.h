@@ -54,13 +54,14 @@ static int        g_http_on_ui_thread;     /* must stay 0 */
 static int        g_health_got_token;      /* must stay 0 */
 static int        g_api_missing_token;     /* count of /kiko/ calls without the token */
 static char       g_last_post_path[160];
-static char       g_last_post_body[160];
+static char       g_last_post_body[1024];
+static char       g_post_log[2048];         /* every POST path (and GET of /kiko/v1/key_status), newline ended */
 
 static void fake_reset(void)
 {
     g_nroutes = 0;
     g_http_on_ui_thread = g_health_got_token = g_api_missing_token = 0;
-    g_last_post_path[0] = g_last_post_body[0] = '\0';
+    g_last_post_path[0] = g_last_post_body[0] = g_post_log[0] = '\0';
 }
 
 /* Routes match the exact path (query string included).  An unrouted path answers HTTP 404. */
@@ -94,6 +95,10 @@ static int fake_http(const char *method, int port, const char *path, const char 
     if (strcmp(method, "POST") == 0) {
         snprintf(g_last_post_path, sizeof g_last_post_path, "%s", path);
         snprintf(g_last_post_body, sizeof g_last_post_body, "%s", json_body ? json_body : "");
+    }
+    if (strcmp(method, "POST") == 0 || strncmp(path, "/kiko/v1/key_status", 19) == 0) {
+        strncat(g_post_log, path, sizeof g_post_log - strlen(g_post_log) - 1);
+        strncat(g_post_log, "\n", sizeof g_post_log - strlen(g_post_log) - 1);
     }
     for (i = 0; i < g_nroutes; i++) {
         if (strcmp(g_routes[i].path, path) == 0) {
@@ -162,6 +167,13 @@ typedef struct {
     char              ex_message[400];
     char              ex_text[2048];
     char              ex_data[512];
+    /* the model dialog (enabled by fv_enable_model) */
+    int               nmodel;           /* model_done calls */
+    int               mr_kind, mr_ok, mr_present;
+    char              mr_name[96];
+    char              mr_code[48];
+    char              mr_message[480];
+    char              mr_ref[112];
 } fake_view;
 
 static void fv_bind(void *c, const kt_events *e) { fake_view *v = (fake_view *)c; v->events = e; v->bound = 1; }
@@ -282,6 +294,22 @@ static void fv_enable_exchange(kt_view *out)
     out->show_exchange = fv_show_exchange;
     out->exchange_done = fv_exchange_done;
 }
+
+static void fv_model_done(void *c, const kt_model_result *r)
+{
+    fake_view *v = (fake_view *)c;
+    v->nmodel++;
+    v->mr_kind = (int)r->kind;
+    v->mr_ok = r->ok;
+    v->mr_present = r->key_present;
+    snprintf(v->mr_name, sizeof v->mr_name, "%s", r->name ? r->name : "");
+    snprintf(v->mr_code, sizeof v->mr_code, "%s", r->code ? r->code : "");
+    snprintf(v->mr_message, sizeof v->mr_message, "%s", r->message ? r->message : "");
+    snprintf(v->mr_ref, sizeof v->mr_ref, "%s", r->key_ref ? r->key_ref : "");
+}
+
+/* Call after fv_init and before kt_presenter_new: the view answers model dialog results. */
+static void fv_enable_model(kt_view *out) { out->model_done = fv_model_done; }
 
 /* Call after fv_init and before kt_presenter_new: the Models item then opens the editor, not the table. */
 static void fv_enable_edit(kt_view *out) { out->show_models_edit = fv_show_edit; }

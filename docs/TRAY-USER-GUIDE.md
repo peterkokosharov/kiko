@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com> -->
-<!-- AI models: claude-sonnet-5-5 -->
+<!-- AI models: claude-sonnet-5-5, claude-opus-5-5 -->
 # kiko tray - a very simple guide (Windows)
 
 This guide is for the small kiko icon near the clock on Windows. You do not need to know programming.
@@ -24,9 +24,10 @@ Words you will meet:
 | Test one model or all models | Yes (Ping, Ping all) |
 | Export or import the whole model list | Yes (Export / Import) |
 | Read the logs | Yes (Logs) |
-| Change name, upstream id, backend or provider, context, max out | Coming soon in the tray. Use the web console (see "Edit a model"). |
-| Add a new model | Coming soon in the tray. Use the web console (see "Add a model"). |
-| Delete a model | Coming soon in the tray. Use the web console (see "Delete or disable a model"). |
+| Change name, upstream id, backend, key NAME, context, max out | Yes (Edit... in the Edit models window, see "Edit a model") |
+| Add a new model | Yes (Add model..., see "Add a model") |
+| Delete a model | Yes (Delete..., see "Delete or disable a model") |
+| Find a model in a long list | Yes (the Search box above the table) |
 | Type a key into the tray | Coming soon. Use the Windows Credential Manager (see "Keys"). |
 | Change settings (port, start command) | Coming soon. The Settings window only shows them. |
 
@@ -51,7 +52,7 @@ Notes:
 
 1. Right-click the kiko icon.
 2. Click **Models**.
-   You will see: a window called "kiko - Edit models" with a table, one row per model, and four buttons at the bottom: Save changes, Cancel, Refresh, Ping all.
+   You will see: a window called "kiko - Edit models" with a Search box at the top, a table with one row per model, and these buttons at the bottom: Save changes, Cancel, Refresh, Ping all on the left, and Add model..., Edit..., Delete... on the right.
 
 What each column means:
 
@@ -70,7 +71,14 @@ Good to know:
 - Nothing is saved until you click **Save changes**. **Cancel** closes the window and keeps everything as it was.
 - Hover the mouse over a row to see the full reason for its status. The same text is also shown in the line under the table when you select the row.
 - **Refresh** reads the list again from kiko.
-- You cannot change Name, Context or Max out in this window. They are shown only.
+- To change Name, upstream id, backend, Context or Max out, use **Edit...** (see "Edit a model").
+
+Find a model with the Search box:
+
+1. Click into the **Search** box above the table and type a part of a name, an upstream id, a backend or a role, for example `nvidia` or `coder`.
+   You will see: only the rows that contain your text. Next to the box: "2 of 12 shown".
+2. Delete the text in the box to see all models again.
+   You will see: every model, and "12 models" next to the box.
 
 ## 3. Ping one model, or ping all
 
@@ -108,58 +116,57 @@ To cancel a role change before it is saved, press Esc while the list is open.
 
 ## 5. Add a model
 
-Coming soon in the tray. Today use the kiko web console. It is a page in your browser.
+1. Open **Models** from the tray menu.
+   You will see: the Edit models window.
+2. Click **Add model...** (bottom right).
+   You will see: a window "kiko - Add model". The Edit models window behind it is grey until you close this one.
+   If you see "First save or cancel the changes in the table", click **Save changes** or **Cancel** first.
+3. Fill in the boxes:
+   - **Name** - the short name you will use for the model, for example `groq-llama`. Letters, digits and `. _ : -`, no spaces.
+   - **Upstream model id** - the provider's own name for the model, for example `llama-3.3-70b-versatile`. No spaces.
+   - **Backend** - choose where the model lives from the list (for example `nvidia (FREE)`). The word in brackets is the profile.
+   - **Key NAME** - the NAME of the key, for example `NVIDIA_API_KEY`. Never the key itself. Leave it empty to use the backend's own key.
+   - **Context** and **Max out** - numbers of tokens, for example `128000` or `128k`, `1M`. Leave them empty if you do not know them.
+   - **Roles** - tick one or more roles. At least one must stay ticked.
+   - **Enabled** - leave it ticked to switch the model on. kiko first sends a test question; if there is no answer, the model is saved but stays off.
+   - **Ping after save** - tests the model once after saving (used when Enabled is not ticked).
+4. Look at the line under the Key NAME box.
+   You will see: "Key found in the Windows Credential Manager." in green, or a red line that says the key is missing and the exact name to store it under. Then add the key (see "Keys") and come back; the dialog does not need it to save.
+5. Click **Save**.
+   You will see: "Saving..." (switching on can take up to 40 seconds). Then the window closes, the new row is in the table, and the line at the top says, for example, "groq-llama added and switched on (it answered the test)."
+   If something is wrong, the window stays open and a red line says what to fix, for example "Please choose a backend." The cursor jumps to that box.
 
-1. Make sure kiko is running (see "Open the tray").
-2. Open the web console. In the browser (Edge or Chrome) go to the address `http://127.0.0.1:4001`.
-   You will see: a login page.
-   If the page does not open, the web console is not running on your computer. Ask the person who installed kiko to start it.
-3. Log in with the admin password. On the very first start the password is `admin`, and kiko will ask you to change it. Do that.
-   You will see: the Dashboard.
-4. Click **Models** in the top menu.
-   You will see: the list of models, with an **Add model** button above it.
-5. Click **Add model**.
-   You will see: a form.
-6. Fill in the form:
-   - **Alias** - the short name you will use for the model.
-   - **Provider** - choose it from the list.
-   - **Model ID** - the provider's own id for the model.
-   - **Primary class** and **Roles** - the job labels.
-   - **API key name** (in the optional section "Override the provider's API base and key name") - leave it on "provider default" unless you know better.
-   - **Context window** and **Max output** - numbers, or empty if you do not know them.
-   - **Enabled** - tick it only when the key is already stored (see "Keys").
-7. Click **Save**.
-   You will see: you are back in the list and the new model is there.
-8. Go to the tray, open **Models**, click **Refresh**, then click **Ping** on the new row.
-   You will see: "ok" if everything is right.
+To stop without saving, click **Cancel** or press Esc.
 
-Another way, for many models at once: Export, edit the file, Import with a check first (see "Export / Import").
+Another way, for many models at once: Export, edit the file, Import with a check first (see "Export / Import"). The web console (`http://127.0.0.1:4001`, page Models) can add models too.
 
 ## 6. Edit a model
 
-The tray edits three things: Enabled, Roles and the key NAME. For everything else (name, upstream id, backend or provider, context, max out, thinking, price, timeout) use the web console.
+Change the whole record in the tray:
 
-In the tray, change the key NAME:
+1. Open **Models** from the tray menu.
+2. Double-click the **Name** of the model (or click its row once and then **Edit...**).
+   You will see: a window "kiko - Edit model", filled in with the model's values. The main role says "(primary)".
+3. Change what you need: Name, Upstream model id, Backend, Key NAME, Context, Max out, Roles, Enabled.
+   - Empty Context or Max out means "not known".
+   - If you change the Backend or the Upstream model id, kiko switches the model off and, with Enabled ticked, switches it on again only after a test answer.
+4. Click **Save**.
+   You will see: the window closes and the line at the top says, for example, "nemo saved." Only the boxes you changed are sent to kiko.
 
-1. In the Edit models window, click the **Key** cell of the model once.
-   You will see: the cell turns yellow.
-2. Click it again (or press Enter).
-   You will see: a small text box over the cell and, in the line under the table, "Key reference: ...".
-3. Type the NAME of the key, for example `NVIDIA_API_KEY`. Never type the key itself.
-   You will see: your text in the box.
-4. Press Enter.
-   You will see: the key icon turns green if kiko finds a key with that NAME, or red if it does not. Press Esc instead to cancel.
+Quick changes without the dialog, right in the table:
 
-In the web console, change the whole record:
+- Enabled: the tick box of the row (then **Save changes**).
+- Roles: see "Change roles".
+- Key NAME:
+  1. Click the **Key** cell of the model once.
+     You will see: the cell turns yellow.
+  2. Click it again (or press Enter).
+     You will see: a small text box over the cell and, in the line under the table, "Key reference: ...".
+  3. Type the NAME of the key, for example `NVIDIA_API_KEY`. Never type the key itself.
+  4. Press Enter.
+     You will see: the key icon turns green if kiko finds a key with that NAME, or red if it does not. Press Esc instead to cancel.
 
-1. Open `http://127.0.0.1:4001` and log in (see "Add a model").
-2. Click **Models**.
-3. Click **Edit** on the row of the model.
-   You will see: the same form as for a new model, filled in. The Alias cannot be changed.
-4. Change what you need, then click **Save**.
-   You will see: the list again, with the new values.
-
-If you must change the Alias or the model itself, add a new model with the new name and delete the old one.
+Thinking, price and timeout are not in the tray dialog; use the web console (`http://127.0.0.1:4001`, page Models, **Edit**) for those.
 
 ## 7. Delete or disable a model
 
@@ -173,13 +180,18 @@ Disable (safe, easy to undo), in the tray:
 
 To switch it on again, tick the box and click **Save changes**. kiko first pings the model. If the ping fails, the model stays off and you see the reason.
 
-Delete (cannot be undone), in the web console:
+Delete (cannot be undone), in the tray:
 
-1. Open `http://127.0.0.1:4001`, log in, click **Models**.
-2. Click **Delete** on the row of the model.
-   You will see: the row is gone from the list.
+1. Open **Models** from the tray menu.
+2. Click the row of the model once, then click **Delete...** (or press the Del key).
+   You will see: a question "Delete the model "<name>"? This cannot be undone."
+3. Click **Yes** (or **No** to keep it).
+   You will see: the row is gone and the line at the top says "<name> deleted."
+4. If this model is the last switched-on model with one of its roles, kiko asks once more:
+   You will see: "<name> is the last enabled model with the role OPUS: after the delete, requests for OPUS find no model. ... Delete it anyway?"
+   Click **No** to keep it (then perhaps add another model with that role first), or **Yes** to delete it anyway.
 
-Deleting is coming soon in the tray. When in doubt, disable instead of delete.
+When in doubt, disable instead of delete.
 
 ## 8. Keys
 
@@ -197,6 +209,8 @@ See which keys are known:
    You will see: a table with Key and Status. A key value is never shown, only a masked name.
 2. To open the Windows page for keys, click the button **Open Credential Manager**.
    You will see: the Windows "Credential Manager" window.
+
+The Add / Edit model window shows under the Key NAME box whether a key is stored under that NAME, and its **Open Credential Manager** button opens the same Windows page.
 
 Add a key with the Windows Credential Manager (storing a key in the tray itself is coming soon):
 
@@ -283,5 +297,6 @@ The web console also has pages **Logs** and **Text log** (`http://127.0.0.1:4001
 
 - Save changes first, close afterwards. **Cancel** throws your edits away.
 - Disable instead of delete.
+- **Add model...** for a new model, double-click a name to edit it, **Delete...** to remove it.
 - Never put a key into the tray, a chat or a file. Only the Windows Credential Manager gets it.
 - Right-click the icon: **Models** to edit, **Keys** to see keys, **Logs** when something is wrong.

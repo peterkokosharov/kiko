@@ -160,7 +160,7 @@ Names are environment-variable names (`[A-Za-z_][A-Za-z0-9_]*`, max 64). Any oth
 Same rules (loopback + management token). Errors: `{"error": {"code", "message"}}`; codes include `bad_name`,
 `bad_url`, `bad_kind`, `bad_launcher`, `bad_port`, `bad_profile`, `bad_key_ref`, `key_profile_mismatch`,
 `key_source_not_allowed`, `not_confidential`, `config_dir_not_allowed` (400), `exists`, `in_use`,
-`backend_disabled`, `not_managed`, `no_supervisor`, `not_running`, `not_started_by_kiko` (409), `not_found` (404).
+`backend_disabled`, `not_managed`, `no_supervisor`, `not_running`, `not_started_by_kiko`, `last_of_role` (409), `not_found` (404).
 
 | route | body / reply |
 |---|---|
@@ -172,12 +172,17 @@ Same rules (loopback + management token). Errors: `{"error": {"code", "message"}
 | `POST /kiko/v1/backends/{name}/start` / `stop` | managed backends only: `{name, pid, running, adopted}` |
 | `POST /kiko/v1/models` | `{alias, backend, upstream_model, roles, key_ref?, confidential_ok?, context_window?, max_output?}`; added **disabled** (enable pings first) |
 | `POST /kiko/v1/models/{name}` | partial: alias (rename), backend / upstream_model (the model is disabled), key_ref, roles, confidential_ok, context_window, max_output, priority |
-| `POST /kiko/v1/models/{name}/delete` | `{name, deleted}` |
+| `POST /kiko/v1/models/{name}/delete` | `{}` -> `{name, deleted}`; 409 `last_of_role` while it is the last ENABLED model of one of its roles (the message names them), unless `{"force": true}` |
+| `GET /kiko/v1/key_status?ref=<key reference>` | `{key_ref, present, legacy}` (normalised reference; never a value or hint); 400 `bad_key_ref` |
 | `GET /kiko/v1/accounts` | `{"accounts":[{vendor, active, aliases, backends:[{name, profile, status, enabled}]}]}` |
 | `POST /kiko/v1/accounts/{vendor}/active` | `{"backend": "claude-personal", "source": "tray"?}`; 400 wrong vendor, 409 disabled; logged |
 
 `GET /kiko/v1/models` keeps every field above and adds `alias`, `backend`, `upstream_model`, `full_id`,
-`profile`, `confidential_ok`, `backend_status`, `key_legacy`. `POST .../key_ref` accepts `/<profile>/NAME`.
+`profile`, `confidential_ok`, `backend_status`, `key_legacy`, `own_key_ref` (the model's own key reference; null =
+the backend's key, which `key_ref` then shows). `POST .../key_ref` accepts `/<profile>/NAME`. A model's own
+`confidential_ok` may only lower its backend's value: `true` on a backend with `confidential_ok = 0` is refused (400
+`not_confidential`) on create, update and move. The tray's Add / Edit model dialog uses `POST /kiko/v1/models`, the
+partial `POST /kiko/v1/models/{name}` (only the changed fields), then `POST .../enabled` (pings first) or `.../ping`.
 
 ## Tray behaviour that depends on the contract
 

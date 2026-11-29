@@ -12,6 +12,8 @@
 #include "kt_exchange.h"
 #include "kt_json.h"
 #include "kt_mask.h"
+#include "kt_model_form.h"
+#include "kt_model_ops.h"
 #include "kt_thread.h"
 #include "kt_util.h"
 
@@ -55,6 +57,7 @@ struct kt_presenter {
     char       tooltip[160];
     kt_edit   *edit;        /* the Edit models state; created on first use */
     int        edit_open;   /* the Edit models window is (being) shown */
+    int        model_busy;  /* a model dialog save / delete runs */
 };
 
 /* ---------------------------------------------------------------- small helpers */
@@ -756,6 +759,7 @@ typedef struct {
     char          err[160];
     kt_json      *models;      /* the whole reply objects */
     kt_json      *classes;
+    kt_json      *backends;    /* NULL: an older kiko without /kiko/v1/backends */
 } ui_edit_load;
 
 static unsigned edit_gen_get(kt_presenter *p)
@@ -797,6 +801,7 @@ static void ui_edit_loaded(void *arg)
         } else if (u->rc == API_OK) {
             if (!kt_edit_busy(p->edit)) {
                 kt_edit_load(p->edit, kt_json_get(u->models, "models"), kt_json_get(u->classes, "classes"));
+                if (u->backends) kt_edit_set_backends(p->edit, kt_json_get(u->backends, "backends"));
                 if (kt_edit_dirty_count(p->edit) == 0 && !u->quiet) kt_edit_set_status(p->edit, "");
             }
             edit_show(p, u->focus);
@@ -813,6 +818,7 @@ static void ui_edit_loaded(void *arg)
     }
     kt_json_free(u->models);
     kt_json_free(u->classes);
+    kt_json_free(u->backends);
     free(u);
 }
 
@@ -832,6 +838,8 @@ static void edit_fetch(kt_presenter *p, int quiet, int focus)
         if (rc2 != API_OK) {
             u->rc = rc2;
             snprintf(u->err, sizeof u->err, "%s", err2);
+        } else if (api_call(p, "GET", "/kiko/v1/backends", NULL, &u->backends, err2, sizeof err2) != API_OK) {
+            u->backends = NULL;   /* an older kiko: the model dialog then offers no backend list */
         }
     }
     post(p, ui_edit_loaded, u);
@@ -1189,6 +1197,131 @@ static void ev_edit_key_ref(void *ctx, int row, const char *text)
     if (kt_worker_submit(p->worker, keyref_run, action_drop, j) != 0) free(j);
 }
 
+/* ---------------------------------------------------------------- model dialog: Add / Edit / Delete (kt_model_ops.c) */
+
+typedef struct {
+    kt_presenter *p;
+    kt_mr_kind    kind;
+    kt_model_form now, before;
+    int           has_before;
+    int           force;
+    char          name[96];
+    char          ref[112];
+    kt_mops_out   out;
+} model_job;
+
+static void model_answer(kt_presenter *p, const model_job *j)
+{
+    kt_model_result r;
+    memset(&r, 0, sizeof r);
+    r.kind = j->kind;
+    r.ok = j->out.ok;
+    r.name = j->out.name[0] ? j->out.name : j->name;
+    r.code = j->out.code;
+    r.message = j->out.message;
+    r.key_ref = j->ref;
+    r.key_present = j->out.key_present;
+    if (p->view.model_done) p->view.model_done(p->view.ctx, &r);
+}
+
+static void ui_model_done(void *arg)
+{
+    model_job *j = (model_job *)arg;
+    kt_presenter *p = j->p;
+    if (j->kind != KT_MR_KEY) {
+        p->model_busy = 0;
+        if (p->edit && (j->out.ok || strcmp(j->out.code, "last_of_role") != 0)) {
+            kt_edit_set_status(p->edit, j->out.message);
+            edit_show(p, 0);
+        }
+        if (p->edit_open && (j->out.ok || j->out.saved)) edit_request_load(p, 1, 0);   /* the server's truth */
+    }
+    model_answer(p, j);
+    free(j);
+}
+
+static void model_run(void *arg)
+{
+    model_job *j = (model_job *)arg;
+    kt_mops_ctx c;
+    c.http = j->p->http;
+    c.port = j->p->port;
+    c.token = j->p->token;
+    c.token_source = j->p->token_source;
+    if (j->kind == KT_MR_SAVE) kt_mops_save(&c, &j->now, j->has_before ? &j->before : NULL, &j->out);
+    else if (j->kind == KT_MR_DELETE) kt_mops_delete(&c, j->name, j->force, &j->out);
+    else kt_mops_key(&c, j->ref, &j->out);
+    post(j->p, ui_model_done, j);
+}
+
+/* A refusal before anything is sent: answered at once, on the UI thread. */
+static void model_refuse(kt_presenter *p, model_job *j, const char *why)
+{
+    snprintf(j->out.message, sizeof j->out.message, "%s", why);
+    model_answer(p, j);
+    free(j);
+}
+
+static void model_submit(kt_presenter *p, model_job *j)
+{
+    char err[300];
+    if (j->kind != KT_MR_KEY) {
+        if (p->model_busy) { model_refuse(p, j, "Please wait: the last change is still being saved."); return; }
+        if (p->edit && kt_edit_dirty_count(p->edit) > 0) {
+            model_refuse(p, j, "First save or cancel the changes in the table (Save changes / Cancel).");
+            return;
+        }
+        if (j->kind == KT_MR_SAVE && kt_mf_validate(&j->now, p->edit, err, sizeof err) != KT_MF_OK) {
+            model_refuse(p, j, err);
+            return;
+        }
+        p->model_busy = 1;
+    }
+    if (kt_worker_submit(p->worker, model_run, action_drop, j) != 0) {
+        if (j->kind != KT_MR_KEY) p->model_busy = 0;
+        model_refuse(p, j, "could not start (the tray is closing)");
+    }
+}
+
+static model_job *model_job_new(kt_presenter *p, kt_mr_kind kind)
+{
+    model_job *j = p->view.model_done ? (model_job *)calloc(1, sizeof *j) : NULL;
+    if (!j) return NULL;
+    j->p = p;
+    j->kind = kind;
+    return j;
+}
+
+static void ev_model_save(void *ctx, const kt_model_form *now, const kt_model_form *before)
+{
+    kt_presenter *p = (kt_presenter *)ctx;
+    model_job *j = now ? model_job_new(p, KT_MR_SAVE) : NULL;
+    if (!j) return;
+    j->now = *now;
+    if (before) { j->before = *before; j->has_before = 1; }
+    snprintf(j->name, sizeof j->name, "%s", now->alias);
+    model_submit(p, j);
+}
+
+static void ev_model_delete(void *ctx, const char *name, int force)
+{
+    kt_presenter *p = (kt_presenter *)ctx;
+    model_job *j = name ? model_job_new(p, KT_MR_DELETE) : NULL;
+    if (!j) return;
+    snprintf(j->name, sizeof j->name, "%s", name);
+    j->force = force ? 1 : 0;
+    model_submit(p, j);
+}
+
+static void ev_model_key_check(void *ctx, const char *key_ref)
+{
+    kt_presenter *p = (kt_presenter *)ctx;
+    model_job *j = key_ref ? model_job_new(p, KT_MR_KEY) : NULL;
+    if (!j) return;
+    snprintf(j->ref, sizeof j->ref, "%s", key_ref);
+    model_submit(p, j);
+}
+
 /* ---------------------------------------------------------------- Export / Import */
 
 typedef struct {
@@ -1422,6 +1555,9 @@ kt_presenter *kt_presenter_new(const kt_view *view, const kt_host *host, const k
     p->events.on_edit_ping = ev_edit_ping;
     p->events.on_edit_key_ref = ev_edit_key_ref;
     p->events.on_exchange = ev_exchange;
+    p->events.on_model_save = ev_model_save;
+    p->events.on_model_delete = ev_model_delete;
+    p->events.on_model_key_check = ev_model_key_check;
     kt_mutex_init(&p->mu);
     kt_cond_init(&p->poll_wake);
     kt_net_startup();

@@ -71,7 +71,8 @@ endif()
 find_package(Threads REQUIRED)
 add_library(kt_common STATIC
   common/kt_util.c common/kt_json.c common/kt_http.c common/kt_mask.c common/kt_thread.c
-  common/kt_dialog.c common/kt_ini.c common/kt_icon.c common/kt_edit.c common/kt_exchange.c common/kt_presenter.c)
+  common/kt_dialog.c common/kt_ini.c common/kt_icon.c common/kt_edit.c common/kt_exchange.c common/kt_model_form.c common/kt_model_ops.c
+  common/kt_presenter.c)
 target_include_directories(kt_common PUBLIC common)
 target_compile_definitions(kt_common PUBLIC KT_VERSION="${PROJECT_VERSION}")
 target_link_libraries(kt_common PUBLIC kt_cjson Threads::Threads)
@@ -90,7 +91,8 @@ set_property(CACHE KT_GUI PROPERTY STRINGS gtk qt)
 if(KT_BUILD_GUI)
   if(WIN32)
     add_executable(kiko-tray WIN32
-      win/win_main.c win/win_view.c win/win_dialogs.c win/win_edit.c win/win_exchange.c win/win_host.c win/kiko-tray.rc)
+      win/win_main.c win/win_view.c win/win_dialogs.c win/win_edit.c win/win_exchange.c win/win_host.c
+      win/win_model.c win/win_delete.c win/win_util.c win/kiko-tray.rc)
     target_include_directories(kiko-tray PRIVATE win)
     target_link_libraries(kiko-tray PRIVATE kt_common user32 gdi32 shell32 comctl32 comdlg32 advapi32 ole32)
     kt_warnings(kiko-tray)
@@ -170,7 +172,8 @@ endif()
 # ---- tests ---------------------------------------------------------------------------------------
 if(KT_BUILD_TESTS)
   enable_testing()
-  foreach(t test_json test_http test_mask test_ini test_util_icon test_edit test_exchange test_presenter test_socket)
+  foreach(t test_json test_http test_mask test_ini test_util_icon test_edit test_exchange test_presenter test_socket
+          test_model_dialog)
     add_executable(${t} common/tests/${t}.c)
     target_include_directories(${t} PRIVATE common/tests)
     target_link_libraries(${t} PRIVATE kt_common)

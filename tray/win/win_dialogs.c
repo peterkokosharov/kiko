@@ -362,6 +362,7 @@ int wd_init(HINSTANCE hinst)
     g_hinst = hinst;
     we_init(hinst);
     wx_init(hinst);
+    wm_init(hinst);
     icc.dwSize = sizeof icc;
     icc.dwICC = ICC_LISTVIEW_CLASSES;
     InitCommonControlsEx(&icc);
@@ -386,6 +387,8 @@ void wd_set_events(const kt_events *events)
     g_events = events;
     we_set_events(events);
     wx_set_events(events);
+    wm_set_events(events);
+    wdel_set_events(events);
 }
 
 static dlg *find_dialog(const char *kind)
@@ -453,6 +456,7 @@ int wd_is_dialog_message(MSG *msg)
     for (d = g_list; d; d = d->next)
         if (d->hwnd && (msg->hwnd == d->hwnd || IsChild(d->hwnd, msg->hwnd)))
             return IsDialogMessageW(d->hwnd, msg) ? 1 : 0;
+    if (wm_is_message(msg)) return 1;   /* the model dialog first: it is modal over Edit models */
     if (wx_is_message(msg)) return 1;
     return we_is_message(msg);
 }

@@ -383,6 +383,13 @@ static void v_show_models_edit(void *ctx, const kt_edit *e, int focus) { (void)c
 static void v_show_exchange(void *ctx) { (void)ctx; wx_show(); }
 static void v_exchange_done(void *ctx, const kt_exchange_result *r) { (void)ctx; wx_done(r); }
 
+static void v_model_done(void *ctx, const kt_model_result *r)
+{
+    (void)ctx;
+    if (r && r->kind == KT_MR_DELETE) wdel_done(r);
+    else wm_done(r);
+}
+
 static void v_notify(void *ctx, const char *text)
 {
     NOTIFYICONDATAW n;
@@ -477,6 +484,7 @@ int win_view_create(HINSTANCE hinst, kt_view *out)
     out->show_models_edit = v_show_models_edit;
     out->show_exchange = v_show_exchange;
     out->exchange_done = v_exchange_done;
+    out->model_done = v_model_done;
     return 0;
 }
 

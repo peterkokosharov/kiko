@@ -35,6 +35,13 @@ void     kt_edit_free(kt_edit *e);
  * take the server's values.  0 on success; -1 on bad input or while a save runs. */
 int kt_edit_load(kt_edit *e, const struct cJSON *models, const struct cJSON *classes);
 
+/* The "backends" array of GET /kiko/v1/backends (copied; NULL = none known, e.g. an older kiko).  0 on success. */
+int kt_edit_set_backends(kt_edit *e, const struct cJSON *backends);
+/* The raw JSON the model dialog reads (kt_model_form.h): one model object of the last load, the backends array.
+ * Valid until the next kt_edit_load / kt_edit_set_backends; NULL when unknown. */
+const struct cJSON *kt_edit_model_json(const kt_edit *e, int row);
+const struct cJSON *kt_edit_backends_json(const kt_edit *e);
+
 /* ---- read side (what a view renders) ---- */
 int         kt_edit_nmodels(const kt_edit *e);
 int         kt_edit_nclasses(const kt_edit *e);

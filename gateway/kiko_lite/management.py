@@ -24,7 +24,7 @@ from kikolib import config as kconfig
 from kikolib import server
 from kikolib.server import JsonResponse, Request, StreamResponse
 
-from . import catalog_xml, doctor, exchange
+from . import catalog_xml, doctor, exchange, model_api
 from . import keys as key_names
 from .db import now_iso
 
@@ -167,7 +167,7 @@ class ManagementAPI:
     def _model_out(self, r: dict[str, Any], seen: dict[str, Any] | None = None,
                    backends: dict[str, Any] | None = None) -> dict[str, Any]:
         """One row of ``GET /kiko/v1/models``: the v11 fields plus (v13) alias, backend, upstream_model, full_id,
-        profile, confidential_ok, backend_status. Old trays ignore the new fields."""
+        profile, confidential_ok, backend_status, own_key_ref (None = the backend's key). Old trays ignore them."""
         seen = {} if seen is None else seen
         if backends is None:
             backends = {b["name"]: b for b in self.db.list_backends()}
@@ -191,7 +191,7 @@ class ManagementAPI:
                 "last_ping_at": r.get("last_ping_at"),
                 "last_ping_ok": None if r.get("last_ping_ok") is None else bool(r["last_ping_ok"]),
                 "last_ping_ms": r.get("last_ping_ms"), "last_ping_error": r.get("last_ping_error"),
-                "alias": r["alias"], "backend": r.get("backend") if b else None,
+                "alias": r["alias"], "backend": r.get("backend") if b else None, "own_key_ref": r.get("key_ref"),
                 "upstream_model": r.get("upstream_model"),
                 "full_id": f"{b['name']}/{r['upstream_model']}" if b and r.get("upstream_model") else None,
                 "profile": b.get("profile") if b else None, "confidential_ok": conf,
@@ -647,14 +647,12 @@ class ManagementAPI:
         return JsonResponse(self._model_out(self.db.get_model(new) or {}))
 
     @_guarded
-    def delete_model(self, req: Request) -> JsonResponse:
-        name = req.params.get("name", "")
-        if not _NAME.fullmatch(name):
-            return _err(400, "bad_request", _MSG_BAD_MODEL_NAME)
-        if not self.db.delete_model(name):
-            return _err(404, "not_found", f"unknown model {name}")
-        self.on_change()
-        return JsonResponse({"name": name, "deleted": True})
+    def delete_model(self, req: Request) -> JsonResponse:  # 409 last_of_role unless {"force": true}
+        return model_api.delete_model(self, req)
+
+    @_guarded
+    def key_status(self, req: Request) -> JsonResponse:  # GET /kiko/v1/key_status?ref=...: present, never the value
+        return model_api.key_status(self, req)
 
     @_guarded
     def accounts(self, req: Request) -> JsonResponse:
@@ -754,6 +752,7 @@ def install(app: Any, db: Any, db_path: Path, port: int,
     app.route("POST", "/kiko/v1/models")(api.create_model)
     app.route("POST", "/kiko/v1/models/{name}")(api.update_model)
     app.route("POST", "/kiko/v1/models/{name}/delete")(api.delete_model)
+    app.route("GET", "/kiko/v1/key_status")(api.key_status)
     app.route("GET", "/kiko/v1/accounts")(api.accounts)
     app.route("POST", "/kiko/v1/accounts/{vendor}/active")(api.set_account)
     return api

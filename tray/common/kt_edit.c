@@ -26,6 +26,7 @@ typedef struct {
     int    ping_ok;              /* -1 never, 0 failed, 1 ok */
     int    ping_ms;              /* -1 unknown */
     int    pinging;
+    const kt_json *src;     /* this model's object in kt_edit.mjson (kt_edit_model_json) */
 } row_t;
 
 struct kt_edit {
@@ -35,6 +36,7 @@ struct kt_edit {
     int     nrows;
     char   *status;
     int     busy;
+    kt_json *mjson, *bjson; /* copies of the last models / backends arrays (the model dialog reads them) */
 };
 
 /* ---------------------------------------------------------------- helpers */
@@ -188,6 +190,8 @@ void kt_edit_free(kt_edit *e)
     classes_free(e);
     free(e->rows);
     free(e->status);
+    kt_json_free(e->mjson);
+    kt_json_free(e->bjson);
     free(e);
 }
 
@@ -256,16 +260,18 @@ static int row_from_json(kt_edit *e, row_t *r, const kt_json *m)
 int kt_edit_load(kt_edit *e, const struct cJSON *models, const struct cJSON *classes)
 {
     kept_t *kept = NULL;
+    kt_json *dup;
     char **pinging = NULL;
     int nkept = 0, npinging = 0, i, c, k = 0;
     size_t m, nm;
     row_t *nr;
 
     if (!e || !models || e->busy) return -1;
+    if (!(dup = cJSON_Duplicate(models, 1))) return -1;
 
     /* 1. remember the edited rows by names */
     kept = (kept_t *)calloc((size_t)(e->nrows ? e->nrows : 1), sizeof *kept);
-    if (!kept) return -1;
+    if (!kept) { kt_json_free(dup); return -1; }
     for (i = 0; i < e->nrows; i++) {
         row_t *r = &e->rows[i];
         if (!dirty_of(e, r)) continue;
@@ -286,7 +292,7 @@ int kt_edit_load(kt_edit *e, const struct cJSON *models, const struct cJSON *cla
 
     /* a running Ping survives the reload (by name; kept[] holds only edited rows, so a second list) */
     pinging = (char **)calloc((size_t)(e->nrows ? e->nrows : 1), sizeof *pinging);
-    if (!pinging) { kept_free(kept, nkept); return -1; }
+    if (!pinging) { kept_free(kept, nkept); kt_json_free(dup); return -1; }
     for (i = 0; i < e->nrows; i++)
         if (e->rows[i].pinging && (pinging[npinging] = kt_strdup(e->rows[i].name)) != NULL) npinging++;
 
@@ -300,11 +306,14 @@ int kt_edit_load(kt_edit *e, const struct cJSON *models, const struct cJSON *cla
         nm = kt_json_count(classes);
         for (m = 0; m < nm; m++) add_class(e, kt_json_string(kt_json_get(kt_json_at(classes, m), "name"), ""));
     }
-    nm = kt_json_count(models);
+    nm = kt_json_count(dup);
     nr = (row_t *)calloc(nm ? nm : 1, sizeof *nr);
-    if (!nr) { kept_free(kept, nkept); names_free(pinging, npinging); return -1; }
+    if (!nr) { kept_free(kept, nkept); names_free(pinging, npinging); kt_json_free(dup); return -1; }
+    kt_json_free(e->mjson);
+    e->mjson = dup;
     for (m = 0; m < nm; m++)
-        if (row_from_json(e, &nr[k], kt_json_at(models, m)) == 0) {
+        if (row_from_json(e, &nr[k], kt_json_at(dup, m)) == 0) {
+            nr[k].src = kt_json_at(dup, m);
             for (i = 0; i < npinging; i++)
                 if (strcmp(pinging[i], nr[k].name) == 0) nr[k].pinging = 1;
             k++;
@@ -344,6 +353,18 @@ int kt_edit_load(kt_edit *e, const struct cJSON *models, const struct cJSON *cla
 }
 
 /* ---------------------------------------------------------------- read side */
+
+int kt_edit_set_backends(kt_edit *e, const struct cJSON *backends)
+{
+    kt_json *dup = backends ? cJSON_Duplicate(backends, 1) : NULL;
+    if (!e || (backends && !dup)) return -1;
+    kt_json_free(e->bjson);
+    e->bjson = dup;
+    return 0;
+}
+
+const struct cJSON *kt_edit_model_json(const kt_edit *e, int row) { const row_t *r = row_at(e, row); return r ? r->src : NULL; }
+const struct cJSON *kt_edit_backends_json(const kt_edit *e) { return e ? e->bjson : NULL; }
 
 int kt_edit_nmodels(const kt_edit *e) { return e ? e->nrows : 0; }
 int kt_edit_nclasses(const kt_edit *e) { return e ? e->nclasses : 0; }
