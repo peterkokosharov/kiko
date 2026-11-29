@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Claude Sonnet 5.5
+# LLM: Claude Sonnet 5.5, claude-opus-5-5
 """Standalone uninstaller, copied into every app folder (no repo needed).
 
     python -I uninstall.py [--purge]
@@ -16,6 +16,8 @@ import shutil
 import sys
 import time
 from pathlib import Path
+
+_UNINSTALLER = "uninstall.py"
 
 RECORD = "install-record.json"
 RUNTIME_DIRS = ("data", "logs")
@@ -98,7 +100,7 @@ def unlink_retry(p: Path, tries: int = 10, delay: float = 0.2) -> bool:
 
 def remove_tree(p: Path, tries: int = 5, delay: float = 0.5) -> bool:
     """rmtree with retries (a briefly locked file); links inside are removed, never followed. False if it stays."""
-    for i in range(tries):
+    for _ in range(tries):
         shutil.rmtree(p, ignore_errors=True)
         if not p.exists():
             return True
@@ -107,7 +109,7 @@ def remove_tree(p: Path, tries: int = 5, delay: float = 0.5) -> bool:
 
 
 def needs_sha(e: dict) -> bool:
-    return e.get("kind") == "file" and e.get("path") not in (RECORD, "uninstall.py")
+    return e.get("kind") == "file" and e.get("path") not in (RECORD, _UNINSTALLER)
 
 
 def uninstall(app_dir: Path, purge: bool = False, out=print) -> int:
@@ -158,7 +160,7 @@ def uninstall(app_dir: Path, purge: bool = False, out=print) -> int:
             bad.append(e.get("path"))
             out(f"SKIPPED (unsafe path): {e.get('path')!r}")
             continue
-        if e["path"] in (RECORD, "uninstall.py") or not p.exists():
+        if e["path"] in (RECORD, _UNINSTALLER) or not p.exists():
             continue
         if not e.get("sha256"):
             bad.append(e["path"])
@@ -198,7 +200,7 @@ def uninstall(app_dir: Path, purge: bool = False, out=print) -> int:
                 out(f"kept {name} (use --purge to remove)")
     if not kept and not bad:
         rec_path.unlink()
-        sp = app_dir / "uninstall.py"
+        sp = app_dir / _UNINSTALLER
         if sp.exists():
             try:
                 sp.unlink()

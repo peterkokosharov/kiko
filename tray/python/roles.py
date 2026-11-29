@@ -1,5 +1,5 @@
 # Author: Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-sonnet-4-6
+# AI models: claude-sonnet-4-6, claude-opus-5-5
 """tray/roles.py — role→model assignment logic for kiko-tray."""
 import json
 import os
@@ -119,6 +119,5 @@ def list_discovered_models(kiko_executable: str = "kiko") -> list[dict]:
         if result.returncode != 0:
             return []
         return json.loads(result.stdout)
-    except (FileNotFoundError, subprocess.TimeoutExpired,
-            json.JSONDecodeError, OSError):
+    except (subprocess.TimeoutExpired, ValueError, OSError):  # JSONDecodeError, FileNotFoundError
         return []

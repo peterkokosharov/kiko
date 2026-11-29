@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Sonnet
+# LLM: Anthropic Sonnet, claude-opus-5-5
 # AI models: claude-sonnet-5-5, claude-opus-5-5
 """The tkinter window (ttk.Notebook, one tab per kiko web-UI panel) and the optional Tk 9 tray icon.
 
@@ -56,7 +56,9 @@ def icon_size(root: tk.Misc) -> int:
         dpi = float(root.tk.call("tk", "scaling")) * 72
     except (tk.TclError, ValueError):
         dpi = 96.0
-    return 16 if dpi <= 108 else (24 if dpi <= 156 else 32)
+    if dpi <= 108:
+        return 16
+    return 24 if dpi <= 156 else 32
 
 
 def make_icon(root: tk.Misc, state: str, size: int = 16) -> tk.PhotoImage:

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus, claude-sonnet-5-5
+# LLM: Anthropic Opus, claude-sonnet-5-5, claude-opus-5-5
 """Read-only YAML subset parser (replaces pyyaml). Moved here from kikolib 0.3.0: used by ``kiko import`` of an old
 kiko.yaml and by the models/keys exchange reader (``exchange.py``). Private to kiko_lite.
 
@@ -40,7 +40,7 @@ _DEC = re.compile(r"[-+]?(?:0|[1-9][0-9_]*)\Z")
 _HEX = re.compile(r"[-+]?0x[0-9a-fA-F_]+\Z")
 _BIN = re.compile(r"[-+]?0b[01_]+\Z")
 _OCT = re.compile(r"[-+]?0[0-7_]+\Z")
-_FLOAT = re.compile(r"(?:[-+]?[0-9][0-9_]*\.[0-9_]*|\.[0-9_]+)(?:[eE][-+][0-9]+)?\Z")
+_FLOAT = re.compile(r"(?:[-+]?[0-9][0-9_]*\.[0-9_]*|\.[0-9_]+)(?:[eE][-+][0-9]+)?\Z")  # NOSONAR ASCII on purpose: Python's \w and \d also match non-ASCII letters and digits
 _NULLS = {"~", "null", "Null", "NULL", ""}
 _TRUE = {"yes", "Yes", "YES", "true", "True", "TRUE", "on", "On", "ON"}
 _FALSE = {"no", "No", "NO", "false", "False", "FALSE", "off", "Off", "OFF"}

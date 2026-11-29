@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """Settings (a typed form that edits kiko.toml; the table is kikolib.config.SETTINGS) and the admin password change."""
 
 from __future__ import annotations
@@ -12,8 +12,10 @@ from . import render as r
 from .security import COOKIE, HASH_KEY, MIN_PASSWORD, hash_password, set_cookie, verify_password
 from .ui import redirect
 
+P_PASSWORD = "/password"
 
-def _show(setting, value) -> str:
+
+def _show(value) -> str:
     """Text of a value for an input box."""
     if value is None:
         return ""
@@ -44,7 +46,6 @@ def register(ui) -> None:  # ui: web.ui.WebUI
     def _row(setting, cfg, db_settings, submitted):
         name = setting.name
         value, source = kconfig.effective(name, cfg, db_settings)
-        from_file = source == "file"
         info = [setting.help, " ", r.tag("span", f"Default: {setting.shown_default}.", class_="muted")]
         if source == "db":
             info.append(r.tag("span", " (from DB: the value in the box is the old value of the database; saving "
@@ -57,8 +58,8 @@ def register(ui) -> None:  # ui: web.ui.WebUI
         if submitted is not None:
             shown = submitted.get(name, "")
         else:
-            shown = _show(setting, value) if source in ("file", "db") else ""  # a DB value is shown IN the box
-        placeholder = "" if source in ("file", "db") else _show(setting, value)  # what applies while it is empty
+            shown = _show(value) if source in ("file", "db") else ""  # a DB value is shown IN the box
+        placeholder = "" if source in ("file", "db") else _show(value)  # what applies while it is empty
         box = r.void("input", type="text", name=name, value=shown, id="f-" + name, placeholder=placeholder or None)
         return r.tag("p", r.tag("label", f"{setting.key}", for_="f-" + name), r.tag("span", box, " ", *info))
 
@@ -98,8 +99,10 @@ def register(ui) -> None:  # ui: web.ui.WebUI
         errors: list[str] = []
         parsed: dict[str, object] = {}
         for st in kconfig.SETTINGS:
-            raw = "on" if st.type == "bool" and form.get(st.name) == "on" else ("" if st.type == "bool"
-                                                                              else form.get(st.name, ""))
+            if st.type == "bool":
+                raw = "on" if form.get(st.name) == "on" else ""
+            else:
+                raw = form.get(st.name, "")
             try:
                 if st.type == "bool":
                     parsed[st.name] = raw == "on"
@@ -137,7 +140,7 @@ def register(ui) -> None:  # ui: web.ui.WebUI
         return redirect("/settings")
 
     def _password_form(sess):
-        return r.form("/password", sess.csrf,
+        return r.form(P_PASSWORD, sess.csrf,
                       r.field("Current password", "current", kind="password", required=True,
                               autocomplete="current-password"),
                       r.field(f"New password (at least {MIN_PASSWORD} characters)", "new", kind="password",
@@ -152,13 +155,13 @@ def register(ui) -> None:  # ui: web.ui.WebUI
             notice = r.tag("p", "You logged in with the default password. Set a new one to continue.",
                            class_="flash error")
             body = r.join([notice, body])
-        return ui.render(sess, "Change password", body, "/password", status=status)
+        return ui.render(sess, "Change password", body, P_PASSWORD, status=status)
 
-    @ui.get("/password")
+    @ui.get(P_PASSWORD)
     def password_form(req, sess):
         return _password_page(sess)
 
-    @ui.post("/password")
+    @ui.post(P_PASSWORD)
     def password_change(req, sess, form):
         new = form.get("new", "")
         if not verify_password(form.get("current", ""), ui.auth.stored_hash()):
@@ -180,6 +183,6 @@ def register(ui) -> None:  # ui: web.ui.WebUI
             if fresh is None:
                 return redirect("/login")
             fresh.flash("ok", "Password changed; other sessions were ended.")
-            return redirect("/password", {"Set-Cookie": set_cookie(COOKIE, fresh.token, int(ui.auth.ttl))})
+            return redirect(P_PASSWORD, {"Set-Cookie": set_cookie(COOKIE, fresh.token, int(ui.auth.ttl))})
         sess.flash("error", error)
         return _password_page(sess, 400)

@@ -1,9 +1,11 @@
 # Author: Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-sonnet-4-6, claude-sonnet-5-5
+# AI models: claude-sonnet-4-6, claude-sonnet-5-5, claude-opus-5-5
 """tray/logs.py — log tail and key redaction for kiko-tray."""
 import os
 import re
 from pathlib import Path
+
+_REDACTED = '[REDACTED]'
 
 # Patterns to redact.
 # For patterns with groups: group 1 is the "keep" prefix, optional group 2
@@ -15,7 +17,7 @@ _REDACT_PATTERNS = [
     re.compile(r'(?i)(x-goog-api-key:\s*)\S+'),
     re.compile(r'(?i)("api_key"\s*:\s*")[^"]+("?)'),
     re.compile(r'(?i)(api_key=)[^&\s"]+'),
-    re.compile(r'(?i)sk-[a-zA-Z0-9\-]{8,}'),  # OpenAI-style keys — no group
+    re.compile(r'(?i)sk-[a-z0-9\-]{8,}'),  # OpenAI-style keys — no group
 ]
 
 
@@ -35,14 +37,14 @@ def redact(text: str) -> str:
         groups = pattern.groups
         if groups == 0:
             # Whole-match replacement (e.g. bare sk- key)
-            text = pattern.sub('[REDACTED]', text)
+            text = pattern.sub(_REDACTED, text)
         elif groups == 1:
             # Keep group 1 prefix, redact the rest
-            text = pattern.sub(lambda m: m.group(1) + '[REDACTED]', text)
+            text = pattern.sub(lambda m: m.group(1) + _REDACTED, text)
         else:
             # Keep group 1 prefix, redact value, keep group 2 suffix
             text = pattern.sub(
-                lambda m: m.group(1) + '[REDACTED]' + (m.group(2) or ''),
+                lambda m: m.group(1) + _REDACTED + (m.group(2) or ''),
                 text,
             )
     return text

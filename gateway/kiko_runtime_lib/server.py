@@ -174,7 +174,7 @@ class Server:
 
     # ---- build --------------------------------------------------------------------------------------
 
-    def _secret_chain(self, r: Resolved, env_file: Any) -> Any:
+    def _secret_chain(self, env_file: Any) -> Any:
         """env -> OS store -> the home's .env (a real env var always wins over the file)."""
         log = self.log
 
@@ -239,7 +239,7 @@ class Server:
             from .gateway import Gateway, provider_table
             self.mode = "table"
             env_file = WatchedEnv(None, env_path=r.env_path)
-            secret = self._with_backend_token(cfg.secret or self._secret_chain(r, env_file))
+            secret = self._with_backend_token(cfg.secret or self._secret_chain(env_file))
             self._setup_logging(r)
             gw = Gateway.from_config(cfg.models, cfg.classes, providers=provider_table(cfg.providers),
                                      secret=secret, env=dict(cfg.env_layer()), master_key=master,
@@ -255,7 +255,7 @@ class Server:
             self.supervisor = BackendSupervisor(db, r.home, r.log_dir, cgw_script=r.claude_cli,
                                                 python=cfg.claude_cli_python)
             env_file = WatchedEnv(r.db_path) if cfg.legacy else WatchedEnv(r.db_path, env_path=r.env_path)
-            secret = self._with_backend_token(cfg.secret or self._secret_chain(r, env_file))
+            secret = self._with_backend_token(cfg.secret or self._secret_chain(env_file))
             self._setup_logging(r)
             if kconfig.db_cap_zero(db.settings(), self._toml()):
                 self.log.warning(kconfig.CAP_ZERO_NOTE)
@@ -365,7 +365,7 @@ class Server:
                 self._saved_signals.pop(sig, None)
 
     def _restore_signals(self, only_ours: bool = False) -> None:
-        for sig, old in list(self._saved_signals.items()):
+        for sig, old in list(self._saved_signals.items()):  # NOSONAR copy: the loop deletes entries
             if only_ours and signal.getsignal(sig) != self._on_early_signal:
                 continue  # kikolib.server.serve owns it now; restored at the end
             try:

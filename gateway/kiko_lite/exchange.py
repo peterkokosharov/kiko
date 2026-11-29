@@ -437,7 +437,7 @@ def litellm_params(row: Mapping[str, Any], custom: Collection[str] = ()) -> dict
     return out
 
 
-def _model_info(row: Mapping[str, Any], params: Mapping[str, Any], custom: Collection[str]) -> dict[str, Any]:
+def _model_info(row: Mapping[str, Any], params: Mapping[str, Any]) -> dict[str, Any]:
     info: dict[str, Any] = {}
     if isinstance(row.get("context_window"), int) and row["context_window"] > 0:
         info["max_input_tokens"] = row["context_window"]
@@ -486,7 +486,7 @@ def export_litellm(rows: list[dict[str, Any]], classes: Sequence[Mapping[str, An
             continue
         try:
             params = litellm_params(r, custom)
-        except (MappingError, ValueError, KeyError) as e:
+        except (ValueError, KeyError) as e:  # ValueError includes MappingError
             left_out.append(f"{r['alias']} (kiko cannot map it: {str(e)[:80]})")
             continue
         params_of[r["alias"]] = params
@@ -496,7 +496,7 @@ def export_litellm(rows: list[dict[str, Any]], classes: Sequence[Mapping[str, An
             ref.partition(":")[0] if ":" in ref else "", "")
         env_names.setdefault(str(r["api_key_env"]), where)
         model_list.append({"model_name": r["alias"], "litellm_params": params,
-                           "model_info": _model_info(r, params, custom)})
+                           "model_info": _model_info(r, params)})
     aliases = {r["alias"] for r in rows}
     fallbacks: list[dict[str, list[str]]] = []
     for c in classes:

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-sonnet-5-5
+# AI models: claude-sonnet-5-5, claude-opus-5-5
 """Edit state of the "Edit models" tab (no Tk): the panel state -> management API updates.
 
 Nothing is written until ``save`` is called; ``cancel`` / ``reset`` drop every change. A model keeps at least one
@@ -27,7 +27,7 @@ class Entry:
         """The primary of the current selection: the stored one while still selected, else the first selected."""
         if self.primary0 in self.roles:
             return self.primary0
-        return next((r for r in self.roles0 if r in self.roles), sorted(self.roles)[0] if self.roles else "")
+        return next((r for r in self.roles0 if r in self.roles), min(self.roles) if self.roles else "")
 
     def role_list(self, classes: list[str]) -> list[str]:
         """Roles to send: primary first, the rest in class order (unknown-to-the-list roles last, sorted)."""

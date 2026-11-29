@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """Background health prober: keeps ``models.status`` / ``last_check`` true so the resolver can put models that
 work first.
 
@@ -120,7 +120,7 @@ class HealthProber:
             try:
                 ok = self.gateway.probe(*key)
             except Exception:  # a probe must never kill the thread
-                logger.error("probe of %s failed unexpectedly", info.row["alias"], exc_info=True)
+                logger.exception("probe of %s failed unexpectedly", info.row["alias"])
                 ok = None  # no verdict: no status write, back off only
             if ok:
                 self._next.pop(key, None)
@@ -136,7 +136,7 @@ class HealthProber:
             try:
                 self.on_status(info.pname, ok)
             except Exception:
-                logger.error("status write for %s failed", info.row["alias"], exc_info=True)
+                logger.exception("status write for %s failed", info.row["alias"])
         self.last_sent = sent
         return out
 
@@ -157,7 +157,7 @@ class HealthProber:
             try:
                 interval = parse_interval(self.catalog.snapshot().settings.get("health_check_interval"))
             except Exception:
-                logger.error("cannot read health_check_interval", exc_info=True)
+                logger.exception("cannot read health_check_interval")
                 interval = DEFAULT_INTERVAL
         if interval <= 0:
             return False

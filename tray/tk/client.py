@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Sonnet
+# LLM: Anthropic Sonnet, claude-opus-5-5
 # AI models: claude-sonnet-5-5
 """HTTP+JSON client for kiko-lite (blocking; call it from a worker thread, never from the Tk loop)."""
 from __future__ import annotations
@@ -9,6 +9,8 @@ import json
 import urllib.error
 import urllib.request
 from typing import Any
+
+_JSON_TYPE = "application/json"
 
 TIMEOUT = 5.0
 
@@ -41,7 +43,7 @@ _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 def get_json(base: str, path: str, key: str = "", timeout: float = TIMEOUT) -> Any:
-    req = urllib.request.Request(base.rstrip("/") + path, headers={"Accept": "application/json"})
+    req = urllib.request.Request(base.rstrip("/") + path, headers={"Accept": _JSON_TYPE})
     if key:
         req.add_header("x-api-key", key)
     try:
@@ -77,7 +79,7 @@ def post_json(base: str, path: str, body: Any, key: str = "", timeout: float = 6
 
     The timeout is long because enabling a model pings it first."""
     req = urllib.request.Request(base.rstrip("/") + path, data=json.dumps(body).encode("utf-8"), method="POST",
-                                 headers={"Accept": "application/json", "Content-Type": "application/json"})
+                                 headers={"Accept": _JSON_TYPE, "Content-Type": _JSON_TYPE})
     if key:
         req.add_header("x-api-key", key)
     try:

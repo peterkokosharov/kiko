@@ -1,5 +1,5 @@
 # Author: Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-sonnet-4-6
+# AI models: claude-sonnet-4-6, claude-opus-5-5
 """tray/dialogs/status.py — status dialog data logic."""
 import subprocess
 import time
@@ -29,7 +29,7 @@ def _get_version(settings: Settings) -> str | None:
         if result.returncode == 0:
             return result.stdout.strip() or None
         return None
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+    except (subprocess.TimeoutExpired, OSError):  # OSError includes FileNotFoundError
         return None
 
 

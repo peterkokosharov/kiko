@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 # AI models: claude-opus-5-5
 """OpenAI chat completions (every upstream kiko talks to) <-> Anthropic Messages translation.
 
@@ -35,7 +35,6 @@ Choices worth knowing:
 from __future__ import annotations
 
 import base64
-import binascii
 import json
 import logging
 import re
@@ -127,7 +126,7 @@ def decode_extras(data: Any) -> dict | None:
     enc = data[len(EXTRAS_PREFIX):]
     try:
         value = json.loads(base64.urlsafe_b64decode(enc + "=" * (-len(enc) % 4)).decode("utf-8"))
-    except (ValueError, binascii.Error, UnicodeDecodeError):
+    except ValueError:  # includes binascii.Error and UnicodeDecodeError
         return None
     return value if isinstance(value, dict) else None
 

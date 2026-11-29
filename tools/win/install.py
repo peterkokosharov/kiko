@@ -22,6 +22,10 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+_CHAIN = "kiko_chain.py"
+_TRAY_TK = "kiko tray (tk)"
+_TRAY_PY = "kiko tray (python)"
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
@@ -77,7 +81,7 @@ def rex_show(rex: Path, path: str) -> bytes:
 
 def kiko_launchers(dest: Path) -> dict:
     """Generated launchers; they name the installing Python by absolute path (no PATH lookup)."""
-    py, chain = sys.executable, dest / "kiko_chain.py"
+    py, chain = sys.executable, dest / _CHAIN
     return {
         "kiko-chain.cmd": f'@echo off\r\n"{py}" -I "{chain}" %*\r\n',
         "kiko-chain-stop.cmd": f'@echo off\r\n"{py}" -I "{chain}" --stop\r\n',
@@ -92,7 +96,7 @@ def install_kiko(dest: Path, rex_src: Path | None = None, kikolib: Path | None =
     gateway = rex_show(rex, "scripts/claude_cli_gateway.py")
     try:  # rex moved it to ai_runtime_rex/core/ (2026-11); older rex commits have runtimelib/
         procutil = rex_show(rex, "ai_runtime_rex/core/procutil.py")
-    except SystemExit:
+    except SystemExit:  # NOSONAR rex_show exits when the file is missing: try the older path
         procutil = rex_show(rex, "runtimelib/procutil.py")
     commit = git("rev-parse", "HEAD").decode().strip()
     sys.path.insert(0, str(REPO / "gateway" / "tools"))
@@ -121,7 +125,7 @@ def install_kiko(dest: Path, rex_src: Path | None = None, kikolib: Path | None =
     try:
         inst.add_file("gateway/scripts/claude_cli_gateway.py", gateway)
         inst.add_file("gateway/runtimelib/procutil.py", procutil)
-        inst.add_file("kiko_chain.py", (HERE / "kiko_chain.py").read_bytes())
+        inst.add_file(_CHAIN, (HERE / _CHAIN).read_bytes())
         for name, text in kiko_launchers(dest).items():
             inst.add_file(name, text.encode("utf-8"))
     except BaseException:
@@ -133,7 +137,7 @@ def install_kiko(dest: Path, rex_src: Path | None = None, kikolib: Path | None =
 def post_kiko(dest: Path) -> None:
     """Runtime data (not recorded): tokens and the database. Kept on reinstall, removed by --purge."""
     env = dict(os.environ, KIKO_KIKOLIB_DIR=os.environ.get("KIKO_KIKOLIB_DIR", str(dest.parent / "kikolib")))
-    r = subprocess.run([sys.executable, "-I", str(dest / "kiko_chain.py"), "--init"], env=env,
+    r = subprocess.run([sys.executable, "-I", str(dest / _CHAIN), "--init"], env=env,
                        capture_output=True, text=True)
     print((r.stdout + r.stderr).strip())
     if r.returncode:
@@ -170,7 +174,7 @@ def tray_zip_files(zpath: Path) -> dict:
 
 def tray_ini_text(kiko: Path) -> str:
     """kiko-tray.ini: run mode (not --detach), so the tray's job owns the chain."""
-    py, chain = sys.executable, kiko / "kiko_chain.py"
+    py, chain = sys.executable, kiko / _CHAIN
     return (f'command = "{py}" "{chain}"\r\n'
             f"port = 4000\r\n"
             f"token_file = {kiko / 'data' / 'api-token'}\r\n")
@@ -211,8 +215,8 @@ def install_tray(dest: Path, zip_path: Path, kiko: Path | None = None,
 
 TRAY_VARIANTS = {  # install target -> (default folder, Start-menu name)
     "tray": ("kiko-tray", "kiko tray"),
-    "tray-tk": ("kiko-tray-tk", "kiko tray (tk)"),
-    "tray-py": ("kiko-tray-py", "kiko tray (python)"),
+    "tray-tk": ("kiko-tray-tk", _TRAY_TK),
+    "tray-py": ("kiko-tray-py", _TRAY_PY),
 }
 VENV_DIR = "venv"
 REQUIREMENTS = "requirements.txt"
@@ -265,7 +269,7 @@ def add_start_menu_link(inst: "portable.Installation", name: str, target: Path, 
 
 def tray_ini_text_variant(kiko: Path) -> str:
     """kiko-tray.ini of the tk/python variants: python + chain script (Start runs the chain script in run mode as a child, Stop = --stop)."""
-    return (f'python = "{sys.executable}"\r\nchain = "{kiko / "kiko_chain.py"}"\r\n'
+    return (f'python = "{sys.executable}"\r\nchain = "{kiko / _CHAIN}"\r\n'
             f"port = 4000\r\ntoken_file = {kiko / 'data' / 'api-token'}\r\n")
 
 
@@ -298,8 +302,8 @@ def install_tray_tk(dest: Path, kiko: Path | None = None) -> "portable.Installat
     inst = portable.Installation("kiko-tray-tk", "tk " + sys.version.split()[0], dest, "kiko-src", commit)
     try:
         stage_tray(inst, kiko, "tray/tk/launcher.py", "kiko_tray_tk.pyw", "tray/tk", "kiko_tk")
-        add_start_menu_link(inst, "kiko tray (tk)", pythonw(), f'-I "{dest / "kiko_tray_tk.pyw"}"', dest,
-                            "kiko tray (tk)")
+        add_start_menu_link(inst, _TRAY_TK, pythonw(), f'-I "{dest / "kiko_tray_tk.pyw"}"', dest,
+                            _TRAY_TK)
     except BaseException:
         inst.rollback()
         raise
@@ -329,8 +333,8 @@ def install_tray_py(dest: Path, kiko: Path | None = None) -> "portable.Installat
         print("creating the private venv and installing pystray + Pillow from PyPI (needs network) ...")
         create_venv(dest / VENV_DIR, dest / REQUIREMENTS)
         vw = dest / VENV_DIR / "Scripts" / "pythonw.exe"
-        add_start_menu_link(inst, "kiko tray (python)", vw if vw.is_file() else pythonw(),
-                            f'-I "{dest / "kiko_tray_py.pyw"}"', dest, "kiko tray (python)")
+        add_start_menu_link(inst, _TRAY_PY, vw if vw.is_file() else pythonw(),
+                            f'-I "{dest / "kiko_tray_py.pyw"}"', dest, _TRAY_PY)
     except BaseException:
         inst.rollback()
         raise

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 # AI models: claude-opus-5-5
 """Models page: list, add/edit, enable/disable, delete. Key NAMES and where they are found; never key values."""
 
@@ -19,6 +19,9 @@ from kiko_lite.resolver import _PREFIX, MappingError, check_api_base, map_row, v
 
 from . import render as r
 from .ui import redirect
+
+P_MODELS = "/models"
+_NO_SUCH_MODEL = "No such model."
 
 
 def _num(text: str) -> float | None:
@@ -114,7 +117,7 @@ def register(ui) -> None:  # ui: web.ui.WebUI
         defaults = r.table(["Provider", "Default API base", "Default API key name"],
                            [[p["name"], p["api_base"], _key_cell(p["api_key_env"], env_file)] for p in providers])
         used = (r.tag("p", "Used when saved: API base ", r.tag("code", v("api_base") or prov["api_base"]),
-                      ", API key name ", r.tag("code", key if valid_key_name(key) and key else (prov_key or "(invalid, hidden)")))
+                      ", API key name ", r.tag("code", key if valid_key_name(key) and key else prov_key or "(invalid, hidden)"))
                 if prov else "")
         body = r.form(
             "/models/save", sess.csrf,
@@ -151,11 +154,11 @@ def register(ui) -> None:  # ui: web.ui.WebUI
                     "timeout", _timeout_text(v("timeout")), "number",
                     step="any", min=0),
             r.checkbox("Enabled", "enabled", bool(values.get("enabled", True))),
-            r.button("Save"), " ", r.link("Cancel", "/models"),
+            r.button("Save"), " ", r.link("Cancel", P_MODELS),
             r.tag("h2", "Provider defaults"), defaults)
-        return ui.render(sess, "Add model" if is_new else "Edit model", body, "/models", status=status)
+        return ui.render(sess, "Add model" if is_new else "Edit model", body, P_MODELS, status=status)
 
-    @ui.get("/models")
+    @ui.get(P_MODELS)
     def models_list(req, sess):
         env_file = dotenv_values(ui.db.path)
         rows = []
@@ -172,7 +175,7 @@ def register(ui) -> None:  # ui: web.ui.WebUI
                          f"{fmt_timeout(m.get('timeout'))} s" if fmt_timeout(m.get("timeout")) else "", _key_cell(m["api_key_env"], env_file), actions])
         body = r.join([r.tag("p", r.link("Add model", "/models/new", class_="button")),
                        r.table(["Alias", "Provider", "Roles (primary first)", "Priority", "Enabled", "Status", "Context", "Max out", "Thinking", "Toolshim", "Timeout", "API key", ""], rows)])
-        return ui.render(sess, "Models", body, "/models")
+        return ui.render(sess, "Models", body, P_MODELS)
 
     @ui.get("/models/new")
     def model_new(req, sess):
@@ -182,7 +185,7 @@ def register(ui) -> None:  # ui: web.ui.WebUI
     def model_edit(req, sess):
         row = ui.db.get_model(req.query.get("alias", ""))
         if row is None:
-            return ui.error(404, "No such model.")
+            return ui.error(404, _NO_SUCH_MODEL)
         values = row_to_form(row, ui.db.list_providers())
         if not values["provider"]:
             sess.flash("error", f"The provider of this model ('{row['provider'].partition('/')[0]}') is not in the "
@@ -240,21 +243,21 @@ def register(ui) -> None:  # ui: web.ui.WebUI
                                         max_num_fields=100).get("role", [])}
             return form_page(sess, values, ui.db.get_model(alias) is None, 400)
         sess.flash("ok", f"Model {alias} {'added' if created else 'saved'}.")
-        return redirect("/models")
+        return redirect(P_MODELS)
 
     @ui.post("/models/toggle")
     def model_toggle(req, sess, form):
         row = ui.db.get_model(form.get("alias", ""))
         if row is None:
-            sess.flash("error", "No such model.")
+            sess.flash("error", _NO_SUCH_MODEL)
         else:
             ui.db.set_enabled(row["alias"], not row["enabled"])
             sess.flash("ok", f"Model {row['alias']} {'disabled' if row['enabled'] else 'enabled'}.")
-        return redirect("/models")
+        return redirect(P_MODELS)
 
     @ui.post("/models/delete")
     def model_delete(req, sess, form):
         alias = form.get("alias", "")
         deleted = ui.db.delete_model(alias)
-        sess.flash("ok" if deleted else "error", f"Model {alias} deleted." if deleted else "No such model.")
-        return redirect("/models")
+        sess.flash("ok" if deleted else "error", f"Model {alias} deleted." if deleted else _NO_SUCH_MODEL)
+        return redirect(P_MODELS)

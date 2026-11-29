@@ -59,6 +59,6 @@ def probe(base_url: str, key: str | None, timeout: float = 15.0) -> dict[str, An
             mid = item.get("id") if isinstance(item, dict) else None
             if isinstance(mid, str) and mid and len(ids) < MAX_MODELS:
                 ids.append(mid)
-    except (ValueError, UnicodeDecodeError):
+    except ValueError:  # includes UnicodeDecodeError
         pass  # it answered: alive, but no model list
     return {"ok": True, "ms": ms, "status": "ok", "error": None, "upstream_models": ids}

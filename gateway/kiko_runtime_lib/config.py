@@ -330,7 +330,7 @@ class Resolved:
                 f"logs {self.log_file or self.log_dir})")
 
     def replace(self, **kw: Any) -> Resolved:
-        return dataclasses.replace(self, **kw)
+        return dataclasses.replace(self, **kw)  # NOSONAR returns Resolved (dataclasses.replace keeps the type)
 
 
 def build_parser(prog: str = "kiko") -> argparse.ArgumentParser:

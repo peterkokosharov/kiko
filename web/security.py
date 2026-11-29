@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """Passwords, sessions, CSRF and the browser-facing checks (Host, Origin) of the web UI."""
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ def parse_form(req: kserver.Request) -> dict[str, str]:
         raise kserver.HTTPError(415, message="form post expected", headers=SEC_HEADERS)
     try:
         pairs = parse_qs(req.body.decode("utf-8"), keep_blank_values=True, max_num_fields=100)
-    except (UnicodeDecodeError, ValueError):
+    except ValueError:  # includes UnicodeDecodeError
         raise kserver.HTTPError(400, message="bad form", headers=SEC_HEADERS) from None
     return {k: v[0] for k, v in pairs.items()}
 

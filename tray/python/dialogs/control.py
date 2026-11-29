@@ -1,5 +1,5 @@
 # Author: Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-sonnet-4-6
+# AI models: claude-sonnet-4-6, claude-opus-5-5
 """tray/dialogs/control.py — start/stop/restart action logic."""
 from dataclasses import dataclass
 
@@ -24,7 +24,7 @@ def start_kiko(settings: Settings, control: KikoControl) -> ControlResult:
         return ControlResult(success=False, message=str(exc))
 
 
-def stop_kiko(settings: Settings, control: KikoControl) -> ControlResult:
+def stop_kiko(settings: Settings, control: KikoControl) -> ControlResult:  # NOSONAR same signature as start_kiko
     """Stop kiko; return ControlResult with outcome."""
     try:
         control.stop()

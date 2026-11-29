@@ -97,7 +97,7 @@ SCRUB_NAMES = frozenset({
     "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GH_TOKEN", "GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN",
     "CLAUDE_CONFIG_DIR",  # set again by kiko from the backend's config_dir (or left out: the CLI's default)
 })
-SCRUB_PREFIXES = ("OPENAI_", "CLAUDE_CODE_USE_")  # OPENAI_API_KEY / OPENAI_BASE_URL / ...; Bedrock, Vertex, Foundry
+SCRUB_PREFIXES = ("OPENAI_", "CLAUDE_CODE_USE_")  # e.g. OPENAI_API_KEY and OPENAI_BASE_URL; Bedrock, Vertex, Foundry
 
 
 def _is_secret(name: str) -> bool:

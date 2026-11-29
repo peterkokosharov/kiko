@@ -11,6 +11,8 @@ import sys
 import zipfile
 from pathlib import Path
 
+_README = "README.txt"
+
 ROOT = Path(__file__).parent
 DIST = ROOT / "dist"
 RELEASES = ROOT / "releases"
@@ -81,12 +83,12 @@ def mode_release() -> None:
     print(f"       {wheel.name}")
 
     print("[2/4] Writing README...")
-    (DIST / "README.txt").write_text(README, encoding="utf-8")
+    (DIST / _README).write_text(README, encoding="utf-8")
 
     print(f"[3/4] Packing {ZIP_NAME}...")
     with zipfile.ZipFile(DIST / ZIP_NAME, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.write(wheel, wheel.name)
-        zf.write(DIST / "README.txt", "README.txt")
+        zf.write(DIST / _README, _README)
 
     import shutil
     shutil.copy2(DIST / ZIP_NAME, RELEASES / ZIP_NAME)

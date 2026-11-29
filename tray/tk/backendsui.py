@@ -16,6 +16,8 @@ from typing import Any, Callable
 from . import backendsview as bv
 from . import client
 
+_ALL = "(all)"
+
 
 def _tree(parent: tk.Misc, cols: tuple[str, ...], widths: dict[str, int]) -> ttk.Treeview:
     t = ttk.Treeview(parent, columns=cols, show="headings", height=12, selectmode="browse")
@@ -40,8 +42,8 @@ class ModelsPanel(ttk.Frame):
         self.search.trace_add("write", lambda *_: self.refill())
         ttk.Entry(bar, textvariable=self.search, width=18).pack(side="left", padx=4)
         ttk.Label(bar, text="Backend").pack(side="left")
-        self.backend = tk.StringVar(value="(all)")
-        self.combo = ttk.Combobox(bar, textvariable=self.backend, state="readonly", width=16, values=["(all)"])
+        self.backend = tk.StringVar(value=_ALL)
+        self.combo = ttk.Combobox(bar, textvariable=self.backend, state="readonly", width=16, values=[_ALL])
         self.combo.pack(side="left", padx=4)
         self.combo.bind("<<ComboboxSelected>>", lambda _e: self.refill())
         for text, cmd in (("Add", self.add), ("Edit", self.edit), ("Delete", self.delete), ("Ping", self.ping)):
@@ -57,13 +59,13 @@ class ModelsPanel(ttk.Frame):
         if models == self.models and backends == self.backends:
             return
         self.models, self.backends = models, backends
-        self.combo.configure(values=["(all)"] + bv.backend_names(backends))
+        self.combo.configure(values=[_ALL] + bv.backend_names(backends))
         self.refill()
 
     def refill(self) -> None:
         keep = self.selected()
         b = self.backend.get()
-        rows = bv.filter_rows(bv.model_rows(self.models), self.search.get(), "" if b == "(all)" else b)
+        rows = bv.filter_rows(bv.model_rows(self.models), self.search.get(), "" if b == _ALL else b)
         self.tree.delete(*self.tree.get_children())
         for r in rows:
             iid = self.tree.insert("", "end", values=r, tags=("bad",) if r[2].startswith("down") else ())

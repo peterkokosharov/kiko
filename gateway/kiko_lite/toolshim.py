@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """Toolshim: turn a tool call that a weak model wrote as TEXT into a real Anthropic ``tool_use`` block.
 
 Free models (Nemotron, some Mistral / Llama ...) often answer with the call in the text instead of the structured
@@ -33,7 +33,8 @@ from kikolib import server
 MAX_BUFFER = server.DEFAULT_MAX_BODY  # streamed text buffered per response; above it the answer passes through
 _MARKER = re.compile(r"<tool_call>|<TOOLCALL>|\[TOOL_CALLS\]|<\|python_tag\|>")
 _CLOSE = {"<tool_call>": "</tool_call>", "<TOOLCALL>": "</TOOLCALL>"}
-_FENCE = re.compile(r"\A```(?:json|JSON)?[ \t]*\r?\n?(.*?)\r?\n?```\Z", re.DOTALL)
+# NOSONAR below: anchored at \A and \Z, one pass over one model answer
+_FENCE = re.compile(r"\A```(?:json|JSON)?[ \t]*\r?\n?(.*?)\r?\n?```\Z", re.DOTALL)  # NOSONAR
 _DEC = json.JSONDecoder()
 
 

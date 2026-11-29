@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """Billing summary, request log (with an optional live view) and the text log of stored responses."""
 
 from __future__ import annotations
@@ -13,6 +13,8 @@ from urllib.parse import quote
 from . import render as r
 from .security import COOKIE, SEC_HEADERS, cookie_value
 from .ui import Response, int_arg
+
+P_RESPONSES = "/responses"
 
 LOG_COLS = "id, model, tokens_in, tokens_out, cost_usd, ts, route, attempts, latency_ms, upstream_model, error"
 PREVIEW = 160  # characters of the prompt / answer shown per row of the Text log
@@ -97,7 +99,7 @@ def register(ui) -> None:  # ui: web.ui.WebUI
         token = cookie_value(req, COOKIE)
         return Response(log_stream(ui.db, alive=lambda: ui.auth.valid(token)), 200, SEC_HEADERS, "text/event-stream")
 
-    @ui.get("/responses")
+    @ui.get(P_RESPONSES)
     def responses(req, sess):
         limit = int_arg(req.query, "limit", 30, 1, 200)
         offset = int_arg(req.query, "offset", 0, 0, 10**9)
@@ -111,8 +113,8 @@ def register(ui) -> None:  # ui: web.ui.WebUI
                           r.tag("pre", preview(response_text(x["output_json"]))),
                           r.link("Open", "/responses/" + quote(x["id"], safe=""))] for x in rows])
         return ui.render(sess, "Text log (stored requests and answers)",
-                         r.join([table, r.pager("/responses", offset, limit, _count(ui.db, "responses"))]),
-                         "/responses")
+                         r.join([table, r.pager(P_RESPONSES, offset, limit, _count(ui.db, "responses"))]),
+                         P_RESPONSES)
 
     @ui.get("/responses/{id}")
     def response_detail(req, sess):
@@ -127,11 +129,11 @@ def register(ui) -> None:  # ui: web.ui.WebUI
                  ("Upstream", x["upstream_model"]), ("Status", status_of(x)), ("Tokens in", x["tokens_in"]),
                  ("Tokens out", x["tokens_out"]), ("Latency ms", x["latency_ms"])]
         body = r.join([
-            r.tag("p", r.link("Back to the Text log", "/responses")),
+            r.tag("p", r.link("Back to the Text log", P_RESPONSES)),
             r.table(["Field", "Value"], [[k, v] for k, v in facts if v not in (None, "")]),
             r.tag("h2", "Prompt"), r.tag("pre", request_text(x["input_json"])),
             r.tag("h2", "Answer"), r.tag("pre", response_text(x["output_json"]))])
-        return ui.render(sess, "Stored request", body, "/responses")
+        return ui.render(sess, "Stored request", body, P_RESPONSES)
 
 
 def _load(text: str):

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-sonnet-5-5
+# AI models: claude-sonnet-5-5, claude-opus-5-5
 """Key and ping columns of the "Edit models" tab (no Tk): text for the cells, the key_ref dialog rules and the
 ping result lines. Data = ``GET /kiko/v1/models`` (key_ref, key_present, key_hint, last_ping_*); never a key value."""
 from __future__ import annotations
@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any
 
 SOURCES = ("bare", "env", "keystore", "dotenv")  # bare = NAME alone: env, then keystore, then .env
-NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")  # NOSONAR ASCII on purpose: Python's \w and \d also match non-ASCII letters and digits
 
 
 def key_cell(m: dict[str, Any]) -> tuple[str, str, str]:

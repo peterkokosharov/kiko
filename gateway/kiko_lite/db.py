@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 # AI models: claude-opus-5-5
 """SQLite store shared with kiko-full: the SAME file (default ``~/.kiko/kiko.db``) and the same three tables.
 
@@ -59,6 +59,16 @@ from kikolib import config as kconfig
 from kikolib import posix
 
 from .backends import FIELDS as _BACKEND_FIELDS
+
+_RO_SUFFIX = "?mode=ro"
+
+_SQL_INSERT_CLASS = "INSERT OR IGNORE INTO model_classes(name, keyword, role, sort) VALUES(?,?,?,?)"
+_SQL_CLASS_KEYWORDS = "SELECT name, keyword FROM model_classes"
+_SQL_MAX_CLASS_SORT = "SELECT COALESCE(MAX(sort), 0) FROM model_classes"
+_SQL_SET_MODEL_CLASS = "UPDATE models SET model_class=? WHERE id=?"
+_SQL_SET_KEY_REF = "UPDATE models SET key_ref=? WHERE id=?"
+_SQL_MODEL_CLASS_BY_ALIAS = "SELECT id, model_class FROM models WHERE alias=?"
+_SQL_USER_VERSION = "PRAGMA user_version"
 
 SCHEMA_VERSION = 13
 # Per-model "thinking" switch for OpenAI-compatible upstreams (NULL in the column = default = send nothing):
@@ -339,10 +349,10 @@ def ro_uri(path: str | os.PathLike[str]) -> str:
             posix = "//" + posix[4:]
     quoted = quote(posix, safe="/:")
     if posix.startswith("//"):  # UNC: empty authority, then the //server/share path
-        return "file:" + "//" + quoted + "?mode=ro"
+        return "file:" + "//" + quoted + _RO_SUFFIX
     if len(posix) > 1 and posix[1] == ":":  # drive letter
-        return "file:///" + quoted + "?mode=ro"
-    return "file://" + quoted + "?mode=ro"
+        return "file:///" + quoted + _RO_SUFFIX
+    return "file://" + quoted + _RO_SUFFIX
 
 
 def now_iso() -> str:
@@ -431,7 +441,7 @@ class Database:
 
     @staticmethod
     def _migrate(con: sqlite3.Connection) -> None:
-        if con.execute("PRAGMA user_version").fetchone()[0] >= SCHEMA_VERSION:
+        if con.execute(_SQL_USER_VERSION).fetchone()[0] >= SCHEMA_VERSION:
             have = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='index'")}
             if not {"billing_request_id", "responses_created_at"} <= have:
                 try:
@@ -468,22 +478,22 @@ class Database:
         # insert (the second waits for the busy timeout, re-reads user_version and finds nothing to do).
         con.execute("BEGIN IMMEDIATE")
         try:
-            version = con.execute("PRAGMA user_version").fetchone()[0]
+            version = con.execute(_SQL_USER_VERSION).fetchone()[0]
             if version >= SCHEMA_VERSION:
                 con.rollback()
                 return
             if version < 2:  # the four kiko-full classes, seeded once
-                con.executemany("INSERT OR IGNORE INTO model_classes(name, keyword, role, sort) VALUES(?,?,?,?)",
+                con.executemany(_SQL_INSERT_CLASS,
                                 _CLASSES_V2)
             if version < 3:  # the planned classes, added once; a class deleted later is not re-added
-                have = [(n, k.lower()) for n, k in con.execute("SELECT name, keyword FROM model_classes")]
-                top = con.execute("SELECT COALESCE(MAX(sort), 0) FROM model_classes").fetchone()[0]
+                have = [(n, k.lower()) for n, k in con.execute(_SQL_CLASS_KEYWORDS)]
+                top = con.execute(_SQL_MAX_CLASS_SORT).fetchone()[0]
                 base = max(c[3] for c in _CLASSES_V2)
                 for name, keyword, role, sort in _CLASSES_V3:
                     if any(n == name or k in keyword or keyword in k for n, k in have):
                         continue  # the user already has this name or an overlapping keyword: leave theirs alone
                     # after every class that exists now (the owner's own too), in the order of the table
-                    con.execute("INSERT OR IGNORE INTO model_classes(name, keyword, role, sort) VALUES(?,?,?,?)",
+                    con.execute(_SQL_INSERT_CLASS,
                                 (name, keyword, role, int(top) + sort - base))
                     have.append((name, keyword))
             if version < 4:  # the supported providers, seeded once; one deleted later is not re-added
@@ -496,7 +506,7 @@ class Database:
                 from .resolver import valid_key_name  # late: resolver imports this module
                 for mid, name in con.execute("SELECT id, api_key_env FROM models WHERE key_ref IS NULL").fetchall():
                     if valid_key_name(name) and len(name) <= 64:
-                        con.execute("UPDATE models SET key_ref=? WHERE id=?", (name, mid))
+                        con.execute(_SQL_SET_KEY_REF, (name, mid))
             if version < 12:  # upstream = OpenAI chat completions only: native Gemini bases -> the compat base
                 Database._migrate_gemini_v12(con)
             if version < 13:  # backends (only additions; v12 code ignores the new table and columns)
@@ -655,10 +665,10 @@ class Database:
         from .resolver import valid_key_name
         record: dict[str, Any] = {"backends": [], "models": [], "skipped_providers": []}
         name, keyword, role = B.REVIEWER
-        have = [(n, k.lower()) for n, k in con.execute("SELECT name, keyword FROM model_classes")]
+        have = [(n, k.lower()) for n, k in con.execute(_SQL_CLASS_KEYWORDS)]
         if not any(n == name or k in keyword or keyword in k for n, k in have):
-            top = con.execute("SELECT COALESCE(MAX(sort), 0) FROM model_classes").fetchone()[0]
-            con.execute("INSERT OR IGNORE INTO model_classes(name, keyword, role, sort) VALUES(?,?,?,?)",
+            top = con.execute(_SQL_MAX_CLASS_SORT).fetchone()[0]
+            con.execute(_SQL_INSERT_CLASS,
                         (name, keyword, role, int(top) + 10))
             record["class"] = name
         names = Database._backend_names(con)
@@ -834,8 +844,10 @@ class Database:
                 if not backend or not upstream:
                     raise B.BackendRuleError("bad_request", "backend and upstream_model are both needed")
                 b = self._backend_for_model(con, backend, upstream)
-                ref_in = fields["key_ref"] if "key_ref" in fields else (
-                    cur.get("key_ref") if not retarget else None)
+                if "key_ref" in fields:
+                    ref_in = fields["key_ref"]
+                else:
+                    ref_in = None if retarget else cur.get("key_ref")
                 provider, base, key_name, ref = self._model_key(b, upstream, ref_in)
                 con.execute("UPDATE models SET provider=?, api_base=?, api_key_env=?, key_ref=?, backend=?,"
                             " upstream_model=? WHERE id=?", (provider, base, key_name, ref, backend, upstream,
@@ -868,7 +880,7 @@ class Database:
                 wanted = self._check_roles(known, fields["roles"])
                 primary = cur["model_class"] if cur["model_class"] in wanted else wanted[0]
                 wanted = [primary] + [r for r in wanted if r != primary]
-                con.execute("UPDATE models SET model_class=? WHERE id=?", (primary, cur["id"]))
+                con.execute(_SQL_SET_MODEL_CLASS, (primary, cur["id"]))
                 self._store_roles(con, int(cur["id"]), wanted)
         return new_alias
 
@@ -914,7 +926,7 @@ class Database:
 
     def schema_version(self) -> int:
         with self._read() as con:
-            return int(con.execute("PRAGMA user_version").fetchone()[0])
+            return int(con.execute(_SQL_USER_VERSION).fetchone()[0])
 
     # -- model classes --
     def classes(self) -> list[dict[str, Any]]:
@@ -949,7 +961,7 @@ class Database:
         if len(keyword or "") < 3 or keyword != keyword.lower() or keyword != keyword.strip() or len(keyword) > 64:
             raise ValueError("keyword must be lower-case text of 3 to 64 characters")
         with self._write() as con:
-            for n, k in con.execute("SELECT name, keyword FROM model_classes"):
+            for n, k in con.execute(_SQL_CLASS_KEYWORDS):
                 if n == name:
                     raise ValueError(f"class {name} already exists")
                 if k == keyword:
@@ -957,7 +969,7 @@ class Database:
                 if k.lower() in keyword or keyword in k.lower():  # detection is a first-substring-match
                     raise ValueError(f"keyword '{keyword}' overlaps keyword '{k}' of class {n} "
                                      "(one contains the other, so one class would hide the other)")
-            top = con.execute("SELECT COALESCE(MAX(sort), 0) FROM model_classes").fetchone()[0]
+            top = con.execute(_SQL_MAX_CLASS_SORT).fetchone()[0]
             con.execute("INSERT INTO model_classes(name, keyword, role, sort) VALUES(?,?,?,?)",
                         (name, keyword, role or "", int(top) + 10))
 
@@ -1077,7 +1089,7 @@ class Database:
         with self._write() as con:
             known = [c["name"] for c in self._classes_in(con)]
             wanted = self._check_roles(known, roles)
-            row = con.execute("SELECT id, model_class FROM models WHERE alias=?", (alias,)).fetchone()
+            row = con.execute(_SQL_MODEL_CLASS_BY_ALIAS, (alias,)).fetchone()
             if row is None:
                 return False
             if primary is not None:
@@ -1087,7 +1099,7 @@ class Database:
             else:
                 primary = row["model_class"] if row["model_class"] in wanted else wanted[0]
             wanted = [primary] + [r for r in wanted if r != primary]
-            con.execute("UPDATE models SET model_class=? WHERE id=?", (primary, row["id"]))
+            con.execute(_SQL_SET_MODEL_CLASS, (primary, row["id"]))
             self._store_roles(con, int(row["id"]), wanted)
             return True
 
@@ -1153,7 +1165,7 @@ class Database:
             raise ValueError(f"model class must be one of {', '.join(known)}")
         wanted = None if roles is None else self._check_roles(known, roles)
         self._check_alias(con, alias)
-        old = con.execute("SELECT id, model_class FROM models WHERE alias=?", (alias,)).fetchone()
+        old = con.execute(_SQL_MODEL_CLASS_BY_ALIAS, (alias,)).fetchone()
         existed = old is not None
         old_roles = [r[0] for r in con.execute("SELECT class_name FROM model_roles WHERE model_id=?",
                                                (old["id"],))] if existed else []
@@ -1190,11 +1202,11 @@ class Database:
             final = []
         self._store_roles(con, mid, [cls] + [r for r in final if r != cls])
         if key_ref is not None:
-            con.execute("UPDATE models SET key_ref=? WHERE id=?", (key_ref, mid))
+            con.execute(_SQL_SET_KEY_REF, (key_ref, mid))
         elif not existed:
             from .resolver import valid_key_name  # late: resolver imports this module
             if valid_key_name(api_key_env) and len(api_key_env) <= 64:
-                con.execute("UPDATE models SET key_ref=? WHERE id=?", (api_key_env, mid))
+                con.execute(_SQL_SET_KEY_REF, (api_key_env, mid))
         if self._has_table(con, "backends"):
             if backend is not None:
                 con.execute("UPDATE models SET backend=?, upstream_model=?, confidential_ok=? WHERE id=?",
@@ -1285,12 +1297,12 @@ class Database:
         """Move a model to another PRIMARY class (its old primary role is replaced, other roles stay). True if the
         row exists (the caller validates the class name)."""
         with self._write() as con:
-            row = con.execute("SELECT id, model_class FROM models WHERE alias=?", (alias,)).fetchone()
+            row = con.execute(_SQL_MODEL_CLASS_BY_ALIAS, (alias,)).fetchone()
             if row is None:
                 return False
             keep = [r[0] for r in con.execute("SELECT class_name FROM model_roles WHERE model_id=?", (row["id"],))
                     if r[0] != row["model_class"]]
-            con.execute("UPDATE models SET model_class=? WHERE id=?", (model_class, row["id"]))
+            con.execute(_SQL_SET_MODEL_CLASS, (model_class, row["id"]))
             self._store_roles(con, int(row["id"]), [model_class] + [r for r in keep if r != model_class])
             return True
 

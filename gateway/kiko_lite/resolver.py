@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 # AI models: claude-opus-5-5
 """DB-backed model resolution, billing writer and monthly cap for kiko-lite.
 
@@ -40,7 +40,7 @@ from .health import HealthProber
 logger = logging.getLogger("kiko_lite.resolver")
 
 TTL = 2.0
-_KEY_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}\Z")
+_KEY_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}\Z")  # NOSONAR ASCII on purpose: Python's \w and \d also match non-ASCII letters and digits
 # Start of well-known API key formats: a "name" that begins like this is a key VALUE.
 _KEY_PREFIXES = ("gsk_", "AIza", "sk-", "sk_", "nvapi-", "xai-", "pplx-", "hf_", "ghp_", "AKIA")
 HIDDEN = "<invalid name, value hidden>"
@@ -360,7 +360,7 @@ class Catalog:
             except Exception:
                 if self._snap is None:
                     raise
-                logger.error("DB read failed, using the previous snapshot", exc_info=True)
+                logger.exception("DB read failed, using the previous snapshot")
             self._expires = self._clock() + self.ttl
             return self._snap
 
@@ -756,7 +756,7 @@ class AsyncWriter:
         try:
             self.writer(res)
         except Exception:
-            logger.error("log writer failed", exc_info=True)
+            logger.exception("log writer failed")
 
     def __call__(self, res: lite.RequestResult) -> None:
         if self.thread is None:  # a cheap peek (not started: inline); the real decision is made under the lock

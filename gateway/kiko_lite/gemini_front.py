@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: OpenCode Big Pickle
+# LLM: OpenCode Big Pickle, claude-opus-5-5
 # AI models: claude-opus-5-5
 """Gemini API FRONT of kiko-lite: ``/v1beta/models/{model}:generateContent`` and ``:streamGenerateContent``.
 
@@ -51,7 +51,7 @@ class GeminiRequestError(ValueError):
         self.message = message
 
 
-def error_body(typ: str, message: str, param: str | None = None) -> dict:
+def error_body(typ: str, message: str, param: str | None = None) -> dict:  # NOSONAR same signature as the other fronts
     """Gemini-shaped error from an Anthropic error type."""
     code, status = _ERRORS.get(typ, ("500", "INTERNAL"))
     return {"error": {"code": code, "message": message, "status": status}}
@@ -119,7 +119,7 @@ def _tools(raw: Any) -> list[dict]:
     return out
 
 
-def _part_blocks(parts: Any, role: str, ids: dict[str, str], where: str) -> list[dict]:
+def _part_blocks(parts: Any, ids: dict[str, str], where: str) -> list[dict]:
     if parts is None:
         return []
     if not isinstance(parts, list):
@@ -157,7 +157,6 @@ def _part_blocks(parts: Any, role: str, ids: dict[str, str], where: str) -> list
             resp = fr.get("response")
             text = json.dumps(resp, ensure_ascii=False) if not isinstance(resp, str) else resp
             blocks.append({"type": "tool_result", "tool_use_id": tid, "content": text})
-            continue
         # thought parts, fileData, executableCode ...: nothing we can carry to the upstream
     return blocks
 
@@ -191,7 +190,7 @@ def convert_request(body: Any, model: str, stream: bool) -> tuple[dict, dict]:
         if not isinstance(item, dict):
             raise GeminiRequestError(f"contents.{i}: must be an object")
         r = "assistant" if item.get("role") == "model" else "user"
-        blocks = _part_blocks(item.get("parts"), r, ids, f"contents.{i}")
+        blocks = _part_blocks(item.get("parts"), ids, f"contents.{i}")
         if r != role:
             flush()
             role = r

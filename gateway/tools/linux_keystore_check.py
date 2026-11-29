@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """Live probe for the Linux backends of kikolib/keystore.py (secret-tool, kwallet, dcop).
 
 Usage, from the repo / bundle root, nothing to install (stdlib only, Python 3.11+):
@@ -351,7 +351,7 @@ def run_backend(backend: str, keep: bool) -> dict[str, Any]:
 # --- dcop diagnostics -----------------------------------------------------------------------
 
 _EXPECT = {"open": 2, "readPassword": 3, "writePassword": 4, "removeEntry": 3, "close": 2}
-_SIG = re.compile(r"^\s*(?P<ret>[\w:<>*&\s]+?)\s+(?P<m>\w+)\((?P<args>[^)]*)\)", re.M)
+_SIG = re.compile(r"^\s*(?P<ret>[\w:<>*&\s]+?)\s+(?P<m>\w+)\((?P<args>[^)]*)\)", re.M)  # NOSONAR small trusted header file
 
 
 def analyze_signatures(text: str) -> dict[str, Any]:
@@ -378,7 +378,10 @@ def dcop_diagnostics() -> dict[str, Any]:
     def do(args: list[str]) -> dict[str, Any]:
         r = run_cmd(args)
         diag["commands"].append(r)
-        state = "TIMEOUT" if r["timeout"] else (f"error {r['error']}" if r["error"] else f"rc={r['rc']}")
+        if r["timeout"]:
+            state = "TIMEOUT"
+        else:
+            state = f"error {r['error']}" if r["error"] else f"rc={r['rc']}"
         say(f"  $ {r['cmd']}   -> {state}")
         for line in (r["out"] + (("\n[stderr] " + r["err"]) if r["err"].strip() else "")).strip().splitlines()[:60]:
             say(f"      {line}")

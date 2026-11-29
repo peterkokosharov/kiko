@@ -226,7 +226,7 @@ def normalise(name: str, fields: Mapping[str, Any], current: Mapping[str, Any] |
             from .resolver import _host_provider
             try:
                 same_host = bool(base) and _host_provider(base) == ptype
-            except (MappingError, ValueError):
+            except ValueError:  # includes MappingError
                 same_host = False
             if base and base.rstrip("/") != default.rstrip("/") and not same_host:
                 raise BackendRuleError("bad_url", f"kiko fixes the base of {ptype}; leave base_url empty")
@@ -248,7 +248,7 @@ def normalise(name: str, fields: Mapping[str, Any], current: Mapping[str, Any] |
         row["base_url"] = base
     try:
         check_api_base(row["base_url"])
-    except (MappingError, ValueError) as e:
+    except ValueError as e:  # includes MappingError
         raise BackendRuleError("bad_url", str(e)) from None
     row["quirks"] = row.get("quirks") or default_quirks(kind, row.get("provider_type"))
     if row["quirks"] != "custom":

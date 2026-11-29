@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """The web UI core: routing helpers (login, CSRF), responses with security headers, login/logout, static files."""
 
 from __future__ import annotations
@@ -17,6 +17,8 @@ from kikolib import server as kserver
 from . import render as r
 from .security import (COOKIE, DEFAULT_PASSWORD, LOGIN_COOKIE, MAX_FORM, SEC_HEADERS, Auth, Session, host_allowed, origin_ok,
                        parse_form, set_cookie)
+
+P_LOGIN = "/login"
 
 logger = logging.getLogger("kiko.web")
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -93,7 +95,7 @@ class WebUI:
             def handler(req: kserver.Request) -> Any:
                 sess = self.auth.get(req)
                 if not sess:
-                    return redirect("/login")
+                    return redirect(P_LOGIN)
                 return self._forced_password(req, sess) or self._run(fn, req, sess)
             self.route("GET", path)(handler)
             return fn
@@ -105,7 +107,7 @@ class WebUI:
             def handler(req: kserver.Request) -> Any:
                 sess = self.auth.get(req)
                 if not sess:
-                    return redirect("/login")
+                    return redirect(P_LOGIN)
                 forced = self._forced_password(req, sess)
                 if forced:
                     return forced
@@ -128,7 +130,7 @@ class WebUI:
         try:
             return fn(req, *args)
         except Exception:
-            logger.error("error in %s %s", req.method, req.path, exc_info=True)
+            logger.exception("error in %s %s", req.method, req.path)
             return self.error(500, "Internal error; see the server log.")
 
     # --- login / logout / static ---
@@ -136,7 +138,7 @@ class WebUI:
         nonce = secrets.token_urlsafe(16)
         body = r.join([
             r.tag("p", error, class_="flash error") if error else "",
-            r.form("/login", self.auth.login_token(nonce),
+            r.form(P_LOGIN, self.auth.login_token(nonce),
                    r.field("Admin password", "password", kind="password", required=True, autofocus=True,
                            autocomplete="current-password"),
                    r.button("Log in")),
@@ -161,7 +163,7 @@ class WebUI:
 
     def _logout(self, req: kserver.Request, sess: Session, form: dict[str, str]) -> Response:
         self.auth.logout(sess.token)
-        return redirect("/login", {"Set-Cookie": set_cookie(COOKIE, "", 0)})
+        return redirect(P_LOGIN, {"Set-Cookie": set_cookie(COOKIE, "", 0)})
 
     def _static(self, req: kserver.Request) -> Response:
         root = STATIC_DIR.resolve()
@@ -176,8 +178,8 @@ class WebUI:
     def build_app(self) -> kserver.App:
         from . import billing, classes, dashboard, models, providers, settings  # page modules register their routes
         route = self.route
-        route("GET", "/login")(self._login_get)
-        route("POST", "/login")(self._login_post)
+        route("GET", P_LOGIN)(self._login_get)
+        route("POST", P_LOGIN)(self._login_post)
         self.post("/logout")(self._logout)
         route("GET", "/static/{path:path}")(self._static)
         for module in (dashboard, models, providers, classes, billing, settings):

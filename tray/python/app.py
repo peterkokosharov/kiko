@@ -1,5 +1,5 @@
 # Author: Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-sonnet-4-6
+# AI models: claude-sonnet-4-6, claude-opus-5-5
 """tray/app.py — thin GUI layer for kiko-tray (pystray/Pillow imports inside functions)."""
 import os
 import subprocess
@@ -69,13 +69,13 @@ class KikoTray:
 
     # ── menu callbacks ────────────────────────────────────────────────────────
 
-    def _on_start(self, icon) -> None:
+    def _on_start(self, icon) -> None:  # NOSONAR pystray menu callback signature
         try:
             self._control.start(self._settings)
         except FileNotFoundError:
             pass
 
-    def _on_stop(self, icon) -> None:
+    def _on_stop(self, icon) -> None:  # NOSONAR pystray menu callback signature
         self.stop()
 
     def _on_exit(self, icon) -> None:

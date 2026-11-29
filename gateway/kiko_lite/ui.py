@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """Read-only status page of ``serve``: ``GET /ui`` (one self-contained HTML page) and ``GET /ui/api/status`` (JSON).
 
 The JSON has, per model, the alias, provider / model id, class, enabled, the key NAME and WHERE it is found
@@ -35,6 +35,8 @@ from kikolib.server import HTTPError, JsonResponse, Request, StreamResponse
 from . import keys
 from .resolver import MappingError, custom_provider_names, map_row
 
+_NOT_FOUND = "NOT FOUND"
+
 RECENT = 30  # requests shown
 ERROR_CHARS = 120
 KEY_CACHE_SECONDS = 30.0  # the OS key store may be slow: look each key name up at most this often
@@ -45,6 +47,17 @@ def _loopback(req: Request) -> None:
     peer = req.client[0] if req.client else ""
     if host is None or not server._is_loopback(server._host_only(host)) or not server._is_loopback(peer):
         raise HTTPError(403, "permission_error", "the status page is for loopback only")
+
+
+def _model_state(enabled: bool, status: str, where: str, problem: Any) -> str:
+    """Lamp colour: ok = enabled, key found, last health ok; bad = enabled but broken; off = off / not yet known."""
+    if not enabled:
+        return "off"
+    if status == "error" or where == _NOT_FOUND or problem:
+        return "bad"
+    if where in ("checking", "store timeout"):
+        return "off"
+    return "ok" if status == "ok" else "off"
 
 
 def _iso_age(ts: Any) -> str | None:
@@ -68,7 +81,7 @@ class StatusPage:
             where = None
         if where:
             return where
-        return "store timeout" if keystore.timeout_count() > before else "NOT FOUND"
+        return "store timeout" if keystore.timeout_count() > before else _NOT_FOUND
 
     def _refresh(self, names: list[str]) -> None:
         try:
@@ -110,7 +123,7 @@ class StatusPage:
             except MappingError as e:
                 target, problem = str(r.get("provider") or ""), str(e)[:ERROR_CHARS]
             name = str(r.get("api_key_env") or "")
-            where = self.key_where(name) if name else "NOT FOUND"
+            where = self.key_where(name) if name else _NOT_FOUND
             status = r.get("status") or "unknown"
             out.append({"alias": r["alias"], "target": target, "class": r.get("model_class"),
                         "roles": r.get("roles") or [r.get("model_class")],
@@ -119,10 +132,7 @@ class StatusPage:
                         "max_output": r.get("max_output"), "key_name": name, "key_found": where,
                         "health": status, "last_check": _iso_age(r.get("last_check")), "mapping_error": problem,
                         # green: enabled, key found, last health ok; red: enabled but broken; grey: off / not yet known
-                        "state": ("off" if not r.get("enabled") else
-                                  "bad" if status == "error" or where == "NOT FOUND" or problem else
-                                  "off" if where in ("checking", "store timeout") else
-                                  "ok" if status == "ok" else "off")})
+                        "state": _model_state(bool(r.get("enabled")), status, where, problem)})
         return out
 
     def requests(self) -> list[dict[str, Any]]:

@@ -142,7 +142,9 @@ def backend_rows(backends: list[dict[str, Any]]) -> list[tuple[str, ...]]:
         else:
             base = re.sub(r"^https?://", "", base)[:40]
         prof = (b.get("profile") or "-") + ("" if b.get("confidential_ok", True) else " !c")
-        managed = ("auto" if b.get("autostart") else "yes") if b.get("managed") else "-"
+        managed = "-"
+        if b.get("managed"):
+            managed = "auto" if b.get("autostart") else "yes"
         st = b.get("status") or "-"
         if st != "ok" and b.get("status_error"):
             st = f"{st}: {b['status_error']}"[:60]
@@ -169,7 +171,10 @@ def backend_body(values: dict[str, Any], original: dict[str, Any] | None = None)
     body: dict[str, Any] = {}
     for k in ("kind", "base_url", "key_ref", "profile", "launcher", "port", "note"):
         x = v.get(k)
-        x = None if x in ("", None) else (int(x) if k == "port" else x)
+        if x in ("", None):
+            x = None
+        elif k == "port":
+            x = int(x)
         if original is None or x != original.get(k):
             if original is None and x is None:
                 continue

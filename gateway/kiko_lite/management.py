@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 # AI models: claude-opus-5-5
 """Loopback management API of kiko-lite: ``/kiko/v1/*`` for the native tray (docs/API-CONTRACT.md).
 
@@ -28,13 +28,16 @@ from . import catalog_xml, doctor, exchange
 from . import keys as key_names
 from .db import now_iso
 
+_MSG_BAD_MODEL_NAME = "invalid model name"
+_MSG_BODY_NOT_OBJECT = "body must be a JSON object"
+
 logger = logging.getLogger("kiko_lite.management")
 TOKEN_FILE = "api-token"  # ~/.kiko/api-token, mode 0600, first line
 TOKEN_ENV = "KIKO_API_TOKEN"
 API_VERSION = 1
 _NAME = re.compile(r"[A-Za-z0-9._:-]+\Z")
 _CLASS = re.compile(r"[A-Z0-9_]+\Z")
-_KEY_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}\Z")
+_KEY_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}\Z")  # NOSONAR ASCII on purpose: Python's \w and \d also match non-ASCII letters and digits
 # Enabling a model waits for its test answer at most this long; below the tk tray's 60 s POST timeout, so the tray
 # never gives up (and shows a failure) while the server may still enable the model.
 ENABLE_PING_TIMEOUT = 40.0
@@ -179,7 +182,10 @@ class ManagementAPI:
             seen[ref] = key_names.key_status(ref, self.env_file)
         st = seen.get(ref) if ref is not None else None
         own = r.get("confidential_ok")
-        conf = bool(own) if own is not None else bool(b.get("confidential_ok", 1)) if b else True
+        if own is not None:
+            conf = bool(own)
+        else:
+            conf = bool(b.get("confidential_ok", 1)) if b else True
         return {"name": r["alias"], "class": r.get("model_class") or "SONNET",
                 "roles": roles, "roles_text": ", ".join(roles),
                 "enabled": bool(r.get("enabled")), "status": r.get("status") or "unknown",
@@ -226,7 +232,7 @@ class ManagementAPI:
         model while the monthly cap is reached (nothing sent, nothing stored)."""
         name = req.params.get("name", "")
         if not _NAME.fullmatch(name):
-            return _err(400, "bad_request", "invalid model name")
+            return _err(400, "bad_request", _MSG_BAD_MODEL_NAME)
         row = self.db.get_model(name)
         if not row:
             return _err(404, "not_found", f"unknown model {name}")
@@ -242,7 +248,7 @@ class ManagementAPI:
         value itself never travels over this API."""
         name = req.params.get("name", "")
         if not _NAME.fullmatch(name):
-            return _err(400, "bad_request", "invalid model name")
+            return _err(400, "bad_request", _MSG_BAD_MODEL_NAME)
         body = req.json()
         try:
             source, profile, key = key_names.parse_key_ref(body.get("key_ref") if isinstance(body, dict) else None)
@@ -321,7 +327,7 @@ class ManagementAPI:
     def set_class(self, req: Request) -> JsonResponse:
         name = req.params.get("name", "")
         if not _NAME.fullmatch(name):
-            return _err(400, "bad_request", "invalid model name")
+            return _err(400, "bad_request", _MSG_BAD_MODEL_NAME)
         body = req.json()
         cls = body.get("class") if isinstance(body, dict) else None
         if not isinstance(cls, str) or not _CLASS.fullmatch(cls):
@@ -338,7 +344,7 @@ class ManagementAPI:
         roles of a model (at least one; the primary is kept when it is still listed, else the first)."""
         name = req.params.get("name", "")
         if not _NAME.fullmatch(name):
-            return _err(400, "bad_request", "invalid model name")
+            return _err(400, "bad_request", _MSG_BAD_MODEL_NAME)
         body = req.json()
         roles = body.get("roles") if isinstance(body, dict) else None
         primary = body.get("primary") if isinstance(body, dict) else None
@@ -362,7 +368,7 @@ class ManagementAPI:
         asks the model for one answer through kiko and is refused (409, with the reason) when it does not answer."""
         name = req.params.get("name", "")
         if not _NAME.fullmatch(name):
-            return _err(400, "bad_request", "invalid model name")
+            return _err(400, "bad_request", _MSG_BAD_MODEL_NAME)
         body = req.json()
         want = body.get("enabled") if isinstance(body, dict) else None
         if not isinstance(want, bool):
@@ -517,7 +523,7 @@ class ManagementAPI:
         name = req.params.get("name", "")
         body = self._body(req)
         if body is None:
-            return _err(400, "bad_request", "body must be a JSON object")
+            return _err(400, "bad_request", _MSG_BODY_NOT_OBJECT)
         try:
             row = self.db.update_backend(name, body, home=self._home())
         except ValueError as e:
@@ -607,7 +613,7 @@ class ManagementAPI:
         context_window?, max_output?}``: added disabled (enabling pings first)."""
         body = self._body(req)
         if body is None:
-            return _err(400, "bad_request", "body must be a JSON object")
+            return _err(400, "bad_request", _MSG_BODY_NOT_OBJECT)
         allowed = {"alias", "backend", "upstream_model", "roles", "key_ref", "confidential_ok", "context_window",
                    "max_output", "priority"}
         bad = sorted(set(body) - allowed)
@@ -628,10 +634,10 @@ class ManagementAPI:
     def update_model(self, req: Request) -> JsonResponse:
         name = req.params.get("name", "")
         if not _NAME.fullmatch(name):
-            return _err(400, "bad_request", "invalid model name")
+            return _err(400, "bad_request", _MSG_BAD_MODEL_NAME)
         body = self._body(req)
         if body is None:
-            return _err(400, "bad_request", "body must be a JSON object")
+            return _err(400, "bad_request", _MSG_BODY_NOT_OBJECT)
         try:
             new = self.db.update_model(name, body)
         except ValueError as e:
@@ -645,7 +651,7 @@ class ManagementAPI:
     def delete_model(self, req: Request) -> JsonResponse:
         name = req.params.get("name", "")
         if not _NAME.fullmatch(name):
-            return _err(400, "bad_request", "invalid model name")
+            return _err(400, "bad_request", _MSG_BAD_MODEL_NAME)
         if not self.db.delete_model(name):
             return _err(404, "not_found", f"unknown model {name}")
         self.on_change()

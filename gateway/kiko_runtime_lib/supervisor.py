@@ -231,7 +231,7 @@ class BackendSupervisor:
         if t is not None:
             t.join(5.0)
         with self._lock:
-            for name, proc in list(self.procs.items()):
+            for name, proc in list(self.procs.items()):  # NOSONAR copy: the loop pops entries
                 try:
                     proc.stop()
                 except Exception:
@@ -279,7 +279,7 @@ class BackendSupervisor:
                 except SupervisorError as e:
                     logger.warning("backend %s not started: %s", b["name"], e)
                 except Exception:
-                    logger.error("backend %s: start failed", b["name"], exc_info=True)
+                    logger.exception("backend %s: start failed", b["name"])
 
     def start_background(self, autostart: bool = True) -> None:
         """The worker thread: autostart once, then a health check every ``interval`` seconds."""

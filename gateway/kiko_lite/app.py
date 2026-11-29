@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus, claude-sonnet-5-5
+# LLM: Anthropic Opus, claude-sonnet-5-5, claude-opus-5-5
 # AI models: claude-opus-5-5
 """kiko-lite app core: Anthropic ``POST /v1/messages`` served by translating to an upstream provider.
 
@@ -682,7 +682,7 @@ class _Gateway:
         try:
             return self.gate() or None
         except Exception:
-            logger.error("gate hook failed (request allowed)", exc_info=True)
+            logger.exception("gate hook failed (request allowed)")
             return None
 
     def _check_gate(self) -> None:
@@ -726,7 +726,7 @@ class _Gateway:
         try:
             self.on_health(pname, ok)
         except Exception:
-            logger.error("health hook failed", exc_info=True)
+            logger.exception("health hook failed")
 
     def _policy_for(self, last: bool) -> retry.RetryPolicy:
         """Full retry policy for the last candidate only; earlier ones fail over at once."""
@@ -854,13 +854,13 @@ class _Gateway:
             raise HTTPError(400, "invalid_request_error", e.message) from None
         return self._messages(body, gemini_front.GeminiStream(model), req.path)
 
-    def gemini_models(self, req: Request) -> JsonResponse:
+    def gemini_models(self, req: Request) -> JsonResponse:  # NOSONAR route handler signature
         listing = getattr(self.resolver, "list_models", None)
         ids = list(listing()) if callable(listing) else []
         return JsonResponse({"models": [
             {"name": f"models/{i}", "displayName": i, "description": "kiko alias"} for i in ids]})
 
-    def models(self, req: Request) -> JsonResponse:
+    def models(self, req: Request) -> JsonResponse:  # NOSONAR route handler signature
         listing = getattr(self.resolver, "list_models", None)
         ids = list(listing()) if callable(listing) else []
         limits = getattr(self.resolver, "model_limits", None)
@@ -878,7 +878,7 @@ class _Gateway:
             data.append(item)
         return JsonResponse({"object": "list", "data": data})
 
-    def litellm_model_info(self, req: Request) -> JsonResponse:
+    def litellm_model_info(self, req: Request) -> JsonResponse:  # NOSONAR route handler signature
         """Model metadata for goose's LiteLLM provider (``GET /model/info``).
 
         It expects ``data[].model_name`` plus an optional ``model_info`` object;
@@ -944,7 +944,7 @@ class _Gateway:
         try:
             self.on_result(res)
         except Exception:
-            logger.error("on_result hook failed", exc_info=True)
+            logger.exception("on_result hook failed")
 
     def _finish(self, res: RequestResult, calls: list[int], t0: float) -> None:
         res.attempts, res.latency = calls[0], time.perf_counter() - t0
@@ -1208,7 +1208,7 @@ class _Gateway:
             # the worker closes the response itself. A normally completed stream is left to the worker, which
             # returns the connection to the pool; abort() is a no-op on an already finished response anyway.
             if not completed:
-                for r in list(holder):
+                for r in list(holder):  # NOSONAR copy: the worker thread may remove from holder
                     r.abort()
             res.status = 200
             if res.response is None:  # finished, or the client went away part-way: what was sent so far

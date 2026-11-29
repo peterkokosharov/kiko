@@ -153,7 +153,7 @@ MAX_FILE_BYTES = 2_000_000
 
 class _Declaration(Exception):
     """Raised by the XML parser on a DOCTYPE / ENTITY declaration."""
-KEY_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}\Z")  # an environment variable NAME (as add-model accepts)
+KEY_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}\Z")  # NOSONAR ASCII env var NAME (\w is Unicode)
 ALIAS = re.compile(r"[A-Za-z0-9._:-]{1,128}\Z")
 CLASS = re.compile(r"[A-Z][A-Z0-9_]{0,31}\Z")
 # Text that is the start of a well-known API key format: a file holding one is refused whole.
@@ -215,7 +215,11 @@ def _num(text: str, what: str, errors: list[str]) -> float | None:
 
 def _bool(text: str | None) -> bool | None:
     t = (text or "").strip().lower()
-    return True if t in ("true", "1") else False if t in ("false", "0") else None
+    if t in ("true", "1"):
+        return True
+    if t in ("false", "0"):
+        return False
+    return None
 
 
 def _scan_values(root: ET.Element, errors: list[str]) -> None:
@@ -278,7 +282,7 @@ def _parse_model(el: ET.Element, classes: Collection[str], custom: Collection[st
             mapped = map_row({"provider": name, "api_base": base, "api_key_env": key}, custom)
             if not lite.valid_model_id(mapped.model_id, str(mapped.entry.get("kind", "openai"))):
                 errors.append("<name>: the model id has characters that are not allowed")
-        except (MappingError, ValueError) as e:
+        except ValueError as e:  # includes MappingError
             errors.append(f"<name>: {e}")
     roles: list[str] = []
     primary = ""
@@ -306,7 +310,7 @@ def _parse_model(el: ET.Element, classes: Collection[str], custom: Collection[st
             errors.append("<roles> needs at least one valid <role> (a model keeps at least one role)")
         if len(marked) > 1:
             errors.append(f"more than one primary role ({', '.join(marked)})")
-        primary = marked[0] if marked else (roles[0] if roles else "")
+        primary = (marked or roles or [""])[0]
     e = Entry(alias, name, key, roles, primary, base, enabled=bool(enabled))
     for tag in ("context", "max_output"):
         if tag in kids and text(tag):
@@ -493,12 +497,13 @@ def upsert_args(c: Change, row: Mapping[str, Any] | None = None) -> dict[str, An
     ``enabled`` and their health status, except a retargeted one (name, key or api_base changed): it is disabled."""
     e = c.entry
     pi, po, pc = _wanted_prices(e, row)
-    return dict(alias=e.alias, provider=e.provider, api_key_env=e.key, api_base=e.api_base,
-                model_class=e.primary, priority=e.priority, price_in=pi, price_out=po, price_cache=pc,
-                enabled=False if c.action == "added" or retargets(c) else None, thinking=e.thinking or "default",
-                timeout=e.timeout if e.timeout is not None else "default", toolshim=e.toolshim or "off",
-                context_window=e.context, max_output=e.max_output, roles=e.roles,
-                display_name=e.display_name or "", key_ref=e.key_ref)
+    return {"alias": e.alias, "provider": e.provider, "api_key_env": e.key, "api_base": e.api_base,
+            "model_class": e.primary, "priority": e.priority, "price_in": pi, "price_out": po, "price_cache": pc,
+            "enabled": False if c.action == "added" or retargets(c) else None,
+            "thinking": e.thinking or "default",
+            "timeout": e.timeout if e.timeout is not None else "default", "toolshim": e.toolshim or "off",
+            "context_window": e.context, "max_output": e.max_output, "roles": e.roles,
+            "display_name": e.display_name or "", "key_ref": e.key_ref}
 
 
 def backup_database(path: Path, tag: str = "import") -> Path:

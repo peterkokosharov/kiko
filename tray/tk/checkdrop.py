@@ -19,6 +19,8 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Callable
 
+_PRESS1 = "<ButtonPress-1>"
+
 MAX_ROWS = 8  # more items than this: the list scrolls
 NO_FOCUS = os.environ.get("KIKO_TK_NO_FOCUS") == "1"  # module flag: open() does not call focus_force
 IDLE_BG, FOCUS_BG = "white", "#fde047"  # field background: normal / focused (yellow)
@@ -70,7 +72,9 @@ def work_area(widget: tk.Misc, x: int, y: int) -> tuple[int, int, int, int]:
 def click_action(open_at_press: bool, had_focus: bool) -> str:
     """What a mouse click on the field does (decided at press time): "close" an open list, "open" the list when the
     field already had focus, else "focus" (the first click only gives focus)."""
-    return "close" if open_at_press else "open" if had_focus else "focus"
+    if open_at_press:
+        return "close"
+    return "open" if had_focus else "focus"
 
 
 class CheckModel:
@@ -122,7 +126,7 @@ class CheckDrop(ttk.Frame):
             self.button.bind(key, self._key_open)
         # A mouse click on the field first activates the main window, so FocusOut may close the list before the
         # button command runs on release; the state at press time decides (else the click would reopen it).
-        self.button.bind("<ButtonPress-1>", lambda _e: self._pressed(), add="+")
+        self.button.bind(_PRESS1, lambda _e: self._pressed(), add="+")
         self.button.bind("<ButtonRelease-1>", self._release, add="+")
         self._press_open: bool | None = None
         self._press_focused = True
@@ -249,7 +253,7 @@ class CheckDrop(ttk.Frame):
         top.bind("<FocusOut>", lambda _e: self.after(60, self._lost_focus))
         for wheel in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             top.bind(wheel, self._wheel)
-        self._bind_id = self.winfo_toplevel().bind("<ButtonPress-1>", self._outside, add="+")
+        self._bind_id = self.winfo_toplevel().bind(_PRESS1, self._outside, add="+")
 
     def _wheel(self, e: tk.Event) -> None:
         if self._canvas is not None:
@@ -301,7 +305,7 @@ class CheckDrop(ttk.Frame):
             return
         try:
             if self._bind_id:
-                self.winfo_toplevel().unbind("<ButtonPress-1>", self._bind_id)
+                self.winfo_toplevel().unbind(_PRESS1, self._bind_id)
         except tk.TclError:
             pass
         self._bind_id = ""

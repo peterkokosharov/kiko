@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 # AI models: claude-opus-5-5
 """``python -m kiko_lite <command>``: serve, import, add-model, list-models, enable/disable/delete-model,
 costs, doctor (plus small helpers: add-alias, delete-alias, set-setting, unset-setting, list-classes, add-class,
@@ -413,10 +413,10 @@ def cmd_add_model(args: argparse.Namespace) -> int:
         return _err(str(e))
     if not lite.valid_model_id(mapped.model_id, str(mapped.entry.get("kind", "openai"))):
         return _err("the model id in --provider has characters that are not allowed")
-    known = prices.lookup(mapped.provider, mapped.model_id)
-    p_in = args.price_in if args.price_in is not None else (known[0] if known else None)
-    p_out = args.price_out if args.price_out is not None else (known[1] if known else None)
-    p_cache = args.price_cache if args.price_cache is not None else (known[2] if known else None)
+    known = prices.lookup(mapped.provider, mapped.model_id) or (None, None, None)  # (in, out, cache)
+    p_in = args.price_in if args.price_in is not None else known[0]
+    p_out = args.price_out if args.price_out is not None else known[1]
+    p_cache = args.price_cache if args.price_cache is not None else known[2]
     db = _open(args, create=True)
     assert db is not None
     roles = [x.strip().upper() for x in (args.role or "").split(",") if x.strip()] if args.role is not None else None
@@ -899,7 +899,9 @@ def _api(args: argparse.Namespace, method: str, path: str, body: Any = None) -> 
     import urllib.error
     import urllib.request
     token = management.token_for(default_path(args.db))
-    data = json.dumps(body if body is not None else {}).encode() if method == "POST" else None
+    data = None
+    if method == "POST":
+        data = json.dumps(body if body is not None else {}).encode()
     req = urllib.request.Request(f"http://127.0.0.1:{kconfig.proxy_port()}{path}", data=data, method=method,
                                  headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -1054,7 +1056,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--toolshim", choices=TOOLSHIM_MODES,
                    help="on = turn a tool call the model wrote as text into a real tool call; off = leave answers "
                         "alone (kept when omitted)")
-    s = add("backends", cmd_backends, "list backends (name, kind, profile, models, status, base)")
+    add("backends", cmd_backends, "list backends (name, kind, profile, models, status, base)")
     s = add("add-backend", cmd_add_backend, "add or update a backend (a routing prefix <backend>/<model>)")
     s.add_argument("name")
     s.add_argument("--from-catalogue", action="store_true", help="start from the catalogue defaults (e.g. "

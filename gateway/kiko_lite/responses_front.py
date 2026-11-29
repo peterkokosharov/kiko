@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """OpenAI Responses FRONT of kiko-lite: ``POST /v1/responses`` (the wire the codex CLI speaks).
 
 Pure functions and one small stream translator, no network, stdlib only; the same design as ``chat_front``: the
@@ -249,8 +249,7 @@ def _call_item(item_id: str, call_id: str, name: str, arguments: str, status: st
             "arguments": arguments}
 
 
-def _response(rid: str, model: str, created: int, status: str, output: list, usage: dict | None = None,
-              stop_reason: Any = None) -> dict:
+def _response(rid: str, model: str, created: int, status: str, output: list, usage: dict | None = None) -> dict:
     r: dict[str, Any] = {"id": rid, "object": "response", "created_at": created, "status": status, "model": model,
                          "output": output, "error": None,
                          "incomplete_details": {"reason": "max_output_tokens"} if status == "incomplete" else None}

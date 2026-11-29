@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Author: Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-sonnet-5-5
+# AI models: claude-sonnet-5-5, claude-opus-5-5
 """Run every test suite that can run on this machine and write test-results.txt.
 
 Usage (from anywhere):  python tools/run_tests.py [--no-venv] [--only NAME[,NAME]] [--out FILE]
@@ -20,6 +20,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+NOT_RUN = "NOT RUN"
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -172,7 +174,7 @@ def parse_ctest(out):
     """(passed, failed) from the ctest summary line, or None when there is none.  Forms seen:
     "100% tests passed, 0 tests failed out of 7" (older ctest, Linux/Windows),
     "100% tests passed out of 7" and "86% tests passed, 1 tests failed out of 7" (CTest 4.x / mixed)."""
-    m = re.search(r"(\d+)% tests passed(?:, (\d+) tests? failed)? out of (\d+)", out)
+    m = re.search(r"(\d+)% tests passed(?:, (\d+) tests? failed)? out of (\d+)", out)  # NOSONAR local ctest output  # NOSONAR local ctest output
     if not m:
         return None
     total = int(m.group(3))
@@ -184,7 +186,7 @@ def suite_ctest():
     r = Result("tray C core (ctest)", "cmake -S tray -B <tmp> -DKT_BUILD_GUI=OFF && cmake --build && ctest")
     cmake, ctest = shutil.which("cmake"), shutil.which("ctest")
     if not cmake or not ctest:
-        r.status, r.note = "NOT RUN", "cmake/ctest not installed"
+        r.status, r.note = NOT_RUN, "cmake/ctest not installed"
         return r
     build = Path(tempfile.mkdtemp(prefix="kiko_ctest_"))
     try:
@@ -192,7 +194,7 @@ def suite_ctest():
                        "-DKT_FETCH_CJSON=OFF"])
         if rc:
             if "No CMAKE_C_COMPILER" in out or "No CMAKE_CXX_COMPILER" in out:
-                r.status, r.note = "NOT RUN", "no C compiler found"
+                r.status, r.note = NOT_RUN, "no C compiler found"
             else:
                 r.status, r.tail = "FAIL", out[-1500:]
                 r.failed = 1
@@ -218,7 +220,9 @@ def git_commit():
     try:
         rc, out = run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"])
         dirty = run(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=no"])[1].strip()
-        return out.strip() + (" (+uncommitted changes)" if dirty else "") if rc == 0 else "unknown"
+        if rc:
+            return "unknown"
+        return out.strip() + (" (+uncommitted changes)" if dirty else "")
     except OSError:
         return "unknown"
 
@@ -251,14 +255,14 @@ def main():
                 continue
             if py is None:
                 r = Result(nm)
-                r.status, r.note = "NOT RUN", err
+                r.status, r.note = NOT_RUN, err
                 results.append(r)
             else:
                 results.append(fn(py))
     if want("ctest"):
         results.append(suite_ctest())
 
-    ran = [r for r in results if r.status != "NOT RUN"]
+    ran = [r for r in results if r.status != NOT_RUN]
     overall = "PASS" if ran and all(r.status == "PASS" for r in ran) else "FAIL"
     lines = [
         "kiko test results",
@@ -269,7 +273,7 @@ def main():
         "",
     ]
     for r in results:
-        if r.status == "NOT RUN":
+        if r.status == NOT_RUN:
             lines.append("not run here: %s: %s" % (r.name, r.note))
             continue
         lines += ["suite: " + r.name, "  command: " + r.command,

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-sonnet-5-5
+# AI models: claude-sonnet-5-5, claude-opus-5-5
 """The Export / Import window (a Toplevel with steps). Logic and texts are in ``exchange.py`` (no Tk, tested there).
 
 Every network call runs in a thread; its result reaches the Tk loop through a queue drained with ``after`` (Tk is only
@@ -16,6 +16,8 @@ from tkinter import filedialog, ttk
 from typing import Any, Callable
 
 from . import exchange
+
+_NOT_DISABLED = "!disabled"
 
 TAGS = {"head": {"font": ("TkDefaultFont", 10, "bold")}, "add": {"foreground": "#15803d"},
         "chg": {"foreground": "#b45309"}, "same": {"foreground": "#6b7280"}, "del": {"foreground": "#b91c1c"},
@@ -141,8 +143,8 @@ class Wizard(tk.Toplevel):
             f.pack_forget()
         self.pages[page].pack(fill="both", expand=True)
         first = page == "choose"
-        self.back_btn.state(["disabled"] if first else ["!disabled"])
-        self.next_btn.state(["!disabled"] if first else ["disabled"])
+        self.back_btn.state(["disabled"] if first else [_NOT_DISABLED])
+        self.next_btn.state([_NOT_DISABLED] if first else ["disabled"])
         if page == "export":
             self.export_info.configure(text=f"Format: {dict(exchange.FORMATS)[self.logic.fmt]}; "
                                             f"suggested name: {exchange.DEFAULT_NAMES[self.logic.fmt]}")
@@ -259,8 +261,11 @@ class Wizard(tk.Toplevel):
     def _on_previewed(self, rep: dict[str, Any]) -> None:
         self._fill(self.diff, exchange.render_diff(rep))
         ok = exchange.can_apply(rep, self.prune.get())
-        self.apply_btn.state(["!disabled"] if ok else ["disabled"])
-        self.msg.set("check the list, then Apply" if ok else ("fix the errors" if rep.get("errors") else "nothing to apply"))
+        self.apply_btn.state([_NOT_DISABLED] if ok else ["disabled"])
+        if ok:
+            self.msg.set("check the list, then Apply")
+        else:
+            self.msg.set("fix the errors" if rep.get("errors") else "nothing to apply")
 
     def do_apply(self) -> None:
         r, p = self.retarget.get(), self.prune.get()

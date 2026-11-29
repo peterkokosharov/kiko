@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Author: Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-sonnet-5-5
+# AI models: claude-sonnet-5-5, claude-opus-5-5
 """Generates tray/win/kiko-tray.ico: a bold white K on a rounded square in kiko's blue (0x2478E6, the
 tray's "starting" colour). Stdlib only: anti-aliased shapes by hand, PNG via zlib, ICO packed here.
 Usage: python tray/tools/make_icon.py [OUT.ico]"""
@@ -16,7 +16,7 @@ SS = 4  # supersampling per axis
 
 
 def clamp01(v):
-    return 0.0 if v < 0.0 else (1.0 if v > 1.0 else v)
+    return min(max(v, 0.0), 1.0)
 
 
 def seg_dist(px, py, ax, ay, bx, by):

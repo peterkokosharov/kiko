@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Sonnet, Anthropic Opus
+# LLM: Anthropic Sonnet, Anthropic Opus, claude-opus-5-5
 """
 kiko_build.py — KIKO build tool (Maven-inspired lifecycle)
 
@@ -14,6 +14,14 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+
+_WHL = "*.whl"
+_README_EN = "README-EN.txt"
+_README_BG = "README-BG.txt"
+_INSTALL_BAT = "install.bat"
+_START_BAT = "start.bat"
+_SAMPLE_YAML = "kiko-sample.yaml"
+_CHANGELOG = "CHANGELOG.md"
 
 ROOT = Path(__file__).parent
 DIST = ROOT / "dist"
@@ -336,14 +344,14 @@ def mode_release():
     DIST.mkdir(exist_ok=True)
 
     # Remove old build artefacts
-    for f in DIST.glob("*.whl"):
+    for f in DIST.glob(_WHL):
         f.unlink()
     old_zip = DIST / ZIP_NAME
     if old_zip.exists():
         old_zip.unlink()
 
     # Build wheel (uv build — no pip install needed on host)
-    print(f"[1/4] Building wheel...")
+    print("[1/4] Building wheel...")
     result = subprocess.run(
         ["uv", "build", "--wheel", "--out-dir", str(DIST)],
         cwd=ROOT,
@@ -352,7 +360,7 @@ def mode_release():
         print("ERROR: wheel build failed")
         sys.exit(1)
 
-    wheels = sorted(DIST.glob("*.whl"))
+    wheels = sorted(DIST.glob(_WHL))
     if not wheels:
         print("ERROR: no .whl found in dist/")
         sys.exit(1)
@@ -361,23 +369,23 @@ def mode_release():
 
     # Write text files to dist/
     print("[2/4] Writing README and installer...")
-    (DIST / "README-EN.txt").write_text(README_EN, encoding="utf-8")
-    (DIST / "README-BG.txt").write_text(README_BG, encoding="utf-8")
-    (DIST / "install.bat").write_text(INSTALL_BAT, encoding="utf-8")
-    (DIST / "start.bat").write_text(START_BAT, encoding="utf-8")
+    (DIST / _README_EN).write_text(README_EN, encoding="utf-8")
+    (DIST / _README_BG).write_text(README_BG, encoding="utf-8")
+    (DIST / _INSTALL_BAT).write_text(INSTALL_BAT, encoding="utf-8")
+    (DIST / _START_BAT).write_text(START_BAT, encoding="utf-8")
 
     # Build ZIP
     print(f"[3/4] Packing {ZIP_NAME}...")
     with zipfile.ZipFile(DIST / ZIP_NAME, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.write(wheel, wheel.name)
-        zf.write(ROOT / "kiko-sample.yaml", "kiko-sample.yaml")
+        zf.write(ROOT / _SAMPLE_YAML, _SAMPLE_YAML)
         zf.write(ROOT / "commands.txt", "commands.txt")
         zf.write(ROOT / "LICENSE", "LICENSE")
-        zf.write(ROOT / "CHANGELOG.md", "CHANGELOG.md")
-        zf.write(DIST / "README-EN.txt", "README-EN.txt")
-        zf.write(DIST / "README-BG.txt", "README-BG.txt")
-        zf.write(DIST / "install.bat", "install.bat")
-        zf.write(DIST / "start.bat", "start.bat")
+        zf.write(ROOT / _CHANGELOG, _CHANGELOG)
+        zf.write(DIST / _README_EN, _README_EN)
+        zf.write(DIST / _README_BG, _README_BG)
+        zf.write(DIST / _INSTALL_BAT, _INSTALL_BAT)
+        zf.write(DIST / _START_BAT, _START_BAT)
 
     size_kb = (DIST / ZIP_NAME).stat().st_size // 1024
 
@@ -388,7 +396,7 @@ def mode_release():
 
     print(f"[4/4] Done: releases\\{ZIP_NAME}  ({size_kb} KB)")
     print()
-    print(f"Contents:")
+    print("Contents:")
     with zipfile.ZipFile(DIST / ZIP_NAME) as zf:
         for info in zf.infolist():
             print(f"  {info.filename:45s}  {info.file_size // 1024:>6} KB")
@@ -413,7 +421,7 @@ def mode_release_linux():
         print("ERROR: wheel build failed")
         sys.exit(1)
 
-    wheels = sorted(DIST.glob("*.whl"))
+    wheels = sorted(DIST.glob(_WHL))
     if not wheels:
         print("ERROR: no .whl found in dist/")
         sys.exit(1)
@@ -422,14 +430,14 @@ def mode_release_linux():
 
     # Write Linux README files to dist/
     print("[2/4] Writing README files...")
-    (DIST / "README-EN.txt").write_text(README_EN_LINUX, encoding="utf-8")
-    (DIST / "README-BG.txt").write_text(README_BG_LINUX, encoding="utf-8")
+    (DIST / _README_EN).write_text(README_EN_LINUX, encoding="utf-8")
+    (DIST / _README_BG).write_text(README_BG_LINUX, encoding="utf-8")
 
     # Build ZIP — install.sh stored with executable bit
     print(f"[3/4] Packing {ZIP_NAME_LINUX}...")
     with zipfile.ZipFile(DIST / ZIP_NAME_LINUX, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.write(wheel, wheel.name)
-        zf.write(ROOT / "kiko-sample.yaml", "kiko-sample.yaml")
+        zf.write(ROOT / _SAMPLE_YAML, _SAMPLE_YAML)
         zf.write(ROOT / "kiko.service", "kiko.service")
         # install.sh needs executable bit preserved in zip metadata
         info = zipfile.ZipInfo("install.sh")
@@ -437,9 +445,9 @@ def mode_release_linux():
         info.external_attr = 0o755 << 16
         zf.writestr(info, (ROOT / "install.sh").read_bytes())
         zf.write(ROOT / "LICENSE", "LICENSE")
-        zf.write(ROOT / "CHANGELOG.md", "CHANGELOG.md")
-        zf.write(DIST / "README-EN.txt", "README-EN.txt")
-        zf.write(DIST / "README-BG.txt", "README-BG.txt")
+        zf.write(ROOT / _CHANGELOG, _CHANGELOG)
+        zf.write(DIST / _README_EN, _README_EN)
+        zf.write(DIST / _README_BG, _README_BG)
 
     size_kb = (DIST / ZIP_NAME_LINUX).stat().st_size // 1024
 
@@ -512,7 +520,7 @@ def mode_portable():
                 zf.writestr(f"kiko/python/{name}", data)
 
         # 4b. Unpack every wheel into kiko/lib/
-        for whl in tmp_wheels.glob("*.whl"):
+        for whl in tmp_wheels.glob(_WHL):
             with zipfile.ZipFile(whl) as wz:
                 for member in wz.namelist():
                     # Skip dist-info metadata (not needed at runtime)
