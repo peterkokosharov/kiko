@@ -11,7 +11,7 @@ kikolib is a folder of plain Python modules that gives a program what the standa
 write a small server or service: a threaded HTTP server with a router, an HTTP client with a connection pool and
 retry, Server-Sent Events, WebSocket, TOML writing, `.env` files, OS secret stores and a plug-in factory.
 
-- **Standard library only.** No pip, no wheels, no build step. Python 3.11 or newer.
+- **Standard library only, zero dependencies.** Python 3.11 or newer.
 - **Threads, no asyncio.** Code reads top to bottom; one thread per connection.
 - **The OS does the native work** (ctypes on system libraries, subprocess on system tools).
 - **Small.** About 4,300 lines in 15 files. You can read all of it.
@@ -23,14 +23,13 @@ the author's other tools. Some defaults still say "kiko" (`~/.kiko`, `KIKO_*` va
 
 Pick one:
 
-1. **Copy the folder.** Take `gateway/kikolib/` from the repository
-   [github.com/peterkokosharov/kiko](https://github.com/peterkokosharov/kiko) (release tags `kikolib-vX.Y.Z`; 0.3.x is on `main`, not tagged yet) and put it
-   next to your program. `import kikolib` works. Do not edit the copy.
-2. **The kiko .deb** (Debian, Mint, Q4OS) installs kikolib as part of kiko under `/opt/kiko/gateway/kikolib`.
-   There is no separate kikolib package yet.
-3. **Clone from GitHub** and add `gateway/` to `sys.path` (or `PYTHONPATH`).
+1. **From PyPI** (the usual way): `pip install kikolib`, then `import kikolib`. It pulls in nothing else.
+2. **Copy the folder.** Take `gateway/kikolib/` from the repository
+   [github.com/peterkokosharov/kiko](https://github.com/peterkokosharov/kiko) (release tag `kikolib-vX.Y.Z`) and
+   put it next to your program. `import kikolib` works, no pip needed. Do not edit the copy.
+3. **The kiko .deb** (Debian, Mint, Q4OS) installs kikolib as part of kiko under `/opt/kiko/gateway/kikolib`.
 
-To check a copy is unmodified, keep its `SHA256SUMS` and run `python gateway/tools/kikolib_manifest.py check <copy>/kikolib`
+To check a copied folder is unmodified, keep its `SHA256SUMS` and run `python gateway/tools/kikolib_manifest.py check <copy>/kikolib`
 (on Windows add `<dir>/kikolib/** text eol=lf` to your `.gitattributes`, so git does not change line endings).
 
 All demos below live in `gateway/demos/kikolib/` and run as is: `python -I demo_json_server.py`. Their first
@@ -60,7 +59,9 @@ import line only puts the folder that holds `kikolib/` on `sys.path`; drop it in
 `App` holds the routes; a handler takes a `Request` and returns `JsonResponse`, `StreamResponse` or a WebSocket
 upgrade. `{name}` matches one path segment, `{name:path}` the rest. `serve()` blocks until SIGTERM / Ctrl+C,
 then waits for running requests. For tests or embedding use `Server(app, host, port)` as a context manager
-(port 0 = a free port). The default bind is 127.0.0.1. A server reachable from browsers should set
+(port 0 = a free port). Called without `host` / `port`, `Server()` and `serve()` take the `[proxy]` address
+from `~/.kiko/kiko.toml` (or `KIKO_CONFIG_DIR`); with no such file that is 127.0.0.1 and port 4000. Pass both
+in your own program. A server reachable from browsers should set
 `app.browser_guard = True` (refuses cross-site requests).
 
 <!-- demo: demo_json_server.py -->
@@ -91,6 +92,9 @@ server.serve(app, "127.0.0.1", int(os.environ.get("PORT", "8080")), ready=lambda
 `KIKO_HTTP_IMPL=stdlib` forces the second). `request(method, url, headers, body, timeout, stream)` returns a
 `Response` with `status`, `headers`, `read()`, `json()` and `iter_lines()`. `retry.send_with_retry` repeats the
 call on connection errors and on 408/429/5xx, but never after a body byte was read, so a stream stays intact.
+With the stdlib backend a proxy from `HTTPS_PROXY` / `HTTP_PROXY` is reached in plain text, even when its URL
+says `https://`: `CONNECT` and any proxy credentials go unencrypted; the request to an `https://` server inside
+the tunnel is still TLS.
 
 <!-- demo: demo_http_retry.py -->
 ```python
@@ -259,8 +263,14 @@ Every `config` call reads the file again; a missing or broken file gives the def
 
 ## Versioning
 
-`kikolib.__version__` is the version; releases are git tags `kikolib-vX.Y.Z` (0.2.0 and 0.2.1 so far); `CHANGES.md` lists every change.
-A copy is pinned to one version and checked with `SHA256SUMS`. 0.3.0 removed `yaml_lite` (the only breaking
+`kikolib.__version__` is the version; releases are git tags `kikolib-vX.Y.Z` and, from 0.3.1 on, PyPI uploads
+(0.3.1 is the first PyPI release); `CHANGES.md` lists every change. A copied folder is pinned to one version
+and checked with `SHA256SUMS`.
+
+Public API: the names without a leading underscore in the modules listed above. While the version is 0.x, a
+minor release (0.3 -> 0.4) may break it; patch releases do not. Every break is written in `CHANGES.md`.
+
+0.3.0 removed `yaml_lite` (the only breaking
 change since 0.2.x); 0.3.1 is clean-up with no behaviour change. A consumer on 0.2.1 that does not import
 `yaml_lite` can move to 0.3.1 by re-copying.
 
@@ -275,7 +285,8 @@ change since 0.2.x); 0.3.1 is clean-up with no behaviour change. A consumer on 0
 
 ## License and support
 
-MIT: free to use, change, cut and sell in your products. Keep the copyright line "Copyright (c) Peter Kokosharov".
+MIT: free to use, change, cut and sell in your products. Keep the LICENSE text (copyright and permission
+notice) with every copy.
 
 Optional, not a condition: if it helps you, mention where it came from.
 

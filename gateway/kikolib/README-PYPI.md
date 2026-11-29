@@ -26,9 +26,13 @@ https://github.com/peterkokosharov/kiko/blob/main/docs/gateway/kikolib/USER-GUID
 
 Changes: https://github.com/peterkokosharov/kiko/blob/main/gateway/kikolib/CHANGES.md
 
+Public API: names without a leading underscore. While the version is 0.x, a minor release may break it
+(every break is listed in CHANGES.md); patch releases do not.
+
 ## License and support
 
-MIT: free to use, change, cut and sell in your products. Keep the copyright line "Copyright (c) Peter Kokosharov".
+MIT: free to use, change, cut and sell in your products. Keep the LICENSE text (copyright and permission
+notice) with every copy.
 
 Optional, not a condition: if it helps you, mention where it came from.
 

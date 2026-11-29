@@ -2,7 +2,8 @@
 # Publish kikolib to PyPI with Trusted Publishing (OIDC): no token is stored anywhere.
 # Trigger: push of a tag kikolib-vX.Y.Z whose X.Y.Z equals kikolib.__version__ (gateway/kikolib/__init__.py).
 # One-time setup on pypi.org and the per-release step: docs/PUBLISHING-KIKOLIB.md.
-# Only official actions, each pinned to a full commit SHA (the tag name is in the comment).
+# Only official actions, each pinned to a full commit SHA (the tag name is in the comment); build tools pinned too.
+# The tag check and manifest steps run locally in gateway/tests/kiko/test_kikolib_workflow.py (same commands).
 name: kikolib-pypi
 
 on:
@@ -30,7 +31,7 @@ jobs:
         shell: bash
         run: |
           want="${GITHUB_REF_NAME#kikolib-v}"
-          have="$(cd gateway && python -I -c 'import kikolib; print(kikolib.__version__)')"
+          have="$(python -I -c 'import sys; sys.path.insert(0, "gateway"); import kikolib; print(kikolib.__version__)')"
           echo "tag=$want package=$have"
           test "$want" = "$have"
 
@@ -39,8 +40,8 @@ jobs:
 
       - name: Build sdist + wheel (hatchling, build-time only)
         run: |
-          python -m pip install --upgrade build twine
-          python -m build gateway/kikolib --outdir dist
+          python -m pip install build==1.6.1 twine==7.0.0 hatchling==1.33.0
+          python -m build --no-isolation gateway/kikolib --outdir dist
 
       - name: twine check
         run: python -m twine check --strict dist/*
@@ -58,9 +59,38 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  py311:
+    name: wheel on Python 3.11 (oldest supported)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kikolib-dist
+          path: dist/
+
+      - name: Install the wheel, import every module, run the demos
+        shell: bash
+        run: |
+          python -m venv /tmp/py311
+          /tmp/py311/bin/python -m pip install --no-index dist/*.whl
+          (cd /tmp && /tmp/py311/bin/python -I -c "import importlib, pkgutil, kikolib; [importlib.import_module('kikolib.' + m.name) for m in pkgutil.iter_modules(kikolib.__path__)]; print(kikolib.__version__)")
+          for f in gateway/demos/kikolib/demo_*.py; do
+            case "$f" in *demo_json_server.py) continue ;; esac   # serves until Ctrl+C
+            echo "== $f"; /tmp/py311/bin/python -I "$f"
+          done
+
   publish:
     name: publish to PyPI
-    needs: build
+    needs: [build, py311]
     runs-on: ubuntu-latest
     environment:
       name: pypi
