@@ -170,9 +170,6 @@ with tempfile.TemporaryDirectory() as tmp:
     print(watched.get(&quot;TOKEN&quot;), &quot;version&quot;, watched.version())</code></pre>
 <h3 id="keystore-secrets">keystore: secrets</h3>
 <p><code>get_secret(name)</code> reads the environment first, then the OS secret store: Windows Credential Manager, macOS Keychain, <code>secret-tool</code> (GNOME / KDE), <code>kwallet-query</code> (KDE), or DCOP <code>kwalletd</code> (TDE / Q4OS). Values are never logged. <code>KIKO_KEYSTORE_IMPL=&lt;name&gt;</code> pins one store.</p>
-<p><code>secret-tool</code> entries carry the attribute <code>kikolib &lt;NAME&gt;</code> since 0.3.2. Older versions wrote <code>kiko-identity &lt;NAME&gt;</code>; kikolib still reads those (new attribute first, old one second), so nothing breaks, and <code>delete</code> clears both. To move one secret to the new attribute (replace <code>NAME</code>):</p>
-<pre><code>secret-tool lookup kiko-identity NAME | secret-tool store --label &quot;kiko NAME&quot; kikolib NAME
-secret-tool lookup kikolib NAME &gt;/dev/null &amp;&amp; secret-tool clear kiko-identity NAME</code></pre>
 <p class="demo">gateway/demos/kikolib/demo_keystore.py (runs as is: <code>python -I demo_keystore.py</code>)</p>
 <pre><code>&quot;&quot;&quot;Secret lookup: environment first, then the OS store (Credential Manager, Keychain, secret-tool, KWallet, DCOP).&quot;&quot;&quot;
 import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # the folder holding kikolib/
@@ -209,7 +206,7 @@ for row in factory.report():
 <h2 id="versioning">Versioning</h2>
 <p><code>kikolib.__version__</code> is the version; releases are git tags <code>kikolib-vX.Y.Z</code> and, from 0.3.1 on, PyPI uploads (0.3.1 is the first PyPI release); <code>CHANGES.md</code> lists every change. A copied folder is pinned to one version and checked with <code>SHA256SUMS</code>.</p>
 <p>Public API: the names without a leading underscore in the modules listed above. While the version is 0.x, a minor release (0.3 -&gt; 0.4) may break it; patch releases do not. Every break is written in <code>CHANGES.md</code>.</p>
-<p>0.3.0 removed <code>yaml_lite</code> (the only breaking change since 0.2.x); 0.3.1 is clean-up with no behaviour change; 0.3.2 writes <code>secret-tool</code> entries under a new attribute and still reads the old one (see keystore). A consumer on 0.2.1 that does not import <code>yaml_lite</code> can move to 0.3.2 by re-copying.</p>
+<p>0.3.0 removed <code>yaml_lite</code> (the only breaking change since 0.2.x); 0.3.1 is clean-up with no behaviour change; 0.3.2 changes only wording (no behaviour change). A consumer on 0.2.1 that does not import <code>yaml_lite</code> can move to 0.3.2 by re-copying.</p>
 <h2 id="limits">Limits</h2>
 <ul><li>HTTP/1.1 only: no HTTP/2, no TLS in the server (put it behind a reverse proxy), no chunked request bodies.</li><li>One thread per connection: fine for tens of long connections, not for ten thousand.</li><li>Response bodies are not size-capped (only streamed lines, 16 MiB): meant for trusted upstreams.</li><li>No WebSocket client. No asyncio integration.</li><li><code>config</code> knows kiko's settings table; for your own keys use <code>config.get(&quot;section.key&quot;)</code> or <code>tomllib</code>.</li><li>Some keystore tools take the secret on the command line while they run (macOS <code>security</code>, TDE <code>dcop</code>).</li></ul>
 <h2 id="license-and-support">License and support</h2>

@@ -56,7 +56,8 @@ def test_package_metadata_and_all_modules_import():
 
 # Names of the author's private projects and machines must not ship in the public package. The words are built
 # from pieces so this file itself does not contain them. KIKO_IDENTITY (upper case) stays: it is the Windows
-# Credential Manager target shared with the kiko tray; the old secret-tool attribute is only built from pieces.
+# Credential Manager target shared with the kiko tray; the lower-case secret-tool attribute (unchanged since
+# the first version) is only built from pieces in keystore.py.
 _PRIVATE = [
     "kir" + "cho", "ro" + "ni", "arch" + "eo", "lay" + "ka", "strel" + "ka", "zm" + "ey", "od" + "oo",
     "tef" + "ter", "ewo" + "ods", "arn" + "old", "A" + "1", "a1" + "-llm", "py_" + "tvision", "py-" + "vision",

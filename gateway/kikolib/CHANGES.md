@@ -1,15 +1,10 @@
 # kikolib changes
 
-## 0.3.2 - neutral secret-tool attribute
+## 0.3.2 - neutral wording, no behaviour change
 
-`keystore.SecretToolStore` (GNOME Keyring / KDE via libsecret) now writes secrets under the attribute
-`kikolib <NAME>`. Reads try `kikolib` first and then the legacy attribute used up to 0.3.1, so secrets
-stored by older versions keep working without any action; `delete` clears both. A lookup that times out is
-not repeated on the legacy attribute (no second unlock wait). To move an old secret to the new attribute,
-read it and store it again (`keystore.set_secret`), then remove the legacy entry; the user guide shows the
-`secret-tool` commands. Other stores (Windows Credential Manager, Keychain, KWallet, DCOP) are unchanged.
-
-Documentation: README wording made neutral; references to private projects removed.
+README wording made neutral; references to private projects removed. A guard test keeps private project
+words and local paths out of the package. No behaviour or API change: every keystore backend, including the
+`secret-tool` attribute, works exactly as in 0.3.1.
 
 ## 0.3.1 - code-smell cleanup, no behaviour change
 

@@ -215,15 +215,6 @@ with tempfile.TemporaryDirectory() as tmp:
 Keychain, `secret-tool` (GNOME / KDE), `kwallet-query` (KDE), or DCOP `kwalletd` (TDE / Q4OS). Values are never
 logged. `KIKO_KEYSTORE_IMPL=<name>` pins one store.
 
-`secret-tool` entries carry the attribute `kikolib <NAME>` since 0.3.2. Older versions wrote `kiko-identity <NAME>`;
-kikolib still reads those (new attribute first, old one second), so nothing breaks, and `delete` clears both. To move
-one secret to the new attribute (replace `NAME`):
-
-```
-secret-tool lookup kiko-identity NAME | secret-tool store --label "kiko NAME" kikolib NAME
-secret-tool lookup kikolib NAME >/dev/null && secret-tool clear kiko-identity NAME
-```
-
 <!-- demo: demo_keystore.py -->
 ```python
 """Secret lookup: environment first, then the OS store (Credential Manager, Keychain, secret-tool, KWallet, DCOP)."""
@@ -280,8 +271,8 @@ Public API: the names without a leading underscore in the modules listed above. 
 minor release (0.3 -> 0.4) may break it; patch releases do not. Every break is written in `CHANGES.md`.
 
 0.3.0 removed `yaml_lite` (the only breaking
-change since 0.2.x); 0.3.1 is clean-up with no behaviour change; 0.3.2 writes `secret-tool` entries under a
-new attribute and still reads the old one (see keystore). A consumer on 0.2.1 that does not import `yaml_lite`
+change since 0.2.x); 0.3.1 is clean-up with no behaviour change; 0.3.2 changes only wording (no behaviour
+change). A consumer on 0.2.1 that does not import `yaml_lite`
 can move to 0.3.2 by re-copying.
 
 ## Limits
