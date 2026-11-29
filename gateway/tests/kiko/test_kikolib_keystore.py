@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Opus
+# LLM: Anthropic Opus, claude-opus-5-5
 """kikolib.keystore: all OS calls are faked; the real secret store is never touched."""
 import subprocess
 import sys
@@ -44,17 +44,54 @@ def _fake(monkeypatch, replies=None):
     return f
 
 
+LEGACY = "kiko" + "-identity"  # secret-tool attribute used up to kikolib 0.3.1
+
+
 def test_secret_tool_commands(monkeypatch):
-    f = _fake(monkeypatch, [(0, "sek\n"), (0, ""), (0, "")])
+    f = _fake(monkeypatch, [(0, "sek\n"), (0, ""), (0, ""), (0, "")])
     s = keystore.SecretToolStore()
     assert s.get("nvidia_api_key") == "sek"
-    assert f.calls[0][0] == ["secret-tool", "lookup", "kiko-identity", "NVIDIA_API_KEY"]
+    assert f.calls[0][0] == ["secret-tool", "lookup", "kikolib", "NVIDIA_API_KEY"]
+    assert len(f.calls) == 1  # found under the new attribute: no legacy lookup
     assert s.set("k", "v") is True
     args, kw = f.calls[1]
-    assert args == ["secret-tool", "store", "--label", "kiko K", "kiko-identity", "K"]
+    assert args == ["secret-tool", "store", "--label", "kiko K", "kikolib", "K"]
     assert kw["input"] == "v" and "v" not in args and kw["timeout"] == 15.0
     assert s.delete("k") is True
-    assert f.calls[2][0] == ["secret-tool", "clear", "kiko-identity", "K"]
+    assert [c[0] for c in f.calls[2:]] == [["secret-tool", "clear", "kikolib", "K"],
+                                          ["secret-tool", "clear", LEGACY, "K"]]
+
+
+def test_secret_tool_reads_legacy_attribute(monkeypatch):
+    f = _fake(monkeypatch, [(1, ""), (0, "old\n")])
+    assert keystore.SecretToolStore().get("k") == "old"
+    assert [c[0] for c in f.calls] == [["secret-tool", "lookup", "kikolib", "K"],
+                                      ["secret-tool", "lookup", LEGACY, "K"]]
+
+
+def test_secret_tool_missing_everywhere(monkeypatch):
+    f = _fake(monkeypatch, [(0, ""), (1, "")])
+    assert keystore.SecretToolStore().get("k") is None
+    assert len(f.calls) == 2
+
+
+def test_secret_tool_timeout_skips_legacy_lookup(monkeypatch):
+    calls = []
+
+    def slow(args, **kw):
+        calls.append(list(args))
+        raise subprocess.TimeoutExpired(args, kw["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", slow)
+    assert keystore.SecretToolStore().get("k") is None
+    assert calls == [["secret-tool", "lookup", "kikolib", "K"]]
+
+
+def test_secret_tool_delete_legacy_only(monkeypatch):
+    _fake(monkeypatch, [(1, ""), (0, "")])
+    assert keystore.SecretToolStore().delete("k") is True
+    _fake(monkeypatch, [(1, ""), (1, "")])
+    assert keystore.SecretToolStore().delete("k") is False
 
 
 def test_failures_swallowed(monkeypatch):

@@ -1,5 +1,16 @@
 # kikolib changes
 
+## 0.3.2 - neutral secret-tool attribute
+
+`keystore.SecretToolStore` (GNOME Keyring / KDE via libsecret) now writes secrets under the attribute
+`kikolib <NAME>`. Reads try `kikolib` first and then the legacy attribute used up to 0.3.1, so secrets
+stored by older versions keep working without any action; `delete` clears both. A lookup that times out is
+not repeated on the legacy attribute (no second unlock wait). To move an old secret to the new attribute,
+read it and store it again (`keystore.set_secret`), then remove the legacy entry; the user guide shows the
+`secret-tool` commands. Other stores (Windows Credential Manager, Keychain, KWallet, DCOP) are unchanged.
+
+Documentation: README wording made neutral; references to private projects removed.
+
 ## 0.3.1 - code-smell cleanup, no behaviour change
 
 SonarQube findings fixed without changing behaviour or API: `logger.exception` instead of
@@ -19,7 +30,7 @@ after re-copying). Publishing: `docs/PUBLISHING-KIKOLIB.md`.
 `yaml_lite` is removed from kikolib (a YAML reader does not belong in the shared base). kiko-lite keeps the
 code as its own private module `kiko_lite/yaml_lite.py` (needed by `kiko import` of an old kiko.yaml and by
 the models/keys exchange reader). Breaking for any consumer that does `from kikolib import yaml_lite`: it must
-carry its own copy (rex does: config.py, sources.py, orchestrator/policy.py). No other module changed.
+carry its own copy. No other module changed.
 Considered and kept after checking consumers: websocket (used by spy), winhttp (Windows default; switch
 `KIKO_HTTP_IMPL=stdlib`), dcop keystore backend (TDE), tomlwrite, server watchdog / RSS limit / drain.
 

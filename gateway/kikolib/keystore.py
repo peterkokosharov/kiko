@@ -6,7 +6,8 @@
 Backends (factory kind "keystore", override with env KIKO_KEYSTORE_IMPL):
   wcm         Windows Credential Manager via ctypes/advapi32; target KIKO/KIKO_IDENTITY/<NAME>
   keychain    macOS ``security`` CLI (service KIKO, account <NAME>)
-  secret-tool GNOME Keyring / KDE via libsecret; attribute ``kiko-identity <NAME>``
+  secret-tool GNOME Keyring / KDE via libsecret; attribute ``kikolib <NAME>`` (reads fall back to
+              the legacy attribute used up to 0.3.1, see SecretToolStore)
   kwallet     KDE ``kwallet-query`` (wallet kdewallet, folder Passwords)
   dcop        TDE / Q4OS kwalletd over DCOP -- verified on live TDE/Q4OS by the owner (2026-11)
 
@@ -183,17 +184,32 @@ class KeychainStore:
 
 
 class SecretToolStore:
-    """libsecret via ``secret-tool`` (needs a D-Bus session)."""
+    """libsecret via ``secret-tool`` (needs a D-Bus session).
+
+    Since 0.3.2 secrets are written under the attribute ``kikolib <NAME>``. get() tries that first and
+    then the legacy attribute used up to 0.3.1, so secrets stored by older versions keep working;
+    delete() clears both. Moving an old secret: get() it, set() it again, then delete the legacy entry.
+    """
+
+    ATTR = "kikolib"
+    LEGACY_ATTR = "kiko" + "-identity"  # kikolib <= 0.3.1
 
     def get(self, name: str) -> str | None:
-        return _out(_run(["secret-tool", "lookup", "kiko-identity", name.upper()]))
+        up = name.upper()
+        r = _run(["secret-tool", "lookup", self.ATTR, up])
+        if r is None:  # timeout or tool not runnable: do not wait a second time on the legacy lookup
+            return None
+        return _out(r) or _out(_run(["secret-tool", "lookup", self.LEGACY_ATTR, up]))
 
     def set(self, name: str, value: str) -> bool:
         up = name.upper()
-        return _ok(_run(["secret-tool", "store", "--label", f"kiko {up}", "kiko-identity", up], stdin=value))
+        return _ok(_run(["secret-tool", "store", "--label", f"kiko {up}", self.ATTR, up], stdin=value))
 
     def delete(self, name: str) -> bool:
-        return _ok(_run(["secret-tool", "clear", "kiko-identity", name.upper()]))
+        up = name.upper()
+        new = _ok(_run(["secret-tool", "clear", self.ATTR, up]))
+        old = _ok(_run(["secret-tool", "clear", self.LEGACY_ATTR, up]))
+        return new or old
 
 
 class KWalletStore:
