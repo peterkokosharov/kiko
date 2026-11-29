@@ -1,6 +1,6 @@
 kiko test results
-date (UTC): 2026-11-28 22:05:45
-git commit: 67c71d7 (+uncommitted changes)
+date (UTC): 2026-11-29 00:56:34
+git commit: 8b7d98b
 os: Windows 11 (AMD64), python 3.14.7
 
 suite: ai-header-check
