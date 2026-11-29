@@ -171,7 +171,14 @@ def suite_gateway(py):
     return r
 
 
-LITE_PYPI_NAME = "kiko-lite vs kikolib from PyPI (pytest)"
+WIN_SUITES = (  # the stdlib unittest suites of --only win: (name, folder[, top-level folder])
+    ("windows tools (unittest)", "tools/win/tests"),
+    ("test runner (unittest)", "tools/tests"),
+    ("pkgkit (unittest)", "packaging/tests"),
+    ("tk tray model (unittest)", "tray/tk/tests", "tray"),
+    ("windows tray core (unittest)", "tray/wincore/tests", "tray/wincore"),
+)
+LITE_PYPI_NAME ="kiko-lite vs kikolib from PyPI (pytest)"
 KIKOLIB_PYPI = "0.3.1"  # the lowest version the Windows installer accepts (tools/win/install.py KIKOLIB_SPEC)
 
 
@@ -295,11 +302,7 @@ def main():
     if want("header"):
         results.append(suite_header())
     if want("win"):
-        results.append(suite_unittest("windows tools (unittest)", "tools/win/tests"))
-        results.append(suite_unittest("test runner (unittest)", "tools/tests"))
-        results.append(suite_unittest("pkgkit (unittest)", "packaging/tests"))
-        results.append(suite_unittest("tk tray model (unittest)", "tray/tk/tests", "tray"))
-        results.append(suite_unittest("windows tray core (unittest)", "tray/wincore/tests", "tray/wincore"))
+        results += [suite_unittest(*args) for args in WIN_SUITES]
     if want("tray-python") or want("gateway"):
         py, err = venv_python(not a.no_venv)
         for key, fn, nm in (("tray-python", suite_tray_python, "tray-python (pytest)"),
