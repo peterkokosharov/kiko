@@ -76,7 +76,10 @@ class LitePypi(unittest.TestCase):
         def fake_run(cmd, cwd=None, env=None, timeout=3000):
             calls.append(cmd)
             if "pip" in cmd:
-                return 1, "ERROR: Could not find a version that satisfies the requirement kikolib==0.3.1"
+                return 1, ("WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=None, status=None)) "
+                           "after connection broken by 'NewConnectionError(...: Failed to establish a new connection: "
+                           "[Errno 11001] getaddrinfo failed')': /simple/kikolib/\n"
+                           "ERROR: Could not find a version that satisfies the requirement kikolib==0.3.1")
             return 0, ""
         with mock.patch.object(kiko_lite_bundle, "build", fake_bundle), mock.patch.object(run_tests, "run", fake_run):
             r = run_tests.suite_lite_pypi()
@@ -84,6 +87,18 @@ class LitePypi(unittest.TestCase):
         self.assertIn("no network?", r.note)
         self.assertIn("kikolib==0.3.1", calls[1])
         self.assertFalse(any("pytest" == c for cmd in calls for c in cmd[2:3]))  # pytest never started
+
+    def test_pinned_spec_missing_on_pypi_fails(self):
+        """PyPI answered but has no such version (yanked, typo in the pin): FAIL, not NOT RUN."""
+        def fake_run(cmd, cwd=None, env=None, timeout=3000):
+            if "pip" in cmd:
+                return 1, ("ERROR: Could not find a version that satisfies the requirement kikolib==0.3.1 "
+                           "(from versions: 0.3.2)\nERROR: No matching distribution found for kikolib==0.3.1")
+            return 0, ""
+        with mock.patch.object(kiko_lite_bundle, "build", fake_bundle), mock.patch.object(run_tests, "run", fake_run):
+            r = run_tests.suite_lite_pypi()
+        self.assertEqual(r.status, "FAIL")
+        self.assertEqual(r.failed, 1)
 
     def test_wrong_kikolib_version_fails(self):
         def fake_run(cmd, cwd=None, env=None, timeout=3000):

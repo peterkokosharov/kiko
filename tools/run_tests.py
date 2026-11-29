@@ -179,7 +179,13 @@ WIN_SUITES = (  # the stdlib unittest suites of --only win: (name, folder[, top-
     ("windows tray core (unittest)", "tray/wincore/tests", "tray/wincore"),
 )
 LITE_PYPI_NAME ="kiko-lite vs kikolib from PyPI (pytest)"
-KIKOLIB_PYPI = "0.3.1"  # the lowest version the Windows installer accepts (tools/win/install.py KIKOLIB_SPEC)
+KIKOLIB_PYPI = "0.3.1"  # the lowest version the Windows installer accepts (tools/win/kiko_target.py KIKOLIB_SPEC)
+# pip output that means "PyPI could not be reached" (urllib3 / requests / socket errors seen offline and behind a
+# broken proxy); any other pip failure of the pinned spec counts as FAIL
+NET_ERROR = re.compile(r"NewConnectionError|Failed to establish a new connection|ConnectTimeout|ReadTimeout|"
+                       r"ProxyError|getaddrinfo failed|Name or service not known|Temporary failure in name "
+                       r"resolution|nodename nor servname|Network is unreachable|Connection refused|"
+                       r"Max retries exceeded|SSLError|Could not fetch URL")
 
 
 def _venv_py(venv):
@@ -212,8 +218,11 @@ def suite_lite_pypi():
         env = {k: v for k, v in os.environ.items() if not k.startswith("PIP_")}
         rc, out = run([py, "-m", "pip", "install", "-q", "--disable-pip-version-check", "--no-cache-dir",
                        "--retries", "1", "--timeout", "20", "kikolib==" + KIKOLIB_PYPI, "pytest>=8,<10"], env=env)
-        if rc:
-            r.status, r.note = NOT_RUN, "pip install from PyPI failed (no network?): " + out.strip()[-300:]
+        if rc and NET_ERROR.search(out):
+            r.status, r.note = NOT_RUN, "PyPI not reachable (no network?): " + out.strip()[-300:]
+            return r
+        if rc:  # PyPI answered, but the pinned spec did not install: that is a real failure
+            r.status, r.failed, r.tail = "FAIL", 1, "pip install of the pinned spec failed: " + out.strip()[-1500:]
             return r
         rc, out = run([py, "-I", "-c", "import kikolib, sys; sys.stdout.write(kikolib.__version__)"])
         if rc or out.strip() != KIKOLIB_PYPI:

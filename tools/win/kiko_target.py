@@ -4,7 +4,8 @@
 """Parts of the kiko install target (tools/win/install.py): the private venv with kikolib and the auth mode.
 
 kikolib comes from PyPI (KIKOLIB_SPEC) into <app>/venv; without network from a kikolib-*.whl next to install.py,
-or exactly the wheel named by --kikolib-wheel. The auth mode is kept in kiko-chain.json, which kiko_chain.py reads.
+or exactly the wheel named by --kikolib-wheel. The wheel is fetched and proven in a staging venv BEFORE the old
+install is removed, so an offline reinstall without a wheel changes nothing. The auth mode is kept in kiko-chain.json, which kiko_chain.py reads.
 Standard library only. See docs/WINDOWS-PORTABLE-INSTALL.md.
 """
 import json
@@ -27,11 +28,28 @@ def venv_python(venv: Path) -> Path:
     return venv / ("Scripts" if os.name == "nt" else "bin") / ("python.exe" if os.name == "nt" else "python")
 
 
-def pip_install(vpy: Path, *args: str) -> subprocess.CompletedProcess:
-    """pip install into a private venv: no PIP_* settings of the user, no cache left behind."""
+PIP_COMMON = ("--disable-pip-version-check", "--no-input", "--no-cache-dir", "--isolated")
+PYPI_ARGS = ["--retries", "1", "--timeout", "20"]  # a test points these at a dead index to play "offline"
+_WHEEL_NAME = re.compile(r"^kikolib-(\d+\.\d+\.\d+)-[^-]+-[^-]+-[^-]+\.whl$")
+
+
+def pip(vpy: Path, command: str, *args: str) -> subprocess.CompletedProcess:
+    """pip in a private venv: --isolated and no PIP_* variables (no user config), no cache left behind."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("PIP_")}
-    return subprocess.run([str(vpy), "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
-                           "--no-cache-dir", *args], env=env, capture_output=True, text=True)
+    return subprocess.run([str(vpy), "-m", "pip", command, *PIP_COMMON, *args], env=env, capture_output=True,
+                          text=True)
+
+
+def pip_install(vpy: Path, *args: str) -> subprocess.CompletedProcess:
+    """pip install, wheels only (no sdist build step runs code at install time)."""
+    return pip(vpy, "install", "--only-binary", ":all:", *args)
+
+
+def make_venv(venv: Path) -> Path:
+    r = subprocess.run([sys.executable, "-m", "venv", str(venv)], capture_output=True, text=True)
+    if r.returncode:
+        raise SystemExit("cannot create the private venv:\n" + (r.stdout + r.stderr)[-2000:])
+    return venv_python(venv)
 
 
 def version_in_range(version: str) -> bool:
@@ -39,37 +57,75 @@ def version_in_range(version: str) -> bool:
     return bool(m) and KIKOLIB_RANGE[0] <= tuple(int(x) for x in m.groups()) < KIKOLIB_RANGE[1]
 
 
-def kikolib_sources(wheel: Path | None) -> list:
-    """(label, pip arguments) to try in order: the named wheel only, else PyPI, then a wheel next to install.py."""
-    if wheel:
-        return [(f"wheel {wheel.name}", [str(wheel), "--no-index", "--no-deps"])]
-    sources = [("PyPI", ["--retries", "1", "--timeout", "20", KIKOLIB_SPEC])]
+def wheel_version(whl: Path) -> str:
+    """Version from a kikolib-<X.Y.Z>-<py>-<abi>-<platform>.whl file name; it must be in KIKOLIB_RANGE."""
+    m = _WHEEL_NAME.match(whl.name)
+    if not m:
+        raise SystemExit(f"{whl.name}: not a kikolib wheel name (kikolib-<X.Y.Z>-*.whl)")
+    if not version_in_range(m.group(1)):
+        raise SystemExit(f"{whl.name}: kikolib {m.group(1)} is outside {KIKOLIB_SPEC}")
+    return m.group(1)
+
+
+def kikolib_sources() -> list:
+    """(label, pip download arguments) to try in order: PyPI, then a kikolib-*.whl next to install.py."""
+    sources = [("PyPI", [*PYPI_ARGS, KIKOLIB_SPEC])]
     if any(HERE.glob("kikolib-*.whl")):
         sources.append((f"local wheel ({HERE})", ["--no-index", "--find-links", str(HERE), KIKOLIB_SPEC]))
     return sources
 
 
-def install_kikolib_venv(venv: Path, wheel: Path | None) -> dict:
-    """Create the private venv and put kikolib in it; returns the record entry {version, spec, source}."""
-    r = subprocess.run([sys.executable, "-m", "venv", str(venv)], capture_output=True, text=True)
-    if r.returncode:
-        raise SystemExit("cannot create the private venv:\n" + (r.stdout + r.stderr)[-2000:])
-    vpy, errors = venv_python(venv), []
-    for label, args in kikolib_sources(wheel):
-        print(f"installing {KIKOLIB_SPEC} into {venv} from {label} ...")
-        r = pip_install(vpy, *args)
-        if r.returncode == 0:
-            break
+def fetch_wheel(vpy: Path, into: Path) -> tuple:
+    """Download the kikolib wheel into ``into`` from the first source that has one: (wheel path, label)."""
+    errors = []
+    for label, args in kikolib_sources():
+        print(f"getting {KIKOLIB_SPEC} from {label} ...")
+        r = pip(vpy, "download", "--no-deps", "--only-binary", ":all:", "-d", str(into), *args)
+        found = sorted(into.glob("kikolib-*.whl"))
+        if r.returncode == 0 and len(found) == 1:
+            return found[0], label
         errors.append(f"{label}: " + (r.stdout + r.stderr).strip()[-800:])
+    raise SystemExit("kikolib could not be fetched (no network? put a kikolib-*.whl next to install.py or pass "
+                     "--kikolib-wheel); nothing was changed:\n" + "\n".join(errors))
+
+
+_PROBE = ("import importlib.metadata as m, kikolib, sys\n"
+          "sys.stdout.write(m.version('kikolib') + ' ' + kikolib.__version__)")
+
+
+def install_wheel(vpy: Path, whl: Path, version: str) -> None:
+    """Install exactly ``whl`` (offline) and check both the distribution metadata and kikolib.__version__: a
+    foreign distribution that merely ships a ``kikolib`` module is refused."""
+    r = pip_install(vpy, "--no-index", "--no-deps", str(whl))
+    if r.returncode:
+        raise SystemExit(f"pip could not install {whl.name}:\n" + (r.stdout + r.stderr)[-1500:])
+    r = subprocess.run([str(vpy), "-I", "-c", _PROBE], capture_output=True, text=True)
+    if r.returncode or r.stdout.split() != [version, version]:
+        raise SystemExit(f"{whl.name}: the venv reports kikolib {r.stdout.strip() or 'not installed'} (distribution "
+                         f"metadata, __version__); expected {version}\n{r.stderr.strip()[-800:]}")
+
+
+def prepare_kikolib(wheel: Path | None, work: Path) -> dict:
+    """Before the old install is touched: get the wheel and prove it in a staging venv under ``work``.
+    Returns {wheel, version, source}; a failure exits with nothing changed."""
+    vpy = make_venv(work / "venv")
+    if wheel:
+        if not wheel.is_file():
+            raise SystemExit(f"--kikolib-wheel: no such file: {wheel}")
+        whl, label = wheel, f"wheel {wheel.name}"
     else:
-        raise SystemExit("kikolib could not be installed (no network? put a kikolib-*.whl next to install.py or "
-                         "pass --kikolib-wheel):\n" + "\n".join(errors))
-    r = subprocess.run([str(vpy), "-I", "-c", "import kikolib; print(kikolib.__version__)"],
-                       capture_output=True, text=True)
-    version = r.stdout.strip()
-    if r.returncode or not version_in_range(version):
-        raise SystemExit(f"kikolib in the venv is {version or 'not importable'}; need {KIKOLIB_SPEC}\n{r.stderr}")
-    return {"version": version, "spec": KIKOLIB_SPEC, "source": label}
+        (work / "wheels").mkdir(parents=True, exist_ok=True)
+        whl, label = fetch_wheel(vpy, work / "wheels")
+    version = wheel_version(whl)
+    install_wheel(vpy, whl, version)
+    return {"wheel": whl, "version": version, "source": label}
+
+
+def install_kikolib_venv(venv: Path, prepared: dict) -> dict:
+    """The app's own venv from the prepared (already proven) wheel, offline; returns the record entry."""
+    print(f"installing kikolib {prepared['version']} ({prepared['source']}) into {venv} ...")
+    install_wheel(make_venv(venv), prepared["wheel"], prepared["version"])
+    return {"version": prepared["version"], "spec": KIKOLIB_SPEC, "source": prepared["source"]}
 
 
 # the serve line of a hand-edited chain from before 2026-11-29: kiko_cmd("serve", ..., "--no-auth")

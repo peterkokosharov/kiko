@@ -20,7 +20,9 @@ Code: `tools/win/` (standard library only, Python 3.12+, run with `-I`; the path
   (`changed:`) or a record entry is unsafe, the installer stops before touching anything. Otherwise it
   uninstalls the old install (runtime data is kept) and installs the new one. If the new install fails
   after the old one was removed, the partial new install is rolled back; the old files are not restored
-  (re-run the installer). A failure in the final record write or verify also rolls back.
+  (re-run the installer). A failure in the final record write or verify also rolls back. The `kiko` target
+  does everything that can fail for outside reasons first, before the old install is removed: it reads the rex
+  files, builds the kiko-lite bundle and fetches and proves the kikolib wheel (see the `kiko` target).
 - A destination folder that is not empty and has no record is refused.
 - Tests: `python -I tools/win/tests/test_portable.py` (unittest only; installs into temp folders; the .lnk
   test is skipped on non-Windows systems). The kiko install tests are offline: they build a small kikolib wheel
@@ -110,12 +112,19 @@ it stays locked it logs a warning and returns False. `uninstall.py` does the sam
   is never read, the rex repo is not touched), `kiko_chain.py`, `kiko-chain.json` (`{"auth": true|false}`) and
   the launchers `kiko-chain.cmd` / `kiko-chain-stop.cmd` (they name the installing Python by absolute path).
 
-  kikolib: the installer creates `apps\kiko\venv` with the installing Python (`python -m venv`) and runs
-  `pip install --no-cache-dir "kikolib>=0.3.1,<0.4"` from PyPI inside it (no `PIP_*` settings of the user, the
-  system Python is never written to). Without network it falls back to a `kikolib-*.whl` placed next to
-  `install.py` (`--no-index --find-links`, the same version range). `--kikolib-wheel PATH` installs exactly that
-  wheel and never asks PyPI. The installed version is checked against the range and written to the record
-  (`"kikolib"`); a failure rolls the whole install back. The venv is recorded as a `tree`.
+  kikolib, in two steps. First, BEFORE an old install is touched, the installer makes a staging venv in a temp
+  folder and gets the wheel: `pip download --no-deps --only-binary :all: "kikolib>=0.3.1,<0.4"` from PyPI, or,
+  when PyPI cannot be reached, from a `kikolib-*.whl` placed next to `install.py` (`--no-index --find-links`, the
+  same range). `--kikolib-wheel PATH` uses exactly that wheel and never asks PyPI. The wheel file name must be
+  `kikolib-<X.Y.Z>-*.whl` with X.Y.Z in the range; it is installed into the staging venv and both the
+  distribution metadata (`importlib.metadata.version("kikolib")`) and `kikolib.__version__` must report that
+  version (a foreign distribution that only ships a `kikolib` module is refused). Any failure here exits with
+  nothing changed: an offline reinstall without a wheel leaves the old install as it was. Second, after the old
+  install is removed, `apps\kiko\venv` is created with the installing Python (`python -m venv`) and the same,
+  already proven wheel is installed offline and checked again. Every pip call uses `--isolated` and
+  `--no-cache-dir` and drops `PIP_*` variables (no user pip config); installs are wheels only
+  (`--only-binary :all:`). The system Python is never written to. The version is written to the record
+  (`"kikolib"`); a failure in the second step rolls the new install back. The venv is recorded as a `tree`.
 
   Auth: `--auth` (clients need `data\masterkey`) or `--no-auth` (home mode: kiko-lite runs `serve --no-auth`) is
   written to `kiko-chain.json`. With neither option a new install gets auth on, and a reinstall keeps the mode of
@@ -138,16 +147,26 @@ Env set for kiko-lite: `KIKO_CONFIG_DIR=data`,
 `KIKO_DB_PATH=data\kiko.db`, `CGW_TOKEN`, `MASTER_KEY`, `PYTHONDONTWRITEBYTECODE=1` (no `__pycache__` inside
 the recorded folders). `--stop` kills the pid in `data\chain.pid` (and its children) only after checking that it is a python process whose command line contains `kiko_chain.py` (`wmic`; where `wmic` is missing, `tasklist` plus the process creation time recorded in the pid file); if that cannot be verified it refuses and kills nothing. `--detach` reports success only when `/health` on :4000 answers and `/v1/models` accepts our master key. Only Anthropic models
 (haiku, sonnet, opus); the provider/model steps are those of `CLAUDE-CHAIN-WINDOWS.md`, run by the installer
-(`--init`) and idempotent.
+(`--init`) and idempotent; note that every `--init` (so every reinstall) writes the haiku, sonnet and opus rows
+again, so a hand change to those three model rows in `kiko.db` is reset (behaviour older than the venv change).
 
 `data\` (tokens, `kiko.db`, logs, pid) is runtime data: not in the record, kept on reinstall and uninstall,
 removed only with `--purge`. The earlier test chain in `%USERPROFILE%\.kiko-chain` is retired (not deleted);
 the installed chain replaces it on the same ports 4000/4100.
 
-Redeploy over an install from before 2026-11-29 (with `apps\kikolib` and a hand-edited `--no-auth`): stop the
-tray and the chain, run `install.py kiko` (no auth option needed: the old mode is detected and kept; add
-`--no-auth` to be explicit), start the chain, then remove `apps\kikolib` with its `uninstall.py` when nothing else
-uses it. Follow-up, not done yet: the Linux deb and `kiko install` still use the old kikolib layout.
+Redeploy over an install from before 2026-11-29 (with `apps\kikolib` and a hand-edited `--no-auth`):
+
+1. Stop the tray and the chain (`kiko_chain.py --stop`).
+2. Copy `apps\kiko` to a dated backup folder (`apps\kiko.bak-<date>-<what>`, as the earlier deploys did).
+3. Run `install.py kiko` (no auth option needed: the old mode is detected and kept; add `--no-auth` to be
+   explicit). It needs PyPI or a wheel (step 1 of the kikolib install); without either it stops before touching
+   anything.
+4. Start the chain and the tray; check that requests work.
+5. Keep `apps\kikolib` until the new install has proved itself for a while: the backup folders (and a
+   rollback to one of them) still run kikolib from `..\kikolib`. Remove it with its own `uninstall.py` only
+   when no backup that needs it is kept.
+
+Follow-up, not done yet: the Linux deb and `kiko install` still use the old kikolib layout.
 
 Limits: the gateway needs the `claude` CLI on PATH and logged in. If a chain is already listening on 4000 or
 4100, `kiko_chain.py` refuses to start.

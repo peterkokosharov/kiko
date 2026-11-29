@@ -36,7 +36,7 @@ REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import portable  # noqa: E402
 from kiko_target import (CHAIN_CONFIG, KIKOLIB_SPEC, VENV_DIR, chain_config,  # noqa: E402,F401
-                         install_kikolib_venv, pip_install, previous_auth, venv_python,
+                         install_kikolib_venv, pip_install, prepare_kikolib, previous_auth, venv_python,
                          version_in_range)
 
 
@@ -107,52 +107,48 @@ def kiko_launchers(dest: Path) -> dict:
     }
 
 
-def install_kiko(dest: Path, rex_src: Path | None = None, wheel: Path | None = None,
-                 auth: bool = True) -> "portable.Installation":
-    if wheel and not wheel.is_file():
-        raise SystemExit(f"--kikolib-wheel: no such file: {wheel}")
+def gather_kiko(rex_src: Path | None) -> dict:
+    """Every file of the kiko target, read into memory before the old install is touched: the rex gateway files
+    (git HEAD of the rex repo) and the kiko-lite bundle built from git HEAD. Exits on a problem, nothing changed."""
     rex = Path(rex_src or Path.home() / "rex")
-    gateway = rex_show(rex, "scripts/claude_cli_gateway.py")
+    files = {"gateway/scripts/claude_cli_gateway.py": rex_show(rex, "scripts/claude_cli_gateway.py")}
+    for rel, data in rex_cgw_files(rex).items():  # {} with an old rex: the gateway is then one file
+        files["gateway/scripts/" + rel] = data
     try:  # rex moved it to ai_runtime_rex/core/ (2026-11); older rex commits have runtimelib/
-        procutil = rex_show(rex, "ai_runtime_rex/core/procutil.py")
+        files["gateway/runtimelib/procutil.py"] = rex_show(rex, "ai_runtime_rex/core/procutil.py")
     except SystemExit:  # NOSONAR rex_show exits when the file is missing: try the older path
-        procutil = rex_show(rex, "runtimelib/procutil.py")
-    cgw = rex_cgw_files(rex)  # {} with an old rex: the gateway is then one file
-    commit = git("rev-parse", "HEAD").decode().strip()
+        files["gateway/runtimelib/procutil.py"] = rex_show(rex, "runtimelib/procutil.py")
     sys.path.insert(0, str(REPO / "gateway" / "tools"))
     import kiko_lite_bundle  # noqa: E402
     with tempfile.TemporaryDirectory() as td:
         try:
             zpath = kiko_lite_bundle.build(Path(td))
         except kiko_lite_bundle.BundleError as e:
-            raise SystemExit(f"kiko-lite bundle failed: {e}")
-        z = zipfile.ZipFile(zpath)
-        names = [i for i in z.infolist() if not i.is_dir()]
-        version = z.read("VERSION").decode().split()[1] if "VERSION" in z.namelist() else "unknown"
-        inst = portable.Installation("kiko", f"kiko-lite {version}", dest, "kiko-src", commit)
-        try:
-            for info in names:
+            raise SystemExit(f"kiko-lite bundle failed (nothing was changed): {e}")
+        with zipfile.ZipFile(zpath) as z:
+            version = z.read("VERSION").decode().split()[1] if "VERSION" in z.namelist() else "unknown"
+            for info in z.infolist():
                 n = info.filename
                 # kikolib comes from PyPI into venv/; the bundle's own launchers are replaced by ours
-                if n.startswith("kikolib/") or n in ("kiko-lite", "kiko-lite.cmd"):
-                    continue
-                inst.add_file("kiko-lite/" + n, z.read(info))
-        except BaseException:
-            inst.rollback()
-            raise
-        finally:
-            z.close()
+                if not info.is_dir() and not n.startswith("kikolib/") and n not in ("kiko-lite", "kiko-lite.cmd"):
+                    files["kiko-lite/" + n] = z.read(info)
+    return {"version": version, "commit": git("rev-parse", "HEAD").decode().strip(), "files": files}
+
+
+def install_kiko(dest: Path, gathered: dict, prepared: dict, auth: bool = True) -> "portable.Installation":
+    """``gathered``: gather_kiko(); ``prepared``: the kikolib wheel proven by kiko_target.prepare_kikolib. Both are
+    made before the old install is removed."""
+    inst = portable.Installation("kiko", f"kiko-lite {gathered['version']}", dest, "kiko-src", gathered["commit"])
     try:
-        inst.add_file("gateway/scripts/claude_cli_gateway.py", gateway)
-        for rel, data in cgw.items():
-            inst.add_file("gateway/scripts/" + rel, data)
-        inst.add_file("gateway/runtimelib/procutil.py", procutil)
+        # kiko-lite first, then the rex files, in the order gather_kiko read them (the record order of before)
+        for name in sorted(gathered["files"], key=lambda n: not n.startswith("kiko-lite/")):
+            inst.add_file(name, gathered["files"][name])
         inst.add_file(_CHAIN, (HERE / _CHAIN).read_bytes())
         for name, text in kiko_launchers(dest).items():
             inst.add_file(name, text.encode("utf-8"))
         inst.add_file(CHAIN_CONFIG, chain_config(auth))
         inst.add_tree(VENV_DIR)  # recorded first: a failed pip run is rolled back with it
-        inst.extra["kikolib"] = install_kikolib_venv(dest / VENV_DIR, wheel)
+        inst.extra["kikolib"] = install_kikolib_venv(dest / VENV_DIR, prepared)
     except BaseException:
         inst.rollback()
         raise
@@ -384,7 +380,7 @@ def add_kiko_options(ap: argparse.ArgumentParser) -> None:
                       help="kiko target: home mode, kiko-lite takes requests without a client key")
 
 
-def main(argv=None) -> int:
+def parse_args(argv):
     ap = argparse.ArgumentParser(prog="install.py")
     ap.add_argument("target", choices=sorted(TARGETS))
     ap.add_argument("--dest", help="app folder (default ~/apps/<target>)")
@@ -395,30 +391,38 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.target == "tray" and not a.zip:
         ap.error("tray needs --zip FILE")
-    dest = Path(a.dest) if a.dest else portable.default_dest(TRAY_VARIANTS.get(a.target, (a.target,))[0])
-    dest = dest.resolve()
-    auth = resolve_auth(a.auth, dest) if a.target == "kiko" else None
+    return a
+
+
+def remove_old(dest: Path) -> bool:
+    """Uninstall the install in dest (data kept) after the same check as verify; False = abort, nothing touched
+    (or the old install could not be removed cleanly)."""
     if (dest / portable.RECORD).exists():
         # check first: a modified file must abort before anything is removed
         try:
             old = portable.verify(dest)
         except (OSError, ValueError, KeyError, AttributeError) as ex:
             print(f"cannot read the old install record ({ex}); aborting, nothing touched")
-            return 1
+            return False
         changed = [p for p in old if p.startswith(("changed:", "unsafe path:", "no sha256:"))]
         if changed:
             print("old install has modified or unsafe entries; aborting, nothing touched:\n" + "\n".join(changed))
-            return 1
+            return False
         print(f"existing install in {dest}: removing it first (data kept)")
         if portable.uninstall(dest) != 0:
             print("could not remove the old install cleanly; aborting")
-            return 1
+            return False
     elif dest.exists() and any(c.name not in ("data", "logs") for c in dest.iterdir()):
         print(f"{dest} exists, is not empty and has no install record; aborting")
+        return False
+    return True
+
+
+def install_target(a, dest: Path, prep: dict) -> int:
+    if not remove_old(dest):
         return 1
     if a.target == "kiko":
-        inst = install_kiko(dest, Path(a.rex_src) if a.rex_src else None,
-                            Path(a.kikolib_wheel).resolve() if a.kikolib_wheel else None, auth)
+        inst = install_kiko(dest, prep["files"], prep["kikolib"], prep["auth"])
     elif a.target == "tray":
         inst = install_tray(dest, Path(a.zip), Path(a.kiko).resolve() if a.kiko else None, a.autostart)
     elif a.target in ("tray-tk", "tray-py"):
@@ -439,6 +443,20 @@ def main(argv=None) -> int:
         POST[a.target](dest)
     print(f"installed {inst.app} {inst.version} -> {dest}\nrecord: {rec}")
     return 0
+
+
+def main(argv=None) -> int:
+    a = parse_args(argv)
+    dest = Path(a.dest) if a.dest else portable.default_dest(TRAY_VARIANTS.get(a.target, (a.target,))[0])
+    dest = dest.resolve()
+    prep = {}
+    with tempfile.TemporaryDirectory(prefix="kiko-install-") as work:
+        if a.target == "kiko":  # everything that can fail for want of network happens before the old install goes
+            prep["auth"] = resolve_auth(a.auth, dest)
+            prep["files"] = gather_kiko(Path(a.rex_src) if a.rex_src else None)
+            prep["kikolib"] = prepare_kikolib(Path(a.kikolib_wheel).resolve() if a.kikolib_wheel else None,
+                                              Path(work))
+        return install_target(a, dest, prep)
 
 
 if __name__ == "__main__":

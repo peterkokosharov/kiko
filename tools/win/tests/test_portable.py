@@ -141,17 +141,19 @@ class InstallKikolib(unittest.TestCase):
 REPO = WIN.parents[1]
 
 
-def build_wheel(out: Path, version: str | None = None) -> Path:
-    """A small kikolib wheel from gateway/kikolib (stdlib zipfile, no build tools, no network). With ``version`` the
-    wheel and kikolib.__version__ get that version instead of the real one."""
+def build_wheel(out: Path, version: str | None = None, module_version: str | None = None) -> Path:
+    """A small kikolib wheel from gateway/kikolib (stdlib zipfile, no build tools, no network). ``version`` sets the
+    file name and the distribution metadata, ``module_version`` kikolib.__version__ (default: both = version, or
+    the real version)."""
     src = REPO / "gateway" / "kikolib"
     real = re.search(r'__version__\s*=\s*"([^"]+)"', (src / "__init__.py").read_text(encoding="utf-8")).group(1)
     ver = version or real
+    mver = module_version or ver
     files = {}
     for p in sorted(src.glob("*.py")):
         data = p.read_bytes()
-        if p.name == "__init__.py" and version:
-            data = data.replace(f'"{real}"'.encode(), f'"{version}"'.encode())
+        if p.name == "__init__.py":
+            data = data.replace(f'"{real}"'.encode(), f'"{mver}"'.encode())
         files[f"kikolib/{p.name}"] = data
     info = f"kikolib-{ver}.dist-info"
     files[f"{info}/METADATA"] = f"Metadata-Version: 2.1\nName: kikolib\nVersion: {ver}\n".encode()
@@ -283,12 +285,12 @@ class InstallKiko(unittest.TestCase):
         r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--auth", "--no-auth")
         self.assertEqual(r.returncode, 2)  # not both
 
-    def test_kikolib_out_of_range_rolled_back(self):
+    def test_kikolib_out_of_range_refused_nothing_touched(self):
         wheel = build_wheel(self.tmp / "old", "0.3.0")
         r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(self.rex),
                         "--kikolib-wheel", str(wheel))
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("kikolib in the venv is 0.3.0", r.stdout + r.stderr)
+        self.assertIn("kikolib 0.3.0 is outside", r.stdout + r.stderr)
         self.assertFalse(self.dest.exists())
 
     def test_missing_wheel_fails_clean(self):
@@ -297,6 +299,129 @@ class InstallKiko(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("no such file", r.stdout + r.stderr)
         self.assertFalse(self.dest.exists())
+
+    def offline(self, here: Path):
+        """PyPI unreachable (a dead local index) and ``here`` as the folder of install.py (local wheels)."""
+        return contextlib.ExitStack(), [
+            mock.patch.object(kiko_target, "PYPI_ARGS",
+                              ["--index-url", "http://127.0.0.1:9/simple/", "--retries", "0", "--timeout", "2"]),
+            mock.patch.object(kiko_target, "HERE", here)]
+
+    def main_offline(self, here: Path, *args):
+        stack, patches = self.offline(here)
+        with stack, contextlib.redirect_stdout(io.StringIO()) as out:
+            for p in patches:
+                stack.enter_context(p)
+            try:
+                rc = install.main(["kiko", "--dest", str(self.dest), "--rex-src", str(self.rex), *args])
+            except SystemExit as e:
+                rc = e.code
+        return rc, out.getvalue()
+
+    def test_offline_reinstall_without_wheel_keeps_old_install(self):
+        self.install("--no-auth")
+        before = (self.dest / "install-record.json").read_bytes()
+        empty = self.tmp / "nowheels"
+        empty.mkdir()
+        rc, _ = self.main_offline(empty)
+        self.assertIn("nothing was changed", str(rc))
+        self.assertEqual((self.dest / "install-record.json").read_bytes(), before)  # old install untouched
+        self.assertEqual(portable.verify(self.dest), [])
+        self.assertFalse(self.auth())
+        env = dict(self.env, PYTHONPATH=str(self.dest / "kiko-lite"), KIKO_CONFIG_DIR=str(self.dest / "data"),
+                   KIKO_DB_PATH=str(self.dest / "data" / "kiko.db"))
+        r = subprocess.run([str(install.venv_python(self.dest / "venv")), "-P", "-m", "kiko_lite", "list-models"],
+                           env=env, cwd=str(self.dest / "data"), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)  # and it still runs
+        self.assertIn("sonnet", r.stdout)
+
+    def test_reinstall_with_missing_rex_keeps_old_install(self):
+        """rex files and the bundle are read before the old install is removed, like kikolib."""
+        self.install()
+        before = (self.dest / "install-record.json").read_bytes()
+        r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(self.tmp / "nope"),
+                        "--kikolib-wheel", str(self.wheel))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual((self.dest / "install-record.json").read_bytes(), before)
+        self.assertEqual(portable.verify(self.dest), [])
+
+    def test_pypi_down_falls_back_to_local_wheel(self):
+        here = self.tmp / "here"
+        here.mkdir()
+        shutil.copy(self.wheel, here / self.wheel.name)
+        rc, out = self.main_offline(here)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("from PyPI", out)
+        self.assertEqual(self.record()["kikolib"]["source"], f"local wheel ({here})")
+        self.assertEqual(portable.verify(self.dest), [])
+
+    def test_reinstall_over_pre_venv_install(self):
+        """A real install made by the installer of 756f74c^ (apps/kikolib + ../kikolib chain), hand-edited to
+        --no-auth like the live one, is replaced: no-auth kept, venv added, data and apps/kikolib kept."""
+        old = self.tmp / "oldwin"
+        old.mkdir()
+        for n in ("install.py", "portable.py", "uninstall.py", "kiko_chain.py", "winlnk.py"):
+            data = subprocess.run(["git", "-C", str(REPO), "show", f"756f74c^:tools/win/{n}"],
+                                  capture_output=True, check=True).stdout
+            (old / n).write_bytes(data)
+        (old / "run_old.py").write_text(
+            "import sys\nfrom pathlib import Path\n"
+            f"sys.path.insert(0, {str(old)!r})\nimport install\n"
+            f"install.REPO = Path({str(REPO)!r})\nsys.exit(install.main(sys.argv[1:]))\n", encoding="utf-8")
+        for args in (["kikolib", "--dest", str(self.apps / "kikolib")],
+                     ["kiko", "--dest", str(self.dest), "--rex-src", str(self.rex)]):
+            r = self.run_py(old / "run_old.py", *args)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse((self.dest / "venv").exists())
+        chain = self.dest / "kiko_chain.py"
+        text = chain.read_text(encoding="utf-8")
+        line = 'kiko_cmd("serve", "--host", HOST, "--port", str(KIKO_PORT))'
+        self.assertIn(line, text)
+        chain.write_text(text.replace(line, line[:-1] + ', "--no-auth")'), encoding="utf-8")
+        rec = self.record()  # the live deploy updated the record hash the same way
+        for e in rec["created"]:
+            if e["path"] == "kiko_chain.py":
+                e["sha256"] = portable.sha256_bytes(chain.read_bytes())
+        (self.dest / "install-record.json").write_text(json.dumps(rec, indent=2), encoding="utf-8")
+        self.assertEqual(portable.verify(self.dest), [])
+        tok = (self.dest / "data" / "masterkey").read_text()
+        r = self.install()
+        self.assertIn("auth: off", r.stdout)
+        self.assertFalse(self.auth())
+        self.assertTrue(install.venv_python(self.dest / "venv").is_file())
+        self.assertIn("kikolib", self.record())
+        self.assertEqual((self.dest / "data" / "masterkey").read_text(), tok)
+        self.assertEqual(portable.verify(self.dest), [])
+        self.assertEqual(portable.verify(self.apps / "kikolib"), [])  # the old kikolib is left alone
+
+    def test_foreign_or_mismatched_wheel_refused_before_anything(self):
+        work = self.tmp / "work"
+        cases = ((build_wheel(self.tmp / "a", "0.3.2", "0.3.9"), "expected 0.3.2"),  # __version__ differs
+                 (self.tmp / "b" / "notkikolib-0.3.2-py3-none-any.whl", "not a kikolib wheel name"))
+        cases[1][0].parent.mkdir()
+        shutil.copy(self.wheel, cases[1][0])
+        for i, (whl, msg) in enumerate(cases):
+            with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
+                kiko_target.prepare_kikolib(whl, work / str(i))
+            self.assertIn(msg, str(cm.exception))
+
+    def test_foreign_distribution_with_kikolib_module_refused(self):
+        """A wheel named like kikolib whose distribution metadata is another project's: refused."""
+        whl = build_wheel(self.tmp / "f", "0.3.2")
+        foreign = self.tmp / "g" / whl.name
+        foreign.parent.mkdir()
+        with zipfile.ZipFile(whl) as zin, zipfile.ZipFile(foreign, "w") as zout:
+            for item in zin.infolist():
+                data = zin.read(item)
+                name = item.filename.replace("kikolib-0.3.2.dist-info", "other-0.3.2.dist-info")
+                if name.endswith("/METADATA"):
+                    data = data.replace(b"Name: kikolib", b"Name: other")
+                if name.endswith("/RECORD"):
+                    data = data.replace(b"kikolib-0.3.2.dist-info", b"other-0.3.2.dist-info")
+                zout.writestr(name, data)
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
+            kiko_target.prepare_kikolib(foreign, self.tmp / "w")
+        self.assertRegex(str(cm.exception), "pip could not install|expected 0.3.2")
 
     def test_procutil_from_the_new_rex_layout(self):
         """rex moved procutil to ai_runtime_rex/core/; the install keeps it at gateway/runtimelib/procutil.py."""
@@ -379,13 +504,30 @@ class KikoInstallParts(unittest.TestCase):
 
     def test_sources_order(self):
         whl = self.tmp / "kikolib-0.3.1-py3-none-any.whl"
-        self.assertEqual([s[0] for s in kiko_target.kikolib_sources(whl)], [f"wheel {whl.name}"])
         with mock.patch.object(kiko_target, "HERE", self.tmp):
-            self.assertEqual([s[0] for s in kiko_target.kikolib_sources(None)], ["PyPI"])
+            self.assertEqual([s[0] for s in kiko_target.kikolib_sources()], ["PyPI"])
             whl.write_bytes(b"")
-            labels = [s[0] for s in kiko_target.kikolib_sources(None)]
+            labels = [s[0] for s in kiko_target.kikolib_sources()]
             self.assertEqual(labels, ["PyPI", f"local wheel ({self.tmp})"])  # offline fallback after PyPI
-            self.assertIn(install.KIKOLIB_SPEC, kiko_target.kikolib_sources(None)[1][1])
+            self.assertIn(install.KIKOLIB_SPEC, kiko_target.kikolib_sources()[1][1])
+
+    def test_wheel_name_checked(self):
+        for name, ver in (("kikolib-0.3.1-py3-none-any.whl", "0.3.1"), ("kikolib-0.3.12-py3-none-any.whl", "0.3.12")):
+            self.assertEqual(kiko_target.wheel_version(Path(name)), ver)
+        for name in ("kikolib-0.4.0-py3-none-any.whl", "kikolib-0.3.0-py3-none-any.whl", "other-0.3.1-py3-none-any.whl",
+                     "kikolib-0.3.1.tar.gz", "kikolib-0.3.1rc1-py3-none-any.whl", "xkikolib-0.3.1-py3-none-any.whl"):
+            with self.assertRaises(SystemExit, msg=name):
+                kiko_target.wheel_version(Path(name))
+
+    def test_pip_is_isolated_and_binary_only(self):
+        with mock.patch.object(kiko_target.subprocess, "run") as run, \
+                mock.patch.dict(os.environ, {"PIP_INDEX_URL": "http://evil.invalid/"}):
+            kiko_target.pip_install(Path("py"), "x")
+        cmd, env = run.call_args.args[0], run.call_args.kwargs["env"]
+        for flag in ("--isolated", "--no-cache-dir", "--only-binary"):
+            self.assertIn(flag, cmd)
+        self.assertEqual(cmd[cmd.index("--only-binary") + 1], ":all:")
+        self.assertNotIn("PIP_INDEX_URL", env)
 
     def old_install(self, chain_text: str, config: str | None = None) -> Path:
         d = self.tmp / "kiko"
