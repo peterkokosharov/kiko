@@ -32,8 +32,8 @@ th, td { border: 1px solid var(--rule); padding: .35rem .55rem; text-align: left
 <h1 id="kikolib-user-guide">kikolib user guide</h1>
 <p>kikolib 0.3.2 - the standard library for small servers. Ten minutes to read.</p>
 <h2 id="what-it-is">What it is</h2>
-<p>kikolib is a folder of plain Python modules that gives a program what the standard library leaves out when you write a small server or service: a threaded HTTP server with a router, an HTTP client with a connection pool and retry, Server-Sent Events, WebSocket, TOML writing, <code>.env</code> files, OS secret stores and a plug-in factory.</p>
-<ul><li><strong>Standard library only, zero dependencies.</strong> Python 3.11 or newer.</li><li><strong>Threads, no asyncio.</strong> Code reads top to bottom; one thread per connection.</li><li><strong>The OS does the native work</strong> (ctypes on system libraries, subprocess on system tools).</li><li><strong>Small.</strong> About 4,300 lines in 15 files. You can read all of it.</li></ul>
+<p>kikolib is a folder of plain Python modules that gives a program what the standard library leaves out when you write a small server or service: a threaded HTTP server with a router, an HTTP client with a connection pool and retry, Server-Sent Events, WebSocket, TOML writing, a safe YAML reader / writer, <code>.env</code> files, OS secret stores and a plug-in factory.</p>
+<ul><li><strong>Standard library only, zero dependencies.</strong> Python 3.11 or newer.</li><li><strong>Threads, no asyncio.</strong> Code reads top to bottom; one thread per connection.</li><li><strong>The OS does the native work</strong> (ctypes on system libraries, subprocess on system tools).</li><li><strong>Small.</strong> About 4,800 lines in 16 files. You can read all of it.</li></ul>
 <p>It was written for kiko (a local proxy that lets Claude Code talk to other model providers) and is shared by the author's other tools. Some defaults still say "kiko" (<code>~/.kiko</code>, <code>KIKO_*</code> variables).</p>
 <h2 id="install">Install</h2>
 <p>Pick one:</p>
@@ -50,6 +50,7 @@ th, td { border: 1px solid var(--rule); padding: .35rem .55rem; text-align: left
 <tr><td><code>websocket</code></td><td>RFC 6455 WebSocket server on top of <code>server</code></td></tr>
 <tr><td><code>config</code></td><td>paths, ports and typed settings from <code>kiko.toml</code> (read with <code>tomllib</code>)</td></tr>
 <tr><td><code>tomlwrite</code></td><td>change one TOML key and keep comments; atomic write</td></tr>
+<tr><td><code>yaml_utils</code></td><td>safe YAML-subset reader and writer (<code>load</code>, <code>dump</code>) for config files</td></tr>
 <tr><td><code>dotenv</code></td><td><code>.env</code> reader and a watched file</td></tr>
 <tr><td><code>keystore</code></td><td>secrets: environment first, then the OS store</td></tr>
 <tr><td><code>factory</code></td><td>register several implementations of one thing, pick the best that works</td></tr>
@@ -156,6 +157,27 @@ with tempfile.TemporaryDirectory() as tmp:
     cfg = config.load_config(env)
     print(path.read_text(encoding=&quot;utf-8&quot;), end=&quot;&quot;)
     print(&quot;base_port =&quot;, config.base_port(cfg), &quot;| app.greeting =&quot;, config.get(&quot;app.greeting&quot;, config=cfg))</code></pre>
+<h3 id="yaml-utils-yaml-config-files">yaml_utils: YAML config files</h3>
+<p><code>load(text)</code> reads the YAML that config files use (LiteLLM's <code>config.yaml</code>, for example): mappings, lists, plain and quoted scalars, comments, one-line <code>[...]</code> / <code>{...}</code>, and <code>|</code> / <code>&gt;</code> block scalars. It returns only dicts, lists, str, int, float, bool and None; typing follows PyYAML's <code>safe_load</code>. Anchors, aliases, tags and several documents raise <code>YAMLError</code>, whose <code>.line</code> is the line number. Hostile input is cut off by <code>max_chars</code> (default 4 Mi characters) and <code>max_depth</code> (default 64). <code>dump(obj)</code> writes block YAML that <code>load</code> and PyYAML read back to the same values; <code>comments=[...]</code> puts <code>#</code> lines on top. Comments in a file read with <code>load</code> are not kept by <code>dump</code>.</p>
+<p class="demo">gateway/demos/kikolib/demo_yaml_config.py (runs as is: <code>python -I demo_yaml_config.py</code>)</p>
+<pre><code>&quot;&quot;&quot;YAML config: read a LiteLLM-style file safely, change it, write it back (comments are not kept).&quot;&quot;&quot;
+import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # the folder holding kikolib/
+from kikolib import yaml_utils
+
+text = &quot;&quot;&quot;model_list:            # one entry per model
+  - model_name: fast
+    litellm_params: {model: openai/small, api_key: os.environ/OPENAI_API_KEY, timeout: 30}
+prompt: |
+  Be brief.
+  Answer in English.
+&quot;&quot;&quot;
+conf = yaml_utils.load(text)                                    # dicts, lists, str/int/float/bool/None only
+conf[&quot;model_list&quot;][0][&quot;litellm_params&quot;][&quot;timeout&quot;] = 60
+print(yaml_utils.dump(conf, comments=[&quot;written by demo_yaml_config.py&quot;]), end=&quot;&quot;)
+try:
+    yaml_utils.load(&quot;a: !!python/object:os.system x&quot;)           # tags, anchors, aliases: refused, never run
+except yaml_utils.YAMLError as e:
+    print(&quot;refused:&quot;, e)</code></pre>
 <h3 id="dotenv-env-files">dotenv: <code>.env</code> files</h3>
 <p class="demo">gateway/demos/kikolib/demo_dotenv.py (runs as is: <code>python -I demo_dotenv.py</code>)</p>
 <pre><code>&quot;&quot;&quot;Reading a .env file: values stay in the object (os.environ is never touched); a changed file is re-read.&quot;&quot;&quot;
@@ -206,9 +228,9 @@ for row in factory.report():
 <h2 id="versioning">Versioning</h2>
 <p><code>kikolib.__version__</code> is the version; releases are git tags <code>kikolib-vX.Y.Z</code> and, from 0.3.1 on, PyPI uploads (0.3.1 is the first PyPI release); <code>CHANGES.md</code> lists every change. A copied folder is pinned to one version and checked with <code>SHA256SUMS</code>.</p>
 <p>Public API: the names without a leading underscore in the modules listed above. While the version is 0.x, a minor release (0.3 -&gt; 0.4) may break it; patch releases do not. Every break is written in <code>CHANGES.md</code>.</p>
-<p>0.3.0 removed <code>yaml_lite</code> (the only breaking change since 0.2.x); 0.3.1 is clean-up with no behaviour change; 0.3.2 changes only wording (no behaviour change). A consumer on 0.2.1 that does not import <code>yaml_lite</code> can move to 0.3.2 by re-copying.</p>
+<p>0.3.0 removed <code>yaml_lite</code> (the only breaking change since 0.2.x); 0.3.1 is clean-up with no behaviour change; 0.3.2 adds the <code>yaml_utils</code> module (nothing else changes behaviour). A consumer on 0.2.1 that does not import <code>yaml_lite</code> can move to 0.3.2 by re-copying.</p>
 <h2 id="limits">Limits</h2>
-<ul><li>HTTP/1.1 only: no HTTP/2, no TLS in the server (put it behind a reverse proxy), no chunked request bodies.</li><li>One thread per connection: fine for tens of long connections, not for ten thousand.</li><li>Response bodies are not size-capped (only streamed lines, 16 MiB): meant for trusted upstreams.</li><li>No WebSocket client. No asyncio integration.</li><li><code>config</code> knows kiko's settings table; for your own keys use <code>config.get(&quot;section.key&quot;)</code> or <code>tomllib</code>.</li><li>Some keystore tools take the secret on the command line while they run (macOS <code>security</code>, TDE <code>dcop</code>).</li></ul>
+<ul><li>HTTP/1.1 only: no HTTP/2, no TLS in the server (put it behind a reverse proxy), no chunked request bodies.</li><li>One thread per connection: fine for tens of long connections, not for ten thousand.</li><li>Response bodies are not size-capped (only streamed lines, 16 MiB): meant for trusted upstreams.</li><li>No WebSocket client. No asyncio integration.</li><li><code>config</code> knows kiko's settings table; for your own keys use <code>config.get(&quot;section.key&quot;)</code> or <code>tomllib</code>.</li><li>Some keystore tools take the secret on the command line while they run (macOS <code>security</code>, TDE <code>dcop</code>).</li><li><code>yaml_utils</code> reads a subset of YAML (no anchors, tags, multi-line flow or quoted scalars) and does not keep comments when it writes.</li></ul>
 <h2 id="license-and-support">License and support</h2>
 <p>MIT: free to use, change, cut and sell in your products. Keep the LICENSE text (copyright and permission notice) with every copy.</p>
 <p>Optional, not a condition: if it helps you, mention where it came from.</p>

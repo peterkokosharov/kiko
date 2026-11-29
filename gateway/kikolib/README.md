@@ -58,6 +58,7 @@ backend (priority 5) beats `stdlib` (priority 10). To pin the stdlib backend eit
 | `posix.py` | signals, RSS, sd_notify, watchdog, chmod 0o600, atomic private write | done |
 | `config.py` | the one source of paths, ports (base_port) and typed settings (one table); `kiko.toml` via tomllib, read on demand, never at import | done |
 | `tomlwrite.py` | TOML writer: update / insert / remove a key, keeps comments, atomic, refuses what it cannot represent | done |
+| `yaml_utils.py` | safe YAML-subset reader / writer (`load`, `dump`, `YAMLError` with line numbers); size and depth limits | done (0.3.2) |
 | `logs.py` | `[logs] file` handler and the `[logs] retention_days` pruner | done |
 | `dotenv.py` | `.env` reader | done |
 | `tokens.py` | fallback token estimate (not a tokenizer) | done |

@@ -11,6 +11,7 @@ Tiny programs, one idea each. Every demo runs as is, from any folder, with only 
 | `demo_sse_stream.py` | Server-Sent Events: `StreamResponse` + `sse.encode` on the server, `iter_lines` + `sse.iter_events` on the client |
 | `demo_websocket_echo.py` | WebSocket echo server with `websocket.route` (the client is a raw socket: kikolib has no WS client) |
 | `demo_toml_config.py` | `tomlwrite.set_value` (comments survive) and `config.load_config` / `config.get` |
+| `demo_yaml_config.py` | `yaml_utils.load` / `dump` on a LiteLLM-style config; a tag is refused |
 | `demo_dotenv.py` | `.env` parsing and `dotenv.WatchedFile` |
 | `demo_keystore.py` | `keystore.get_secret`: environment first, then the OS secret store |
 | `demo_factory.py` | pluggable parts: `factory.register` / `choose` / `report` |

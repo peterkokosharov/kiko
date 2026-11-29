@@ -1,9 +1,15 @@
 # kikolib changes
 
-## 0.3.2 - neutral wording, no behaviour change
+## 0.3.2 - new yaml_utils module; neutral wording
+
+New module `yaml_utils`: a safe reader (`load`) and writer (`dump`) for the YAML subset config files use
+(mappings, lists, scalars, quoted strings, comments, one-line flow collections, `|` / `>` block scalars), with
+`YAMLError` carrying the line number. No eval, no tags or object construction, no anchors / aliases; size
+(`max_chars`) and depth (`max_depth`) limits against hostile input. Additive: no existing module changed.
+kiko-lite still uses its private `yaml_lite` for now.
 
 README wording made neutral; references to private projects removed. A guard test keeps private project
-words and local paths out of the package. No behaviour or API change: every keystore backend, including the
+words and local paths out of the package. No other behaviour or API change: every keystore backend, including the
 `secret-tool` attribute, works exactly as in 0.3.1.
 
 ## 0.3.1 - code-smell cleanup, no behaviour change

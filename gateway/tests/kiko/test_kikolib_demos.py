@@ -25,6 +25,9 @@ EXPECTED = {
     "demo_websocket_echo.py": ["HTTP/1.1 101", "echo: hello"],
     "demo_keystore.py": ["DEMO_API_KEY -> sk-from-env", "stores on this machine:"],
     "demo_factory.py": ["chosen: hi", "'chosen': 'plain'", "'reason': 'needs a GPU'"],
+    "demo_yaml_config.py": ["# written by demo_yaml_config.py", "      timeout: 60",
+                            r'prompt: "Be brief.\nAnswer in English.\n"',
+                            "refused: line 1: unsupported YAML feature: tags"],
     "demo_dotenv.py": ["{'API_KEY': 'abc123', 'NAME': 'Kiko Lite'}", "first version 1"],
 }
 LONG_RUNNING = {"demo_json_server.py"}

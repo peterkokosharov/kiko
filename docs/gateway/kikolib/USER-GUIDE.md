@@ -9,12 +9,13 @@ kikolib 0.3.2 - the standard library for small servers. Ten minutes to read.
 
 kikolib is a folder of plain Python modules that gives a program what the standard library leaves out when you
 write a small server or service: a threaded HTTP server with a router, an HTTP client with a connection pool and
-retry, Server-Sent Events, WebSocket, TOML writing, `.env` files, OS secret stores and a plug-in factory.
+retry, Server-Sent Events, WebSocket, TOML writing, a safe YAML reader / writer, `.env` files, OS secret stores
+and a plug-in factory.
 
 - **Standard library only, zero dependencies.** Python 3.11 or newer.
 - **Threads, no asyncio.** Code reads top to bottom; one thread per connection.
 - **The OS does the native work** (ctypes on system libraries, subprocess on system tools).
-- **Small.** About 4,300 lines in 15 files. You can read all of it.
+- **Small.** About 4,800 lines in 16 files. You can read all of it.
 
 It was written for kiko (a local proxy that lets Claude Code talk to other model providers) and is shared by
 the author's other tools. Some defaults still say "kiko" (`~/.kiko`, `KIKO_*` variables).
@@ -47,6 +48,7 @@ import line only puts the folder that holds `kikolib/` on `sys.path`; drop it in
 | `websocket` | RFC 6455 WebSocket server on top of `server` |
 | `config` | paths, ports and typed settings from `kiko.toml` (read with `tomllib`) |
 | `tomlwrite` | change one TOML key and keep comments; atomic write |
+| `yaml_utils` | safe YAML-subset reader and writer (`load`, `dump`) for config files |
 | `dotenv` | `.env` reader and a watched file |
 | `keystore` | secrets: environment first, then the OS store |
 | `factory` | register several implementations of one thing, pick the best that works |
@@ -193,6 +195,38 @@ with tempfile.TemporaryDirectory() as tmp:
     print("base_port =", config.base_port(cfg), "| app.greeting =", config.get("app.greeting", config=cfg))
 ```
 
+### yaml_utils: YAML config files
+
+`load(text)` reads the YAML that config files use (LiteLLM's `config.yaml`, for example): mappings, lists,
+plain and quoted scalars, comments, one-line `[...]` / `{...}`, and `|` / `>` block scalars. It returns only
+dicts, lists, str, int, float, bool and None; typing follows PyYAML's `safe_load`. Anchors, aliases, tags and
+several documents raise `YAMLError`, whose `.line` is the line number. Hostile input is cut off by `max_chars`
+(default 4 Mi characters) and `max_depth` (default 64). `dump(obj)` writes block YAML that `load` and PyYAML
+read back to the same values; `comments=[...]` puts `#` lines on top. Comments in a file read with `load` are
+not kept by `dump`.
+
+<!-- demo: demo_yaml_config.py -->
+```python
+"""YAML config: read a LiteLLM-style file safely, change it, write it back (comments are not kept)."""
+import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # the folder holding kikolib/
+from kikolib import yaml_utils
+
+text = """model_list:            # one entry per model
+  - model_name: fast
+    litellm_params: {model: openai/small, api_key: os.environ/OPENAI_API_KEY, timeout: 30}
+prompt: |
+  Be brief.
+  Answer in English.
+"""
+conf = yaml_utils.load(text)                                    # dicts, lists, str/int/float/bool/None only
+conf["model_list"][0]["litellm_params"]["timeout"] = 60
+print(yaml_utils.dump(conf, comments=["written by demo_yaml_config.py"]), end="")
+try:
+    yaml_utils.load("a: !!python/object:os.system x")           # tags, anchors, aliases: refused, never run
+except yaml_utils.YAMLError as e:
+    print("refused:", e)
+```
+
 ### dotenv: `.env` files
 
 <!-- demo: demo_dotenv.py -->
@@ -271,8 +305,8 @@ Public API: the names without a leading underscore in the modules listed above. 
 minor release (0.3 -> 0.4) may break it; patch releases do not. Every break is written in `CHANGES.md`.
 
 0.3.0 removed `yaml_lite` (the only breaking
-change since 0.2.x); 0.3.1 is clean-up with no behaviour change; 0.3.2 changes only wording (no behaviour
-change). A consumer on 0.2.1 that does not import `yaml_lite`
+change since 0.2.x); 0.3.1 is clean-up with no behaviour change; 0.3.2 adds the `yaml_utils` module
+(nothing else changes behaviour). A consumer on 0.2.1 that does not import `yaml_lite`
 can move to 0.3.2 by re-copying.
 
 ## Limits
@@ -283,6 +317,8 @@ can move to 0.3.2 by re-copying.
 - No WebSocket client. No asyncio integration.
 - `config` knows kiko's settings table; for your own keys use `config.get("section.key")` or `tomllib`.
 - Some keystore tools take the secret on the command line while they run (macOS `security`, TDE `dcop`).
+- `yaml_utils` reads a subset of YAML (no anchors, tags, multi-line flow or quoted scalars) and does not keep
+  comments when it writes.
 
 ## License and support
 
