@@ -18,6 +18,11 @@ bash packaging/build-tray-gtk3-deb.sh # GTK3 tray -> kiko-tray-gtk3_0.1.0_amd64.
 sudo apt install -y ./dist/kiko_0.3.0_all.deb ./dist/kiko-tray-gtk3_0.1.0_amd64.deb
 ```
 
+Windows portable install (no admin, everything in `%USERPROFILE%\apps`):
+`python -I tools/win/install.py kiko [--auth | --no-auth]` - kikolib (`>=0.3.1,<0.4`) comes from PyPI into a
+private venv `apps\kiko\venv` (offline: a `kikolib-*.whl` next to `install.py` or `--kikolib-wheel`). Details:
+[`docs/WINDOWS-PORTABLE-INSTALL.md`](docs/WINDOWS-PORTABLE-INSTALL.md).
+
 See [`docs/INSTALL.md`](docs/INSTALL.md) for keys, Claude Code, the GTK3 build prerequisites and uninstall.
 See [`docs/KIKO-AND-CLI.md`](docs/KIKO-AND-CLI.md) (and `.bg.md`) for Claude Code, aider, goose, rex, OpenCode, Codex and Gemini through the gateway.
 

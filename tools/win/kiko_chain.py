@@ -8,9 +8,12 @@
     python -I kiko_chain.py --init       create data/ (tokens, database); safe to repeat
     python -I kiko_chain.py --stop       stop the running chain
 
-Lives in the app folder next to kiko-lite/ and gateway/; kikolib is found in ../kikolib (or the folder named by
-env KIKO_KIKOLIB_DIR). Runtime data (tokens, database, logs) is in data/. Auth stays on: the gateway needs its
-token, kiko-lite needs the master key. Both servers are children; when this process ends both are stopped.
+Lives in the app folder next to kiko-lite/ and gateway/. kiko-lite runs with the Python of the private venv/
+(kikolib from PyPI is installed there); an older install without venv/ falls back to the running Python and
+kikolib in ../kikolib (or the folder named by env KIKO_KIKOLIB_DIR). Runtime data (tokens, database, logs) is in
+data/. The gateway always needs its token; kiko-lite needs the master key unless kiko-chain.json (written by the
+installer: --auth / --no-auth) says {"auth": false} - then it runs `serve --no-auth` (home mode). A missing or
+unreadable kiko-chain.json means auth on. Both servers are children; when this process ends both are stopped.
 See docs/WINDOWS-PORTABLE-INSTALL.md.
 """
 import argparse
@@ -37,7 +40,23 @@ PIDFILE = DATA / "chain.pid"
 
 
 def kikolib_dir() -> Path:
+    """kikolib of an older install without venv/ (installed by `install.py kikolib`)."""
     return Path(os.environ.get("KIKO_KIKOLIB_DIR") or HERE.parent / "kikolib")
+
+
+def venv_python():
+    """Python of the private venv (it has kikolib), or None for an older install without venv/."""
+    p = HERE / "venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    return p if p.is_file() else None
+
+
+def auth_on() -> bool:
+    """False only when kiko-chain.json says {"auth": false}; missing, unreadable or anything else = auth on."""
+    try:
+        cfg = json.loads((HERE / "kiko-chain.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    return not (isinstance(cfg, dict) and cfg.get("auth") is False)
 
 
 def secret(name: str) -> str:
@@ -80,7 +99,7 @@ def gateway_env() -> dict:
 def kiko_env() -> dict:
     env = scrub(dict(os.environ), KIKO_SCRUB, KIKO_SCRUB_PREFIXES)
     env.update(
-        PYTHONPATH=os.pathsep.join([str(HERE / "kiko-lite"), str(kikolib_dir())]),
+        PYTHONPATH=os.pathsep.join([str(HERE / "kiko-lite")] + ([] if venv_python() else [str(kikolib_dir())])),
         KIKO_CONFIG_DIR=str(DATA), KIKO_DB_PATH=str(DATA / "kiko.db"),
         PYTHONDONTWRITEBYTECODE="1",  # no __pycache__ inside the recorded app folders
         CGW_TOKEN=secret("gwtoken"), MASTER_KEY=secret("masterkey"),
@@ -89,8 +108,15 @@ def kiko_env() -> dict:
 
 
 def kiko_cmd(*args: str) -> list:
-    # -P: do not put the current folder on sys.path (-I would also drop PYTHONPATH, which carries kikolib)
-    return [sys.executable, "-P", "-m", "kiko_lite", *args]
+    # -P: do not put the current folder on sys.path (-I would also drop PYTHONPATH, which carries kiko-lite)
+    return [str(venv_python() or sys.executable), "-P", "-m", "kiko_lite", *args]
+
+
+def serve_args() -> list:
+    args = ["serve", "--host", HOST, "--port", str(KIKO_PORT)]
+    if not auth_on():
+        args.append("--no-auth")
+    return args
 
 
 def init_data() -> None:
@@ -260,7 +286,7 @@ def run() -> int:
         for name, cmd, e in (
             ("gateway", [sys.executable, "-I", str(gw_script), "--port", str(GW_PORT),
                          "--token-file", str(DATA / "gwtoken")], gateway_env()),
-            ("kiko-lite", kiko_cmd("serve", "--host", HOST, "--port", str(KIKO_PORT)), env),
+            ("kiko-lite", kiko_cmd(*serve_args()), env),
         ):
             if name == "kiko-lite":  # it probes the models through the gateway at start
                 for _ in range(120):

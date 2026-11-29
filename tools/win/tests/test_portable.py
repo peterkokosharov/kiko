@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Claude Sonnet 5.5, claude-opus-5-5
+# AI models: claude-sonnet-5-5, claude-opus-5-5
 """Run: python -I -m unittest discover -s tools/win/tests -t tools/win  (or run this file directly)."""
+import base64
 import contextlib
+import hashlib
 import io
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,6 +23,7 @@ WIN = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(WIN))
 import install  # noqa: E402
 import kiko_chain  # noqa: E402
+import kiko_target  # noqa: E402
 import portable  # noqa: E402
 import uninstall  # noqa: E402
 import winlnk  # noqa: E402
@@ -132,13 +138,57 @@ class InstallKikolib(unittest.TestCase):
         self.assertTrue((self.dest / "mine.txt").is_file())
 
 
+REPO = WIN.parents[1]
+
+
+def build_wheel(out: Path, version: str | None = None) -> Path:
+    """A small kikolib wheel from gateway/kikolib (stdlib zipfile, no build tools, no network). With ``version`` the
+    wheel and kikolib.__version__ get that version instead of the real one."""
+    src = REPO / "gateway" / "kikolib"
+    real = re.search(r'__version__\s*=\s*"([^"]+)"', (src / "__init__.py").read_text(encoding="utf-8")).group(1)
+    ver = version or real
+    files = {}
+    for p in sorted(src.glob("*.py")):
+        data = p.read_bytes()
+        if p.name == "__init__.py" and version:
+            data = data.replace(f'"{real}"'.encode(), f'"{version}"'.encode())
+        files[f"kikolib/{p.name}"] = data
+    info = f"kikolib-{ver}.dist-info"
+    files[f"{info}/METADATA"] = f"Metadata-Version: 2.1\nName: kikolib\nVersion: {ver}\n".encode()
+    files[f"{info}/WHEEL"] = b"Wheel-Version: 1.0\nGenerator: kiko-test\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
+    record = []
+    for name, data in files.items():
+        digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+        record.append(f"{name},sha256={digest},{len(data)}")
+    record.append(f"{info}/RECORD,,")
+    files[f"{info}/RECORD"] = ("\n".join(record) + "\n").encode()
+    out.mkdir(parents=True, exist_ok=True)
+    whl = out / f"kikolib-{ver}-py3-none-any.whl"
+    with zipfile.ZipFile(whl, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return whl
+
+
 class InstallKiko(unittest.TestCase):
+    """The kiko target, offline: kikolib comes from a wheel built from gateway/kikolib (--kikolib-wheel)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._wtd = tempfile.TemporaryDirectory()
+        cls.wheel = build_wheel(Path(cls._wtd.name))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._wtd.cleanup()
+
     def setUp(self):
         self._td = tempfile.TemporaryDirectory()
         self.tmp = Path(self._td.name)
         self.apps = self.tmp / "apps"
         self.dest = self.apps / "kiko"
-        self.env = dict(os.environ, APPDATA=str(self.tmp / "appdata"))
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("PIP_")}
+        self.env["APPDATA"] = str(self.tmp / "appdata")
         self.rex = self.tmp / "rex"  # fake rex repo: only the two files the installer copies
         (self.rex / "scripts").mkdir(parents=True)
         (self.rex / "runtimelib").mkdir()
@@ -158,57 +208,95 @@ class InstallKiko(unittest.TestCase):
         return subprocess.run([sys.executable, "-I", str(script), *args], capture_output=True,
                               text=True, env=self.env)
 
-    def install_kikolib(self):
-        r = self.run_py(WIN / "install.py", "kikolib", "--dest", str(self.apps / "kikolib"))
+    def install(self, *extra, rex=None, wheel=None):
+        r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(rex or self.rex),
+                        "--kikolib-wheel", str(wheel or self.wheel), *extra)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r
 
-    def install(self):
-        r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(self.rex))
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+    def record(self):
+        return json.loads((self.dest / "install-record.json").read_text(encoding="utf-8"))
 
-    def test_requires_kikolib(self):
-        r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(self.rex))
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("kikolib is not installed", r.stdout + r.stderr)
-        self.assertFalse(self.dest.exists())
+    def auth(self):
+        return json.loads((self.dest / "kiko-chain.json").read_text(encoding="utf-8"))["auth"]
 
-    def test_install_layout_data_uninstall(self):
-        self.install_kikolib()
+    def test_install_layout_venv_data_uninstall(self):
         self.install()
         d = self.dest
+        self.assertFalse((self.apps / "kikolib").exists())  # no separate kikolib install any more
         self.assertTrue((d / "kiko-lite" / "kiko_lite" / "cli.py").is_file())
-        self.assertFalse((d / "kiko-lite" / "kikolib").exists())  # kikolib comes from apps/kikolib
+        self.assertFalse((d / "kiko-lite" / "kikolib").exists())  # kikolib lives in the venv
         self.assertEqual((d / "gateway" / "scripts" / "claude_cli_gateway.py").read_text(), "# fake gateway\n")
         self.assertTrue((d / "gateway" / "runtimelib" / "procutil.py").is_file())
         self.assertTrue((d / "kiko_chain.py").is_file())
         cmd = (d / "kiko-chain.cmd").read_text()
         self.assertIn(f'"{sys.executable}" -I', cmd)  # absolute Python
         self.assertEqual(portable.verify(d), [])
-        rec = json.loads((d / "install-record.json").read_text(encoding="utf-8"))
+        rec = self.record()
         self.assertEqual(rec["app"], "kiko")
+        self.assertEqual(rec["kikolib"]["source"], f"wheel {self.wheel.name}")
+        self.assertEqual(rec["kikolib"]["spec"], install.KIKOLIB_SPEC)
+        self.assertTrue(install.version_in_range(rec["kikolib"]["version"]))
+        self.assertIn({"path": "venv", "kind": "tree", "sha256": ""}, rec["created"])
+        self.assertIn("kiko-chain.json", [e["path"] for e in rec["created"]])
+        self.assertTrue(self.auth())  # a new install without an option: auth on
         self.assertFalse([e for e in rec["created"] if e["path"].startswith("data")])
+        vpy = install.venv_python(d / "venv")
+        self.assertTrue(vpy.is_file())
         # data: random tokens and a database with the three Anthropic models only
         for n in ("gwtoken", "masterkey"):
             self.assertGreaterEqual(len((d / "data" / n).read_text().strip()), 32)
         self.assertTrue((d / "data" / "kiko.db").is_file())
-        env = dict(self.env, PYTHONPATH=os.pathsep.join([str(d / "kiko-lite"), str(self.apps / "kikolib")]),
+        env = dict(self.env, PYTHONPATH=str(d / "kiko-lite"),  # kikolib only from the venv
                    KIKO_CONFIG_DIR=str(d / "data"), KIKO_DB_PATH=str(d / "data" / "kiko.db"))
-        r = subprocess.run([sys.executable, "-P", "-m", "kiko_lite", "list-models"], env=env, cwd=str(d / "data"),
+        r = subprocess.run([str(vpy), "-P", "-m", "kiko_lite", "list-models"], env=env, cwd=str(d / "data"),
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         for m in ("haiku", "sonnet", "opus"):
             self.assertIn(m, r.stdout)
         self.assertNotIn("gemini", r.stdout.lower())
+        r = subprocess.run([str(vpy), "-I", "-c", "import kikolib; print(kikolib.__file__)"],
+                           capture_output=True, text=True)
+        self.assertIn(str(d / "venv"), r.stdout)
         self.assertEqual(portable.verify(d), [])  # reading did not add files
         # reinstall keeps the secrets
         tok = (d / "data" / "gwtoken").read_text()
         self.install()
         self.assertEqual((d / "data" / "gwtoken").read_text(), tok)
         self.assertEqual(self.run_py(d / "uninstall.py").returncode, 0)
-        self.assertEqual(sorted(p.name for p in d.iterdir()), ["data"])
+        self.assertEqual(sorted(p.name for p in d.iterdir()), ["data"])  # the venv is gone too
         self.install()
         self.assertEqual(self.run_py(d / "uninstall.py", "--purge").returncode, 0)
         self.assertFalse(d.exists())
+
+    def test_auth_option_stored_and_kept_on_reinstall(self):
+        r = self.install("--no-auth")
+        self.assertIn("auth: off", r.stdout)
+        self.assertFalse(self.auth())
+        self.install()  # neither option: the old mode stays
+        self.assertFalse(self.auth())
+        self.install("--auth")
+        self.assertTrue(self.auth())
+        self.install()
+        self.assertTrue(self.auth())
+        self.assertEqual(portable.verify(self.dest), [])
+        r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--auth", "--no-auth")
+        self.assertEqual(r.returncode, 2)  # not both
+
+    def test_kikolib_out_of_range_rolled_back(self):
+        wheel = build_wheel(self.tmp / "old", "0.3.0")
+        r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(self.rex),
+                        "--kikolib-wheel", str(wheel))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("kikolib in the venv is 0.3.0", r.stdout + r.stderr)
+        self.assertFalse(self.dest.exists())
+
+    def test_missing_wheel_fails_clean(self):
+        r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(self.rex),
+                        "--kikolib-wheel", str(self.tmp / "nope.whl"))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("no such file", r.stdout + r.stderr)
+        self.assertFalse(self.dest.exists())
 
     def test_procutil_from_the_new_rex_layout(self):
         """rex moved procutil to ai_runtime_rex/core/; the install keeps it at gateway/runtimelib/procutil.py."""
@@ -217,10 +305,10 @@ class InstallKiko(unittest.TestCase):
         subprocess.run([*g, "mv", "runtimelib/procutil.py", "ai_runtime_rex/core/procutil.py"], check=True)
         (self.rex / "ai_runtime_rex" / "core" / "procutil.py").write_text("# new layout procutil\n")
         subprocess.run([*g, "commit", "-q", "-am", "move"], check=True)
-        self.install_kikolib()
         self.install()
         got = (self.dest / "gateway" / "runtimelib" / "procutil.py").read_text()
         self.assertEqual(got, "# new layout procutil\n")
+        self.assertFalse((self.dest / "gateway" / "scripts" / "cgw").exists())  # old rex: no cgw package
 
     def add_cgw(self):
         g = ["git", "-C", str(self.rex), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
@@ -232,26 +320,19 @@ class InstallKiko(unittest.TestCase):
         subprocess.run([*g, "commit", "-q", "-m", "cgw"], check=True)
         (self.rex / "scripts" / "cgw" / "server.py").write_text("# edited, uncommitted\n")
 
-    def test_old_rex_without_cgw(self):
-        self.install_kikolib()
-        self.install()
-        self.assertFalse((self.dest / "gateway" / "scripts" / "cgw").exists())
-        self.assertEqual(portable.verify(self.dest), [])
-
     def test_cgw_package_copied_recorded_verified_removed(self):
         self.add_cgw()
-        self.install_kikolib()
         self.install()
         d = self.dest / "gateway" / "scripts" / "cgw"
         self.assertEqual(sorted(p.name for p in d.iterdir()), ["__init__.py", "server.py"])
         self.assertEqual((d / "server.py").read_bytes(), b"# server\n")  # git HEAD, not the working tree
-        rec = json.loads((self.dest / "install-record.json").read_text(encoding="utf-8"))
-        paths = [e["path"].replace("\\", "/") for e in rec["created"]]
+        paths = [e["path"].replace("\\", "/") for e in self.record()["created"]]
         self.assertIn("gateway/scripts/cgw/server.py", paths)
         self.assertEqual(portable.verify(self.dest), [])
         (d / "server.py").write_text("tampered\n")
         self.assertTrue(portable.verify(self.dest))  # the hash check covers cgw files
-        r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(self.rex))
+        r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(self.rex),
+                        "--kikolib-wheel", str(self.wheel))
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)  # reinstall refuses over a changed file
         self.assertIn("gateway/scripts/cgw/server.py", r.stdout + r.stderr)
         (d / "server.py").write_bytes(b"# server\n")
@@ -266,9 +347,7 @@ class InstallKiko(unittest.TestCase):
         rex = Path("C:/private/rex")
         if not (rex / "scripts" / "cgw").is_dir():
             rex = Path.home() / "rex"
-        self.install_kikolib()
-        r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(rex))
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.install(rex=rex)
         self.assertTrue((self.dest / "gateway" / "scripts" / "cgw" / "__init__.py").is_file())
         r = self.run_py(self.dest / "gateway" / "scripts" / "claude_cli_gateway.py", "--help")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -276,10 +355,110 @@ class InstallKiko(unittest.TestCase):
         self.assertEqual(portable.verify(self.dest), [])
 
     def test_missing_rex_file_fails_clean(self):
-        self.install_kikolib()
-        r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(self.tmp / "nope"))
+        r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(self.tmp / "nope"),
+                        "--kikolib-wheel", str(self.wheel))
         self.assertNotEqual(r.returncode, 0)
         self.assertFalse(self.dest.exists())
+
+
+class KikoInstallParts(unittest.TestCase):
+    """Fast checks of the kiko target's helpers (no venv, no install)."""
+
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._td.name)
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def test_version_range_matches_spec(self):
+        self.assertEqual(install.KIKOLIB_SPEC, "kikolib>=0.3.1,<0.4")
+        for v, ok in (("0.3.1", True), ("0.3.2", True), ("0.3.15", True), ("0.3.0", False), ("0.4.0", False),
+                      ("0.2.9", False), ("1.0.0", False), ("", False), ("x", False)):
+            self.assertEqual(install.version_in_range(v), ok, v)
+
+    def test_sources_order(self):
+        whl = self.tmp / "kikolib-0.3.1-py3-none-any.whl"
+        self.assertEqual([s[0] for s in kiko_target.kikolib_sources(whl)], [f"wheel {whl.name}"])
+        with mock.patch.object(kiko_target, "HERE", self.tmp):
+            self.assertEqual([s[0] for s in kiko_target.kikolib_sources(None)], ["PyPI"])
+            whl.write_bytes(b"")
+            labels = [s[0] for s in kiko_target.kikolib_sources(None)]
+            self.assertEqual(labels, ["PyPI", f"local wheel ({self.tmp})"])  # offline fallback after PyPI
+            self.assertIn(install.KIKOLIB_SPEC, kiko_target.kikolib_sources(None)[1][1])
+
+    def old_install(self, chain_text: str, config: str | None = None) -> Path:
+        d = self.tmp / "kiko"
+        d.mkdir()
+        (d / "install-record.json").write_text("{}", encoding="utf-8")
+        (d / "kiko_chain.py").write_text(chain_text, encoding="utf-8")
+        if config is not None:
+            (d / "kiko-chain.json").write_text(config, encoding="utf-8")
+        return d
+
+    def test_previous_auth(self):
+        self.assertIsNone(install.previous_auth(self.tmp / "none"))
+        old_off = '    ("kiko-lite", kiko_cmd("serve", "--host", HOST, "--port", str(KIKO_PORT), "--no-auth"), env),\n'
+        old_on = '    ("kiko-lite", kiko_cmd("serve", "--host", HOST, "--port", str(KIKO_PORT)), env),\n'
+        self.assertFalse(install.previous_auth(self.old_install(old_off)))  # the hand-edited live chain
+        shutil.rmtree(self.tmp / "kiko")
+        self.assertTrue(install.previous_auth(self.old_install(old_on)))
+        shutil.rmtree(self.tmp / "kiko")
+        # kiko-chain.json wins over the chain text; the new chain's own text is never read as "off"
+        new_chain = (WIN / "kiko_chain.py").read_text(encoding="utf-8")
+        self.assertTrue(install.previous_auth(self.old_install(new_chain)))
+        shutil.rmtree(self.tmp / "kiko")
+        self.assertTrue(install.previous_auth(self.old_install(old_off, '{"auth": true}')))
+        shutil.rmtree(self.tmp / "kiko")
+        self.assertFalse(install.previous_auth(self.old_install(old_on, '{"auth": false}')))
+        shutil.rmtree(self.tmp / "kiko")
+        self.assertFalse(install.previous_auth(self.old_install(old_off, "not json")))  # falls back to the text
+
+
+class ChainVenvAndAuth(unittest.TestCase):
+    """kiko_chain.py: venv Python with a fallback to ../kikolib; kiko-chain.json decides --no-auth."""
+
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.app = Path(self._td.name) / "kiko"
+        (self.app / "data").mkdir(parents=True)
+        self._p = [mock.patch.object(kiko_chain, "HERE", self.app),
+                   mock.patch.object(kiko_chain, "DATA", self.app / "data"),
+                   mock.patch.dict(os.environ, {"KIKO_KIKOLIB_DIR": ""})]
+        for p in self._p:
+            p.start()
+
+    def tearDown(self):
+        for p in reversed(self._p):
+            p.stop()
+        self._td.cleanup()
+
+    def make_venv(self) -> Path:
+        vpy = self.app / "venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+        vpy.parent.mkdir(parents=True)
+        vpy.write_bytes(b"")
+        return vpy
+
+    def test_fallback_without_venv(self):
+        self.assertIsNone(kiko_chain.venv_python())
+        self.assertEqual(kiko_chain.kiko_cmd("x")[0], sys.executable)
+        path = kiko_chain.kiko_env()["PYTHONPATH"].split(os.pathsep)
+        self.assertEqual(path, [str(self.app / "kiko-lite"), str(self.app.parent / "kikolib")])
+
+    def test_venv_python_used(self):
+        vpy = self.make_venv()
+        self.assertEqual(kiko_chain.kiko_cmd("serve")[:4], [str(vpy), "-P", "-m", "kiko_lite"])
+        self.assertEqual(kiko_chain.kiko_env()["PYTHONPATH"], str(self.app / "kiko-lite"))  # no ../kikolib
+
+    def test_auth_from_config(self):
+        cfg = self.app / "kiko-chain.json"
+        self.assertTrue(kiko_chain.auth_on())  # missing: on
+        for text, on in (('{"auth": false}', False), ('{"auth": true}', True), ("{}", True), ("[]", True),
+                         ('{"auth": "no"}', True), ("garbage", True)):
+            cfg.write_text(text, encoding="utf-8")
+            self.assertEqual(kiko_chain.auth_on(), on, text)
+            self.assertEqual("--no-auth" in kiko_chain.serve_args(), not on, text)
+        self.assertEqual(kiko_chain.serve_args()[:5], ["serve", "--host", "127.0.0.1", "--port", "4000"])
 
 
 class Confinement(unittest.TestCase):

@@ -1,16 +1,21 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Claude Sonnet 5.5, claude-opus-5-5
+# AI models: claude-sonnet-5-5, claude-opus-5-5
 """Portable installer.
 
-    python -I tools/win/install.py kikolib [--dest DIR]
-    python -I tools/win/install.py kiko [--dest DIR] [--rex-src DIR] [--kikolib DIR]
+    python -I tools/win/install.py kiko [--dest DIR] [--rex-src DIR] [--kikolib-wheel WHL] [--auth | --no-auth]
+    python -I tools/win/install.py kikolib [--dest DIR]   (a stand-alone kikolib copy; kiko no longer needs it)
     python -I tools/win/install.py tray --zip win-kiko-tray.zip [--dest DIR] [--kiko DIR] [--autostart]
     python -I tools/win/install.py tray-tk [--dest DIR] [--kiko DIR]     (stdlib Tk 9 tray, no packages)
     python -I tools/win/install.py tray-py [--dest DIR] [--kiko DIR]     (pystray + Pillow in a private venv)
 
 Uninstall: python -I <DIR>/uninstall.py [--purge]. Targets are functions registered in TARGETS;
 add sisi the same way (a function (dest: Path) -> Installation).
+
+The kiko target makes a private venv (<dest>/venv) with kikolib from PyPI (KIKOLIB_SPEC); without network it uses
+a kikolib-*.whl next to this file, or the wheel named by --kikolib-wheel. --auth / --no-auth is stored in the
+recorded kiko-chain.json; with neither option a reinstall keeps the mode of the install it replaces.
 """
 import argparse
 import io
@@ -30,6 +35,9 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import portable  # noqa: E402
+from kiko_target import (CHAIN_CONFIG, KIKOLIB_SPEC, VENV_DIR, chain_config,  # noqa: E402,F401
+                         install_kikolib_venv, pip_install, previous_auth, venv_python,
+                         version_in_range)
 
 
 def git(*args: str) -> bytes:
@@ -99,10 +107,10 @@ def kiko_launchers(dest: Path) -> dict:
     }
 
 
-def install_kiko(dest: Path, rex_src: Path | None = None, kikolib: Path | None = None) -> "portable.Installation":
-    kikolib = Path(kikolib or dest.parent / "kikolib")
-    if not (kikolib / portable.RECORD).is_file():
-        raise SystemExit(f"kikolib is not installed ({kikolib}); run: install.py kikolib")
+def install_kiko(dest: Path, rex_src: Path | None = None, wheel: Path | None = None,
+                 auth: bool = True) -> "portable.Installation":
+    if wheel and not wheel.is_file():
+        raise SystemExit(f"--kikolib-wheel: no such file: {wheel}")
     rex = Path(rex_src or Path.home() / "rex")
     gateway = rex_show(rex, "scripts/claude_cli_gateway.py")
     try:  # rex moved it to ai_runtime_rex/core/ (2026-11); older rex commits have runtimelib/
@@ -125,7 +133,7 @@ def install_kiko(dest: Path, rex_src: Path | None = None, kikolib: Path | None =
         try:
             for info in names:
                 n = info.filename
-                # kikolib comes from apps/kikolib; the bundle's own launchers are replaced by ours
+                # kikolib comes from PyPI into venv/; the bundle's own launchers are replaced by ours
                 if n.startswith("kikolib/") or n in ("kiko-lite", "kiko-lite.cmd"):
                     continue
                 inst.add_file("kiko-lite/" + n, z.read(info))
@@ -142,6 +150,9 @@ def install_kiko(dest: Path, rex_src: Path | None = None, kikolib: Path | None =
         inst.add_file(_CHAIN, (HERE / _CHAIN).read_bytes())
         for name, text in kiko_launchers(dest).items():
             inst.add_file(name, text.encode("utf-8"))
+        inst.add_file(CHAIN_CONFIG, chain_config(auth))
+        inst.add_tree(VENV_DIR)  # recorded first: a failed pip run is rolled back with it
+        inst.extra["kikolib"] = install_kikolib_venv(dest / VENV_DIR, wheel)
     except BaseException:
         inst.rollback()
         raise
@@ -150,8 +161,7 @@ def install_kiko(dest: Path, rex_src: Path | None = None, kikolib: Path | None =
 
 def post_kiko(dest: Path) -> None:
     """Runtime data (not recorded): tokens and the database. Kept on reinstall, removed by --purge."""
-    env = dict(os.environ, KIKO_KIKOLIB_DIR=os.environ.get("KIKO_KIKOLIB_DIR", str(dest.parent / "kikolib")))
-    r = subprocess.run([sys.executable, "-I", str(dest / _CHAIN), "--init"], env=env,
+    r = subprocess.run([sys.executable, "-I", str(dest / _CHAIN), "--init"],
                        capture_output=True, text=True)
     print((r.stdout + r.stderr).strip())
     if r.returncode:
@@ -232,7 +242,6 @@ TRAY_VARIANTS = {  # install target -> (default folder, Start-menu name)
     "tray-tk": ("kiko-tray-tk", _TRAY_TK),
     "tray-py": ("kiko-tray-py", _TRAY_PY),
 }
-VENV_DIR = "venv"
 REQUIREMENTS = "requirements.txt"
 
 
@@ -327,10 +336,7 @@ def install_tray_tk(dest: Path, kiko: Path | None = None) -> "portable.Installat
 def create_venv(venv: Path, requirements: Path) -> None:
     """Private venv with the pinned packages from PyPI. Never touches the system Python; no pip cache is left."""
     subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
-    vpy = venv / ("Scripts" if os.name == "nt" else "bin") / ("python.exe" if os.name == "nt" else "python")
-    env = {k: v for k, v in os.environ.items() if not k.startswith("PIP_")}
-    r = subprocess.run([str(vpy), "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
-                        "--no-cache-dir", "-r", str(requirements)], env=env, capture_output=True, text=True)
+    r = pip_install(venv_python(venv), "-r", str(requirements))
     if r.returncode:
         raise SystemExit("pip install into the private venv failed:\n" + (r.stdout + r.stderr)[-2000:])
 
@@ -360,12 +366,29 @@ TARGETS = {"kikolib": install_kikolib, "kiko": install_kiko, "tray": install_tra
 POST = {"kiko": post_kiko}
 
 
+def resolve_auth(option: bool | None, dest: Path) -> bool:
+    """--auth / --no-auth, else the mode of the install being replaced, else on. Printed."""
+    old = previous_auth(dest) if option is None else option
+    auth = True if old is None else old
+    print(f"auth: {'on (clients need the master key)' if auth else 'off (home mode, --no-auth)'}")
+    return auth
+
+
+def add_kiko_options(ap: argparse.ArgumentParser) -> None:
+    ap.add_argument("--rex-src", help="rex repo for the gateway files (kiko target; default ~/rex)")
+    ap.add_argument("--kikolib-wheel", help="kiko target: install kikolib from this wheel (offline), not PyPI")
+    auth = ap.add_mutually_exclusive_group()
+    auth.add_argument("--auth", dest="auth", action="store_const", const=True,
+                      help="kiko target: clients need the master key (default for a new install)")
+    auth.add_argument("--no-auth", dest="auth", action="store_const", const=False,
+                      help="kiko target: home mode, kiko-lite takes requests without a client key")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="install.py")
     ap.add_argument("target", choices=sorted(TARGETS))
     ap.add_argument("--dest", help="app folder (default ~/apps/<target>)")
-    ap.add_argument("--rex-src", help="rex repo for the gateway files (kiko target; default ~/rex)")
-    ap.add_argument("--kikolib", help="installed kikolib folder (kiko target; default <dest>/../kikolib)")
+    add_kiko_options(ap)
     ap.add_argument("--zip", help="win-kiko-tray.zip from CI (tray target; the artifact zip is accepted too)")
     ap.add_argument("--kiko", help="installed kiko folder (tray targets; default <dest>/../kiko)")
     ap.add_argument("--autostart", action="store_true", help="tray target: also add a Startup shortcut")
@@ -374,6 +397,7 @@ def main(argv=None) -> int:
         ap.error("tray needs --zip FILE")
     dest = Path(a.dest) if a.dest else portable.default_dest(TRAY_VARIANTS.get(a.target, (a.target,))[0])
     dest = dest.resolve()
+    auth = resolve_auth(a.auth, dest) if a.target == "kiko" else None
     if (dest / portable.RECORD).exists():
         # check first: a modified file must abort before anything is removed
         try:
@@ -393,7 +417,8 @@ def main(argv=None) -> int:
         print(f"{dest} exists, is not empty and has no install record; aborting")
         return 1
     if a.target == "kiko":
-        inst = install_kiko(dest, Path(a.rex_src) if a.rex_src else None, Path(a.kikolib) if a.kikolib else None)
+        inst = install_kiko(dest, Path(a.rex_src) if a.rex_src else None,
+                            Path(a.kikolib_wheel).resolve() if a.kikolib_wheel else None, auth)
     elif a.target == "tray":
         inst = install_tray(dest, Path(a.zip), Path(a.kiko).resolve() if a.kiko else None, a.autostart)
     elif a.target in ("tray-tk", "tray-py"):
@@ -411,8 +436,6 @@ def main(argv=None) -> int:
         inst.rollback()
         return 1
     if a.target in POST:
-        if a.kikolib:
-            os.environ["KIKO_KIKOLIB_DIR"] = str(Path(a.kikolib).resolve())
         POST[a.target](dest)
     print(f"installed {inst.app} {inst.version} -> {dest}\nrecord: {rec}")
     return 0

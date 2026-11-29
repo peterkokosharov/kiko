@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Claude Sonnet 5.5
+# AI models: claude-sonnet-5-5, claude-opus-5-5
 """Portable install core: copy, record, verify, uninstall (standard library only).
 
 An app lives in one folder (default ~/apps/<name>). install-record.json lists everything the installer
@@ -38,6 +39,7 @@ class Installation:
         self.app, self.version, self.dest = app, version, Path(dest)
         self.source = {"repo": repo, "commit": commit}
         self.created: list[dict] = []
+        self.extra: dict = {}  # more top-level record keys (e.g. the kikolib version of a private venv)
 
     def _dir(self, rel: str):
         d = self.dest / rel
@@ -74,7 +76,7 @@ class Installation:
                              "sha256": sha256_bytes((self.dest / UNINSTALL_NAME).read_bytes())})
         rec = {"app": self.app, "version": self.version, "source": self.source,
                "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-               "python": sys.version.split()[0], "created": self.created}
+               "python": sys.version.split()[0], **self.extra, "created": self.created}
         p = self.dest / RECORD
         p.write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8")
         return p

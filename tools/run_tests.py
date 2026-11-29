@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 NOT_RUN = "NOT RUN"
@@ -170,6 +171,58 @@ def suite_gateway(py):
     return r
 
 
+LITE_PYPI_NAME = "kiko-lite vs kikolib from PyPI (pytest)"
+KIKOLIB_PYPI = "0.3.1"  # the lowest version the Windows installer accepts (tools/win/install.py KIKOLIB_SPEC)
+
+
+def _venv_py(venv):
+    return venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def suite_lite_pypi():
+    """The kiko-lite tests of the bundle zip (git HEAD, its kikolib/ removed) against kikolib KIKOLIB_PYPI from PyPI
+    in a throwaway venv, as the Windows install runs it. NOT RUN when PyPI cannot be reached."""
+    r = Result(LITE_PYPI_NAME, "bundle zip without kikolib/ + temp venv with kikolib==%s and pytest from PyPI; "
+                               "pytest tests/kiko" % KIKOLIB_PYPI)
+    work = Path(tempfile.mkdtemp(prefix="kiko_litepypi_"))
+    try:
+        sys.path.insert(0, str(ROOT / "gateway" / "tools"))
+        import kiko_lite_bundle as kb
+        try:
+            zpath = kb.build(work / "zip")
+        except kb.BundleError as e:
+            r.status, r.note = NOT_RUN, "bundle not built: " + str(e).splitlines()[0]
+            return r
+        stage = work / "stage"
+        with zipfile.ZipFile(zpath) as z:
+            z.extractall(stage)
+        shutil.rmtree(stage / "kikolib")
+        rc, out = run([sys.executable, "-m", "venv", str(work / "venv")])
+        if rc:
+            r.status, r.note = NOT_RUN, "cannot create a venv: " + out[-300:]
+            return r
+        py = str(_venv_py(work / "venv"))
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PIP_")}
+        rc, out = run([py, "-m", "pip", "install", "-q", "--disable-pip-version-check", "--no-cache-dir",
+                       "--retries", "1", "--timeout", "20", "kikolib==" + KIKOLIB_PYPI, "pytest>=8,<10"], env=env)
+        if rc:
+            r.status, r.note = NOT_RUN, "pip install from PyPI failed (no network?): " + out.strip()[-300:]
+            return r
+        rc, out = run([py, "-I", "-c", "import kikolib, sys; sys.stdout.write(kikolib.__version__)"])
+        if rc or out.strip() != KIKOLIB_PYPI:
+            r.status, r.failed, r.tail = "FAIL", 1, "kikolib in the venv: " + out.strip()[-500:]
+            return r
+        xml = work / "r.xml"
+        env = dict(os.environ, PYTHONPATH=str(stage), PYTHONDONTWRITEBYTECODE="1")
+        _, out = run([py, "-m", "pytest", "tests/kiko", "-q", "-p", "no:cacheprovider", "--junitxml", str(xml)],
+                     cwd=stage, env=env)
+        parse_junit(r, xml, out)
+        r.note = "kikolib %s from PyPI; kiko-lite and its tests from git HEAD" % KIKOLIB_PYPI
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return r
+
+
 def parse_ctest(out):
     """(passed, failed) from the ctest summary line, or None when there is none.  Forms seen:
     "100% tests passed, 0 tests failed out of 7" (older ctest, Linux/Windows),
@@ -230,7 +283,7 @@ def git_commit():
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--no-venv", action="store_true", help="use the current interpreter for the pytest suites")
-    ap.add_argument("--only", help="comma separated: header,win,tray-python,gateway,ctest")
+    ap.add_argument("--only", help="comma separated: header,win,tray-python,gateway,lite-pypi,ctest")
     ap.add_argument("--out", default=str(ROOT / "test-results.txt"))
     a = ap.parse_args()
     only = set(a.only.split(",")) if a.only else None
@@ -259,6 +312,8 @@ def main():
                 results.append(r)
             else:
                 results.append(fn(py))
+    if want("lite-pypi"):
+        results.append(suite_lite_pypi())
     if want("ctest"):
         results.append(suite_ctest())
 

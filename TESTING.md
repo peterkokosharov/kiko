@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Author: Peter Kokosharov <peter.kokosharov@gmail.com> -->
-<!-- AI models: claude-sonnet-5-5 -->
+<!-- AI models: claude-sonnet-5-5, claude-opus-5-5 -->
 
 # Testing kiko
 
@@ -24,7 +24,7 @@ fresh one per OS as an artifact (Actions > run > Artifacts > `test-results-<os>`
 | git | yes (`git archive` is used by one test, commit lookup) | `sudo apt install git` | Xcode CLT |
 | C core tests: CMake 3.16+ and a C compiler | Visual Studio Build Tools 2022 ("Desktop development with C++") or MinGW-w64, plus CMake | `sudo apt install build-essential cmake` | `xcode-select --install`, `brew install cmake` |
 | GTK3 tray build (optional, Linux only) | - | `sudo apt install pkg-config libgtk-3-dev libxapp-dev` | - |
-| Network | only for `pip install` of the test packages (first run) | same | same |
+| Network | only for `pip install` of the test packages (first run) and for the `kiko-lite vs kikolib from PyPI` suite (every run) | same | same |
 
 Production code is Python standard library only. The tests may use pip packages; they are listed in
 `tools/requirements-test.txt` (pytest, pytest-asyncio, pytest-mock, respx, httpx, psutil, pyyaml).
@@ -47,7 +47,7 @@ Then `python tools/run_tests.py --no-venv` uses the interpreter you started it w
 packages: activate the venv first). If there is no network and no packages, the two pytest suites show up as
 `not run here`; the rest still runs.
 
-Options: `--only header,win,tray-python,gateway,ctest` runs only some suites; `--out FILE` writes the result
+Options: `--only header,win,tray-python,gateway,lite-pypi,ctest` runs only some suites; `--out FILE` writes the result
 elsewhere.
 
 ## The suites
@@ -55,9 +55,10 @@ elsewhere.
 | Suite (name in test-results.txt) | What it covers | Run it alone (from the repo root) |
 |---|---|---|
 | `ai-header-check` | every file with an `Author:` header also has an `AI models:` / `LLM:` line (`tools/check_ai_header.py`) | `python -I tools/check_ai_header.py` |
-| `windows tools (unittest)` | `tools/win/`: portable install / uninstall, kikolib copy and manifest, kiko-chain, `.lnk` creation, the AI-header checker. Stdlib `unittest`; takes about 2 minutes (it starts real subprocesses) | `python -I -m unittest discover -s tools/win/tests` |
+| `windows tools (unittest)` | `tools/win/`: portable install / uninstall, kikolib copy and manifest, the kiko target (private venv with kikolib, offline: a small wheel built from `gateway/kikolib` with `zipfile`; `--auth` / `--no-auth`), kiko-chain (venv Python, fallback to `../kikolib`, `kiko-chain.json`), `.lnk` creation, the AI-header checker. Stdlib `unittest`; takes about 6-8 minutes (real subprocesses and venvs) | `python -I -m unittest discover -s tools/win/tests` |
 | `tray-python (pytest)` | `tray/python/`: tray state logic, backend, roles, logs, dialogs. No GUI toolkit needed. The folder is the Python package `tray`, so the runner copies it to a temp dir under that name | see note below |
 | `gateway ... (pytest)` | `gateway/tests/kiko`: kiko_lite app and routes, failover, Anthropic/OpenAI/Gemini/Responses fronts, kikolib (http, retry, server, websocket, keystore, yaml, WinHTTP), web admin UI, spy. About 9 minutes on Windows | `cd gateway` then `PYTHONPATH=<repo>:<repo>/gateway python -m pytest tests/kiko --continue-on-collection-errors` (use `;` instead of `:` in PYTHONPATH on Windows) |
+| `kiko-lite vs kikolib from PyPI (pytest)` | the kiko-lite tests of the bundle zip (git HEAD) against **kikolib 0.3.1 from PyPI**, the lowest version the Windows installer accepts. The runner builds the zip with `gateway/tools/kiko_lite_bundle.py`, removes its `kikolib/`, makes a throwaway venv in a temp folder, installs `kikolib==0.3.1` and pytest from PyPI and runs `pytest tests/kiko` in the unpacked zip. Without network it reports `not run here: pip install from PyPI failed (no network?)`; with uncommitted changes in bundled files it reports `not run here: bundle not built` | `python tools/run_tests.py --only lite-pypi` |
 | `tray C core (ctest)` | `tray/common/tests`: JSON, HTTP client, secret masking, ini parser, utilities and icon drawing, presenter state machine, socket test. No GUI toolkit | `cmake -S tray -B build -DKT_BUILD_GUI=OFF` then `cmake --build build --config Release` then `ctest --test-dir build -C Release --output-on-failure` |
 
 Notes:

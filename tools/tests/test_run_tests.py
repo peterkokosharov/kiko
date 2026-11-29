@@ -1,16 +1,22 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-sonnet-5-5
-"""Unit tests of the ctest summary parser in tools/run_tests.py (real outputs from the CI runs).
+# AI models: claude-sonnet-5-5, claude-opus-5-5
+"""Unit tests of tools/run_tests.py: the ctest summary parser (real outputs from the CI runs) and the
+kiko-lite vs PyPI kikolib suite without network.
 
 Run from the repo root: python -I -m unittest discover -s tools/tests
 """
 import sys
 import unittest
+import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run_tests  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "gateway" / "tools"))
+import kiko_lite_bundle  # noqa: E402
 
 LINUX = """Test project /home/runner/work/kiko/kiko/build
       Start  1: config
@@ -52,6 +58,47 @@ class ParseCtest(unittest.TestCase):
 
     def test_no_summary(self):
         self.assertIsNone(run_tests.parse_ctest("nothing here"))
+
+
+def fake_bundle(out_dir, *a, **k):
+    out_dir.mkdir(parents=True, exist_ok=True)
+    z = out_dir / "kiko-lite-x.zip"
+    with zipfile.ZipFile(z, "w") as f:
+        f.writestr("kikolib/__init__.py", "")
+        f.writestr("kiko_lite/__init__.py", "")
+    return z
+
+
+class LitePypi(unittest.TestCase):
+    def test_no_network_is_not_run(self):
+        calls = []
+
+        def fake_run(cmd, cwd=None, env=None, timeout=3000):
+            calls.append(cmd)
+            if "pip" in cmd:
+                return 1, "ERROR: Could not find a version that satisfies the requirement kikolib==0.3.1"
+            return 0, ""
+        with mock.patch.object(kiko_lite_bundle, "build", fake_bundle), mock.patch.object(run_tests, "run", fake_run):
+            r = run_tests.suite_lite_pypi()
+        self.assertEqual(r.status, run_tests.NOT_RUN)
+        self.assertIn("no network?", r.note)
+        self.assertIn("kikolib==0.3.1", calls[1])
+        self.assertFalse(any("pytest" == c for cmd in calls for c in cmd[2:3]))  # pytest never started
+
+    def test_wrong_kikolib_version_fails(self):
+        def fake_run(cmd, cwd=None, env=None, timeout=3000):
+            return (0, "0.3.2") if "-c" in cmd else (0, "")
+        with mock.patch.object(kiko_lite_bundle, "build", fake_bundle), mock.patch.object(run_tests, "run", fake_run):
+            r = run_tests.suite_lite_pypi()
+        self.assertEqual(r.status, "FAIL")
+
+    def test_dirty_bundle_is_not_run(self):
+        def boom(*a, **k):
+            raise kiko_lite_bundle.BundleError("bundled files differ from git HEAD (commit or revert them first):\n  x")
+        with mock.patch.object(kiko_lite_bundle, "build", boom):
+            r = run_tests.suite_lite_pypi()
+        self.assertEqual(r.status, run_tests.NOT_RUN)
+        self.assertIn("differ from git HEAD", r.note)
 
 
 if __name__ == "__main__":
