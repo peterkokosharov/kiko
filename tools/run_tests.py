@@ -147,7 +147,7 @@ def suite_tray_python(py):
         # the tray tests import the shared core (kiko_tray_core) that lives in tray/wincore
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=str(ROOT / "tray" / "wincore"))
         xml = stage / "r.xml"
-        rc, out = run([py, "-m", "pytest", "tray/tests", "-q", "-p", "no:cacheprovider", "--junitxml", str(xml)],
+        _, out = run([py, "-m", "pytest", "tray/tests", "-q", "-p", "no:cacheprovider", "--junitxml", str(xml)],
                       cwd=stage, env=env)
         parse_junit(r, xml, out)
     finally:
@@ -163,7 +163,7 @@ def suite_gateway(py):
            "--junitxml", str(xml)]
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT), str(ROOT / "gateway")]),
                PYTHONDONTWRITEBYTECODE="1")
-    rc, out = run(cmd, cwd=ROOT / "gateway", env=env)
+    _, out = run(cmd, cwd=ROOT / "gateway", env=env)
     parse_junit(r, xml, out)
     shutil.rmtree(xml.parent, ignore_errors=True)
     r.note = ("the vendored LiteLLM test tree under gateway/tests (everything except tests/kiko) is not run")
