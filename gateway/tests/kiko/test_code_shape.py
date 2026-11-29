@@ -67,8 +67,7 @@ ALLOWED = {
     "gateway/kikolib/winhttp.py::WinHttpBackend._exchange()": 13,
     "tools/run_tests.py::main": 65,
     "tools/win/uninstall.py::uninstall": 101,
-    "tray/tk/app.py": 557,
-    "tray/tk/app.py::App.__init__": 71,
+    "tray/tk/app.py": 561,
     "tray/tk/checkdrop.py::CheckDrop.__init__()": 8,
 }
 

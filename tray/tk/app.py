@@ -101,6 +101,14 @@ class App:
         self.tray_menu: tk.Menu | None = None
         self._acc_cache: dict[str, Any] = {}
         self._acc_bar_cache: dict[str, Any] = {}
+        self._build_window(root, chain)
+        self._setup_tray()
+        root.protocol("WM_DELETE_WINDOW", self.close_window)
+        threading.Thread(target=self._worker, daemon=True).start()
+        root.after(200, self._drain)
+
+    def _build_window(self, root: tk.Tk, chain: Any) -> None:
+        """Banner, menus, the notebook with its tabs, and the Refresh / Start / Stop buttons."""
         root.title("kiko-lite")
         root.geometry("1000x500")
         self.banner = tk.StringVar(value="waiting for kiko-lite ...")
@@ -134,10 +142,6 @@ class App:
         if chain is not None:
             ttk.Button(root, text="Stop chain", command=lambda: self.chain_action("stop")).pack(side="right", pady=3)
             ttk.Button(root, text="Start chain", command=lambda: self.chain_action("start")).pack(side="right", pady=3)
-        self._setup_tray()
-        root.protocol("WM_DELETE_WINDOW", self.close_window)
-        threading.Thread(target=self._worker, daemon=True).start()
-        root.after(200, self._drain)
 
     @staticmethod
     def _tree(nb: ttk.Notebook, title: str, cols: tuple[str, ...]) -> ttk.Treeview:
