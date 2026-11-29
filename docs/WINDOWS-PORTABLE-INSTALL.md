@@ -99,8 +99,9 @@ it stays locked it logs a warning and returns False. `uninstall.py` does the sam
 `KEPT (locked): <path>`, keeps the record and exits 1 (re-run it later). Callers record the shortcut with `Installation.add_shortcut(<%APPDATA%-relative path>)`, using the returned `res["path"]` (not the `.lnk` path asked for, which does not exist after a fallback).
 - `kiko`: needs kikolib installed (`apps\kikolib\install-record.json`, else it stops). Layout in `apps\kiko\`:
   `kiko-lite\` (the bundle built from git HEAD by `gateway/tools/kiko_lite_bundle.py`, without its own `kikolib`;
-  kikolib is reached through PYTHONPATH `apps\kikolib`), `gateway\scripts\claude_cli_gateway.py` and
-  `gateway\runtimelib\procutil.py` (from the rex repo's git HEAD, `--rex-src`, default `~/rex`; its working tree
+  kikolib is reached through PYTHONPATH `apps\kikolib`), `gateway\scripts\claude_cli_gateway.py`,
+  `gateway\scripts\cgw\*.py` (the gateway package since rex d1d6111; copied only if the rex HEAD has
+  `scripts/cgw/`, so an older rex still installs) and `gateway\runtimelib\procutil.py` (from the rex repo's git HEAD, `--rex-src`, default `~/rex`; its working tree
   is never read, the rex repo is not touched), `kiko_chain.py`, and the launchers `kiko-chain.cmd` /
   `kiko-chain-stop.cmd` (they name the installing Python by absolute path). `--kikolib DIR` overrides
   `<dest>/../kikolib` for the install only; at run time `kiko_chain.py` uses `../kikolib` or env

@@ -222,6 +222,59 @@ class InstallKiko(unittest.TestCase):
         got = (self.dest / "gateway" / "runtimelib" / "procutil.py").read_text()
         self.assertEqual(got, "# new layout procutil\n")
 
+    def add_cgw(self):
+        g = ["git", "-C", str(self.rex), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        (self.rex / "scripts" / "cgw").mkdir()
+        (self.rex / "scripts" / "cgw" / "__init__.py").write_text("# pkg\n")
+        (self.rex / "scripts" / "cgw" / "server.py").write_text("# server\n")
+        (self.rex / "scripts" / "cgw" / "notes.txt").write_text("not python\n")
+        subprocess.run([*g, "add", "."], check=True)
+        subprocess.run([*g, "commit", "-q", "-m", "cgw"], check=True)
+        (self.rex / "scripts" / "cgw" / "server.py").write_text("# edited, uncommitted\n")
+
+    def test_old_rex_without_cgw(self):
+        self.install_kikolib()
+        self.install()
+        self.assertFalse((self.dest / "gateway" / "scripts" / "cgw").exists())
+        self.assertEqual(portable.verify(self.dest), [])
+
+    def test_cgw_package_copied_recorded_verified_removed(self):
+        self.add_cgw()
+        self.install_kikolib()
+        self.install()
+        d = self.dest / "gateway" / "scripts" / "cgw"
+        self.assertEqual(sorted(p.name for p in d.iterdir()), ["__init__.py", "server.py"])
+        self.assertEqual((d / "server.py").read_bytes(), b"# server\n")  # git HEAD, not the working tree
+        rec = json.loads((self.dest / "install-record.json").read_text(encoding="utf-8"))
+        paths = [e["path"].replace("\\", "/") for e in rec["created"]]
+        self.assertIn("gateway/scripts/cgw/server.py", paths)
+        self.assertEqual(portable.verify(self.dest), [])
+        (d / "server.py").write_text("tampered\n")
+        self.assertTrue(portable.verify(self.dest))  # the hash check covers cgw files
+        r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(self.rex))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)  # reinstall refuses over a changed file
+        self.assertIn("gateway/scripts/cgw/server.py", r.stdout + r.stderr)
+        (d / "server.py").write_bytes(b"# server\n")
+        self.assertEqual(portable.verify(self.dest), [])
+        self.assertEqual(self.run_py(self.dest / "uninstall.py").returncode, 0)
+        self.assertFalse((self.dest / "gateway").exists())
+
+    @unittest.skipUnless((Path("C:/private/rex") / "scripts" / "cgw").is_dir() or
+                         (Path.home() / "rex" / "scripts" / "cgw").is_dir(), "rex with scripts/cgw not present")
+    def test_installed_gateway_help_from_real_rex(self):
+        """The installed layout runs `python -I gateway/scripts/claude_cli_gateway.py --help` (rex at the split)."""
+        rex = Path("C:/private/rex")
+        if not (rex / "scripts" / "cgw").is_dir():
+            rex = Path.home() / "rex"
+        self.install_kikolib()
+        r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(rex))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((self.dest / "gateway" / "scripts" / "cgw" / "__init__.py").is_file())
+        r = self.run_py(self.dest / "gateway" / "scripts" / "claude_cli_gateway.py", "--help")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("--port", r.stdout)
+        self.assertEqual(portable.verify(self.dest), [])
+
     def test_missing_rex_file_fails_clean(self):
         self.install_kikolib()
         r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(self.tmp / "nope"))

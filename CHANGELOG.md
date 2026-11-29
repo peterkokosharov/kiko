@@ -9,6 +9,14 @@ Release tags so far exist only for the libraries (`kikolib-v0.2.1`, `pkgkit-v0.1
 
 ## Unreleased (next version, planned 0.4.0)
 
+### Changed: portable installer copies the split gateway
+
+- `tools/win/install.py kiko` also copies `scripts/cgw/*.py` from the rex git HEAD to `gateway/scripts/cgw/`
+  (rex d1d6111 split `claude_cli_gateway.py` into that package; without it the gateway stops with
+  `No module named 'cgw'`). The files are in the install record, hash check and uninstall. A rex without
+  `scripts/cgw/` still installs. New tests: with and without cgw, tamper check, and a `python -I ... --help`
+  smoke from the installed layout.
+
 ### Changed: kikolib 0.3.0 (kikolib review follow-up)
 
 - `yaml_lite` moved out of kikolib into the private `kiko_lite/yaml_lite.py` (still serves `kiko import` of an

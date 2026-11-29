@@ -79,6 +79,17 @@ def rex_show(rex: Path, path: str) -> bytes:
     return r.stdout
 
 
+def rex_cgw_files(rex: Path) -> dict:
+    """scripts/cgw/*.py of the rex repo at git HEAD (the gateway package); {} for an old rex without it."""
+    r = subprocess.run(["git", "-C", str(rex), "ls-tree", "--name-only", "HEAD", "scripts/cgw/"],
+                       capture_output=True)
+    if r.returncode:
+        return {}
+    names = [n for n in r.stdout.decode("utf-8", "replace").splitlines()
+             if n.startswith("scripts/cgw/") and n.endswith(".py") and "/" not in n[len("scripts/cgw/"):]]
+    return {n[len("scripts/"):]: rex_show(rex, n) for n in names}
+
+
 def kiko_launchers(dest: Path) -> dict:
     """Generated launchers; they name the installing Python by absolute path (no PATH lookup)."""
     py, chain = sys.executable, dest / _CHAIN
@@ -98,6 +109,7 @@ def install_kiko(dest: Path, rex_src: Path | None = None, kikolib: Path | None =
         procutil = rex_show(rex, "ai_runtime_rex/core/procutil.py")
     except SystemExit:  # NOSONAR rex_show exits when the file is missing: try the older path
         procutil = rex_show(rex, "runtimelib/procutil.py")
+    cgw = rex_cgw_files(rex)  # {} with an old rex: the gateway is then one file
     commit = git("rev-parse", "HEAD").decode().strip()
     sys.path.insert(0, str(REPO / "gateway" / "tools"))
     import kiko_lite_bundle  # noqa: E402
@@ -124,6 +136,8 @@ def install_kiko(dest: Path, rex_src: Path | None = None, kikolib: Path | None =
             z.close()
     try:
         inst.add_file("gateway/scripts/claude_cli_gateway.py", gateway)
+        for rel, data in cgw.items():
+            inst.add_file("gateway/scripts/" + rel, data)
         inst.add_file("gateway/runtimelib/procutil.py", procutil)
         inst.add_file(_CHAIN, (HERE / _CHAIN).read_bytes())
         for name, text in kiko_launchers(dest).items():
