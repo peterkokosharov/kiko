@@ -140,7 +140,6 @@ static void test_states_and_menu(void)
     i = menu_index(KT_ID_START);   CHECK(i >= 0); CHECK_INT(V.menu_enabled[i], 0);   /* running: no start */
     i = menu_index(KT_ID_STOP);    CHECK(i >= 0); CHECK_INT(V.menu_enabled[i], 1);
     i = menu_index(KT_ID_RESTART); CHECK(i >= 0); CHECK_INT(V.menu_enabled[i], 1);
-    i = menu_label_index("Codex (coming)"); CHECK(i >= 0); CHECK_INT(V.menu_enabled[i], 0);
     CHECK(menu_index(KT_ID_STATUS) >= 0);
     CHECK(menu_index(KT_ID_LOGS) >= 0);
     CHECK(menu_index(KT_ID_MODELS) >= 0);
@@ -235,7 +234,7 @@ static void test_quit_and_default_action(void)
     V.events->on_default_action(V.events->ctx);              /* double click opens Status */
     WAIT(last_dialog("status") != NULL);
     CHECK(last_dialog("status") != NULL);
-    V.events->on_menu_item(V.events->ctx, "codex");          /* disabled item id: ignored */
+    V.events->on_menu_item(V.events->ctx, "bogus");          /* unknown item id: ignored */
     V.events->on_menu_item(V.events->ctx, "");
     V.events->on_menu_item(V.events->ctx, KT_ID_QUIT);
     CHECK_INT(V.quit_called, 1);

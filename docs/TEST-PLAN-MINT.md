@@ -12,7 +12,7 @@ Prerequisite: the user unit from the kiko repo is installed (`tools/install-serv
 | 3 | Run it again | "kiko-tray is already running" on stderr; one icon |
 | 4 | `systemctl --user start kiko-lite` | icon turns **green** within about 5 s |
 | 5 | Make /health answer not-ok | icon **orange** |
-| 6 | Right-click the icon | full menu (status line, Start, Stop, Restart, Status, Logs, Models, Model classes, Keys, Costs, Settings, About, "Codex (coming)" greyed, Quit) |
+| 6 | Right-click the icon | full menu (status line, Start, Stop, Restart, Status, Logs, Models, Model classes, Keys, Costs, Settings, About, Quit) |
 | 7 | Left-click the icon | Status window opens |
 | 8 | Menu > Start / Stop / Restart | blue while starting; notification via notify-send; `systemctl --user status kiko-lite` agrees |
 | 9 | Menu > Start with the unit not installed | notification "systemctl ... failed: Unit kiko-lite.service not found" |

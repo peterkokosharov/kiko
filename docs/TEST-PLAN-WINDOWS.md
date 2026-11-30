@@ -14,7 +14,7 @@ Note: the app calls Windows DLLs directly (Win32 API from C); build tools are li
 | 3 | Run `kiko-tray.exe` a second time | message "kiko-tray is already running"; still one icon |
 | 4 | Start kiko-lite (`kiko-lite serve --no-auth --host 127.0.0.1`) | within about 5 s the icon turns **green**; tooltip "KIKO: running" |
 | 5 | Make /health answer something other than ok | icon **orange**, tooltip "degraded" |
-| 6 | Right-click the icon | menu: status line, Start, Stop, Restart, Status, Logs, Models, Model classes, Keys, Costs, Settings, About, "Codex (coming)" (greyed), Quit |
+| 6 | Right-click the icon | menu: status line, Start, Stop, Restart, Status, Logs, Models, Model classes, Keys, Costs, Settings, About, Quit |
 | 7 | With kiko down: Start enabled, Stop disabled. With kiko up: the reverse | as described |
 | 8 | Menu > Start (kiko down) | icon turns **blue** at once, balloon "kiko started", then green when kiko answers |
 | 9 | Menu > Stop (kiko started by the tray) | balloon "kiko stopped", icon red; Task Manager shows no leftover python (kiko_chain, gateway, kiko-lite: the whole tree is gone). Stop on a kiko started elsewhere: balloon "kiko was started outside the tray" and it keeps running |

@@ -110,8 +110,6 @@ static void rebuild_menu(kt_presenter *p)
     ITEM(KT_ID_SETTINGS, "Settings", 1);
     ITEM(KT_ID_ABOUT, "About", 1);
     SEP();
-    ITEM("codex", "Codex (coming)", 0);
-    SEP();
     ITEM(KT_ID_QUIT, "Quit", 1);
 #undef ITEM
 #undef SEP

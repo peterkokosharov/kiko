@@ -9,7 +9,7 @@ Status: **UNTESTED and never compiled** - written without a Mac. Treat every ste
 | 2 | Edit `docs/macos/com.kiko.lite.plist` (path to kiko-lite), copy to `~/Library/LaunchAgents/` | file in place |
 | 3 | `open build/kiko-tray.app` | a coloured dot in the menu bar; **no Dock icon**, no app window |
 | 4 | Dot colours: kiko stopped / running / not-ok / just started | red / green / orange / blue |
-| 5 | Click the dot | menu with the full item list; "Codex (coming)" greyed |
+| 5 | Click the dot | menu with the full item list |
 | 6 | Menu > Start / Stop / Restart | launchctl runs (check `launchctl print gui/$(id -u)/com.kiko.lite`); a notification banner shows the result |
 | 7 | Open Status, Logs, Models, Model classes, Keys, Costs, Settings, About [API] | native windows; table view for tables, monospaced read-only text for logs; one window per kind |
 | 8 | Keys dialog | `NAME: *****` plus present/missing; no values |
