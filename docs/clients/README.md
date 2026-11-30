@@ -15,8 +15,9 @@ can use it. Tested 2026-11-30 on Windows 11 + Git Bash, model `haiku`, kiko on `
 | Aider | 0.86.2 | works (chat completions, via LiteLLM) | [AIDER.md](AIDER.md) |
 | Goose | 1.61.1 | works (chat completions, `openai` provider) | [GOOSE.md](GOOSE.md) |
 | Gemini CLI | 0.71.1 | works; no adapter needed, kiko translates Gemini-native | [GEMINI.md](GEMINI.md) |
+| OpenCode | 2.2.6 | works (chat completions, openai-compatible provider); needs deny rules, see page | [OPENCODE.md](OPENCODE.md) |
 
-All four newer ones passed the same two checks: A) a non-interactive greeting, B) write, run and show a Python hello
+All five newer ones passed the same two checks: A) a non-interactive greeting, B) write, run and show a Python hello
 world in a fresh folder.
 
 Recommended client: **rex**, the owner's own (stdlib only, speaks kiko natively, no vendor lock-in). The others are
