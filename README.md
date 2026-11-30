@@ -25,7 +25,8 @@ private venv `apps\kiko\venv` (offline: a `kikolib-*.whl` next to `install.py` o
 
 See [`docs/INSTALL.md`](docs/INSTALL.md) for keys, Claude Code, the GTK3 build prerequisites and uninstall.
 See [`docs/KIKO-AND-CLI.md`](docs/KIKO-AND-CLI.md) (and `.bg.md`) for Claude Code, aider, goose, rex, OpenCode, Codex and Gemini through the gateway.
-See [`docs/CODEX.md`](docs/CODEX.md) for Codex CLI through kiko on Windows (config.toml, sandbox, PowerShell).
+See [`docs/clients/CODEX.md`](docs/clients/CODEX.md) for Codex CLI through kiko on Windows (config.toml, sandbox, PowerShell).
+See [`docs/clients/README.md`](docs/clients/README.md) for the index of tested CLI clients (Claude Code, Codex, Aider, Goose, Gemini CLI).
 
 ## Upstream format policy
 
