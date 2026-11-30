@@ -75,10 +75,13 @@ Exit code 0 = clean, 1 = something was kept.
   `win-kiko-tray.zip` (files at its root, as "download artifact" gives it); the older form that wraps an inner
   zip is accepted too.
   Needs `apps\kiko` (`--kiko DIR` overrides). Unpacks the exe, LICENSE and README, writes `kiko-tray.ini` and
-  creates the Start-menu shortcut `kiko tray` under `Programs\apps`; `--autostart` adds one in `Programs\Startup`.
-  Note: the tray only watches kiko at launch; it does not start the chain by itself. For a working autostart put a
-  `kiko autostart.cmd` in `Programs\Startup` that runs `python -I kiko_chain.py --detach` and then `start "" kiko-tray.exe`
-  (a tray-only shortcut leaves kiko down after a reboot; found 2026-11-28).
+  creates the Start-menu shortcut `kiko tray` under `Programs\apps`.
+  `--autostart` adds `kiko autostart.lnk` in `Programs\Startup`: it runs
+  `pythonw.exe -I <kiko>\kiko_chain.py --detach --then <tray>\kiko-tray.exe`, i.e. it starts the chain in the
+  background and then the tray, with no console window at logon (pythonw has no console; the chain's children get
+  `CREATE_NO_WINDOW`; logs stay in `data\logs`). Delete the shortcut to disable autostart. A tray-only shortcut
+  would leave kiko down after a reboot (found 2026-11-28), so the chain is always started. This replaces a hand-made
+  `kiko autostart.cmd` (a `.cmd` shows a console window until the chain is ready): delete that file.
   SmartScreen: the exe is unsigned, so a copy downloaded with a browser may show "Windows protected your PC".
   Installing with `install.py` avoids it, because the extracted files carry no download mark. Code signing would
   remove it for good (not planned).

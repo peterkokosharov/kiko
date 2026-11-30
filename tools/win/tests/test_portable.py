@@ -853,6 +853,45 @@ class ChainStop(unittest.TestCase):
             child.wait()
 
 
+class NoWindow(unittest.TestCase):
+    """Background children must not open a console window at logon (Windows: CREATE_NO_WINDOW)."""
+
+    def test_flags_by_platform(self):
+        with mock.patch.object(kiko_chain.sys, "platform", "win32"), \
+                mock.patch.object(kiko_chain.subprocess, "CREATE_NO_WINDOW", 0x08000000, create=True):
+            self.assertEqual(kiko_chain.no_window(), 0x08000000)
+        with mock.patch.object(kiko_chain.sys, "platform", "linux"):
+            self.assertEqual(kiko_chain.no_window(), 0)
+
+    def test_run_spawns_with_no_window(self):
+        calls = []
+
+        class P:
+            pid = 1
+            def __init__(self, cmd, **kw):
+                calls.append(kw)
+            def poll(self):
+                return 1  # exits at once: run() stops
+            def wait(self, timeout=None):
+                return 1
+
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            with contextlib.ExitStack() as st:
+                for name, val in (("DATA", td), ("LOGS", td / "l"), ("PIDFILE", td / "p")):
+                    st.enter_context(mock.patch.object(kiko_chain, name, val))
+                st.enter_context(mock.patch.object(kiko_chain, "port_open", return_value=False))
+                st.enter_context(mock.patch.object(kiko_chain, "init_data"))
+                st.enter_context(mock.patch.object(kiko_chain, "kill_tree"))
+                st.enter_context(mock.patch.object(kiko_chain, "no_window", return_value=0x08000000))
+                st.enter_context(mock.patch.object(kiko_chain.subprocess, "Popen", P))
+                st.enter_context(mock.patch("signal.signal"))
+                (td / "kiko.db").write_text("x")
+                kiko_chain.run()
+        self.assertTrue(calls)
+        self.assertTrue(all(c.get("creationflags") == 0x08000000 for c in calls), calls)
+
+
 @unittest.skipUnless(sys.platform == "win32", "COM shortcuts are Windows only")
 class InstallTray(unittest.TestCase):
     def setUp(self):
@@ -925,8 +964,12 @@ class InstallTray(unittest.TestCase):
     def test_artifact_zip_and_autostart(self):
         self.install(self.zip_artifact, "--autostart")
         self.assertTrue((self.dest / "kiko-tray.exe").is_file())
-        startup = self.lnk("kiko tray.lnk", "Microsoft/Windows/Start Menu/Programs/Startup")
+        startup = self.lnk("kiko autostart.lnk", "Microsoft/Windows/Start Menu/Programs/Startup")
         self.assertTrue(startup.is_file())
+        info = winlnk.read_shortcut(startup)
+        self.assertTrue(info["target"].lower().endswith(("pythonw.exe", "python.exe")), info)
+        self.assertIn("--detach --then", info["args"])
+        self.assertIn("kiko-tray.exe", info["args"])
         self.assertTrue(self.lnk().is_file())
         r = self.run_py(self.dest / "uninstall.py")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

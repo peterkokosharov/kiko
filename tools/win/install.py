@@ -200,6 +200,15 @@ def tray_ini_text(kiko: Path) -> str:
             f"token_file = {kiko / 'data' / 'api-token'}\r\n")
 
 
+def autostart_command(kiko: Path, tray: Path) -> tuple:
+    """(target, args) of the Startup shortcut: pythonw.exe has no console, so nothing flashes at logon. It starts
+    the chain detached and then the tray."""
+    py = Path(sys.executable)
+    pyw = py.with_name("pythonw.exe")
+    target = pyw if pyw.is_file() else py
+    return target, f'-I "{kiko / _CHAIN}" --detach --then "{tray / TRAY_EXE}"'
+
+
 def install_tray(dest: Path, zip_path: Path, kiko: Path | None = None,
                  autostart: bool = False) -> "portable.Installation":
     kiko = Path(kiko or dest.parent / "kiko")
@@ -217,11 +226,12 @@ def install_tray(dest: Path, zip_path: Path, kiko: Path | None = None,
         inst.add_file(TRAY_INI, tray_ini_text(kiko).encode("utf-8"))
         import winlnk
         import uninstall
-        links = [(portable.SHORTCUT_SUBDIR + "/kiko tray.lnk", "kiko tray")]
+        links = [(portable.SHORTCUT_SUBDIR + "/kiko tray.lnk", "kiko tray", dest / TRAY_EXE, "")]
         if autostart:
-            links.append((STARTUP_SUBDIR + "/kiko tray.lnk", "kiko tray (autostart)"))
-        for rel, desc in links:
-            res = winlnk.create_shortcut(uninstall.appdata_root() / rel, dest / TRAY_EXE, "", str(dest), desc)
+            links.append((STARTUP_SUBDIR + "/kiko autostart.lnk", "kiko autostart (chain + tray, no console)",
+                          *autostart_command(kiko, dest)))
+        for rel, desc, target, args in links:
+            res = winlnk.create_shortcut(uninstall.appdata_root() / rel, target, args, str(dest), desc)
             try:
                 actual = Path(res["path"]).relative_to(uninstall.appdata_root()).as_posix()
             except ValueError:
@@ -387,7 +397,7 @@ def parse_args(argv):
     add_kiko_options(ap)
     ap.add_argument("--zip", help="win-kiko-tray.zip from CI (tray target; the artifact zip is accepted too)")
     ap.add_argument("--kiko", help="installed kiko folder (tray targets; default <dest>/../kiko)")
-    ap.add_argument("--autostart", action="store_true", help="tray target: also add a Startup shortcut")
+    ap.add_argument("--autostart", action="store_true", help="tray target: also add a silent Startup shortcut (chain + tray)")
     a = ap.parse_args(argv)
     if a.target == "tray" and not a.zip:
         ap.error("tray needs --zip FILE")

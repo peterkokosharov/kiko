@@ -9,6 +9,11 @@ Release tags so far exist only for the libraries (`kikolib-v0.2.1`, `pkgkit-v0.1
 
 ## Unreleased (next version, planned 0.4.0)
 
+### Fixed: no console windows at Windows logon
+The chain's children (gateway, kiko-lite) and helper calls start with `CREATE_NO_WINDOW`. `install.py tray
+--autostart` now writes `kiko autostart.lnk` (pythonw, `kiko_chain.py --detach --then kiko-tray.exe`): chain plus
+tray, no console. Replaces a hand-made `kiko autostart.cmd`. (TODO translator: WINDOWS-PORTABLE-INSTALL has no .bg.md yet.)
+
 ### Fixed: Ping sets the model status; never-checked models say so
 
 - `POST /kiko/v1/models/{name}/ping` (and the pings of `/enabled` and the doctor) now set the health status

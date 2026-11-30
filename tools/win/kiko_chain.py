@@ -7,6 +7,7 @@
     python -I kiko_chain.py [--detach]   gateway 127.0.0.1:4100, then kiko-lite 127.0.0.1:4000
     python -I kiko_chain.py --init       create data/ (tokens, database); safe to repeat
     python -I kiko_chain.py --stop       stop the running chain
+    pythonw -I kiko_chain.py --detach --then kiko-tray.exe   what the Startup shortcut runs (no console window)
 
 Lives in the app folder next to kiko-lite/ and gateway/. kiko-lite runs with the Python of the private venv/
 (kikolib from PyPI is installed there); an older install without venv/ falls back to the running Python and
@@ -37,6 +38,12 @@ GW_PORT, KIKO_PORT = 4100, 4000
 GW_BASE = f"http://{HOST}:{GW_PORT}/v1"  # NOSONAR - loopback only (127.0.0.1), no TLS needed
 MODELS = (("haiku", "HAIKU"), ("sonnet", "SONNET"), ("opus", "OPUS"))  # Anthropic only
 PIDFILE = DATA / "chain.pid"
+
+
+def no_window() -> int:
+    """creationflags for a background child: on Windows CREATE_NO_WINDOW (a console program started by a process
+    that has no console would otherwise open a new visible window); 0 on Linux and macOS."""
+    return subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 
 def kikolib_dir() -> Path:
@@ -129,7 +136,7 @@ def init_data() -> None:
                       "--api-key-env", "CGW_TOKEN", "--class", cls,
                       "--price-in", "0", "--price-out", "0", "--price-cache", "0"])
     for s in steps:
-        r = subprocess.run(kiko_cmd(*s), env=env, cwd=str(DATA), capture_output=True, text=True)
+        r = subprocess.run(kiko_cmd(*s), env=env, cwd=str(DATA), capture_output=True, text=True, creationflags=no_window())
         if r.returncode:
             raise SystemExit(f"kiko_lite {s[0]} {s[1]} failed: {(r.stderr or r.stdout).strip()}")
 
@@ -144,7 +151,7 @@ def port_open(port: int) -> bool:
 
 def kill_tree(pid: int) -> None:
     if sys.platform == "win32":
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=no_window())
     else:
         import signal
         try:
@@ -155,7 +162,7 @@ def kill_tree(pid: int) -> None:
 
 def _run_text(cmd: list) -> str:
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=20, creationflags=no_window())
     except (OSError, subprocess.SubprocessError):
         return ""
     return r.stdout if r.returncode == 0 else ""
@@ -299,7 +306,7 @@ def run() -> int:
             log = open(LOGS / f"{name}.log", "ab")
             logs.append(log)
             procs.append(subprocess.Popen(cmd, env=e, cwd=str(DATA), stdout=log, stderr=subprocess.STDOUT,
-                                          stdin=subprocess.DEVNULL))
+                                          stdin=subprocess.DEVNULL, creationflags=no_window()))
         print(f"chain running: gateway {HOST}:{GW_PORT}, kiko-lite {HOST}:{KIKO_PORT} (Ctrl-C or --stop to end)")
         while all(p.poll() is None for p in procs):
             time.sleep(1)
@@ -319,6 +326,18 @@ def run() -> int:
         for log in logs:
             log.close()
         PIDFILE.unlink(missing_ok=True)
+
+
+def start_then(exe: str) -> None:
+    """Start the program ``exe`` (the tray) detached, without waiting for it."""
+    flags = 0
+    if sys.platform == "win32":
+        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    try:
+        subprocess.Popen([exe], cwd=str(Path(exe).parent), creationflags=flags, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+    except OSError as e:
+        print(f"cannot start {exe}: {e}", file=sys.stderr)
 
 
 def detach() -> int:
@@ -347,6 +366,7 @@ def main(argv=None) -> int:
     g.add_argument("--init", action="store_true", help="create data/ and the database, then exit")
     g.add_argument("--stop", action="store_true", help="stop the running chain")
     g.add_argument("--detach", action="store_true", help="start in the background")
+    ap.add_argument("--then", metavar="EXE", help="with --detach: afterwards start this program (the tray)")
     a = ap.parse_args(argv)
     if a.init:
         init_data()
@@ -355,7 +375,10 @@ def main(argv=None) -> int:
     if a.stop:
         return stop()
     if a.detach:
-        return detach()
+        rc = detach()
+        if a.then:
+            start_then(a.then)
+        return rc
     return run()
 
 
