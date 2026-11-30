@@ -81,7 +81,10 @@ Exit code 0 = clean, 1 = something was kept.
   background and then the tray, with no console window at logon (pythonw has no console; the chain's children get
   `CREATE_NO_WINDOW`; logs stay in `data\logs`). Delete the shortcut to disable autostart. A tray-only shortcut
   would leave kiko down after a reboot (found 2026-11-28), so the chain is always started. This replaces a hand-made
-  `kiko autostart.cmd` (a `.cmd` shows a console window until the chain is ready): delete that file.
+  `kiko autostart.cmd` (a `.cmd` shows a console window until the chain is ready): `--autostart` deletes that file
+  and an older Startup `kiko tray.lnk` (it says so), otherwise two chains and two trays would race at logon.
+  The chain's own children run with python.exe (mapped from pythonw.exe) and `CREATE_NO_WINDOW`, so the `claude`
+  CLI the gateway starts inherits a hidden console instead of opening a window per call.
   SmartScreen: the exe is unsigned, so a copy downloaded with a browser may show "Windows protected your PC".
   Installing with `install.py` avoids it, because the extracted files carry no download mark. Code signing would
   remove it for good (not planned).

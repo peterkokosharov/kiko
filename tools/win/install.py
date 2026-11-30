@@ -209,6 +209,15 @@ def autostart_command(kiko: Path, tray: Path) -> tuple:
     return target, f'-I "{kiko / _CHAIN}" --detach --then "{tray / TRAY_EXE}"'
 
 
+def remove_old_startup(startup: Path) -> None:
+    """Remove the older hand-made Startup entries (they would start a second chain and tray at logon)."""
+    for name in ("kiko autostart.cmd", "kiko tray.lnk"):
+        old = startup / name
+        if old.is_file():
+            old.unlink()
+            print(f"removed the older Startup entry {old} (replaced by kiko autostart.lnk)")
+
+
 def install_tray(dest: Path, zip_path: Path, kiko: Path | None = None,
                  autostart: bool = False) -> "portable.Installation":
     kiko = Path(kiko or dest.parent / "kiko")
@@ -228,6 +237,7 @@ def install_tray(dest: Path, zip_path: Path, kiko: Path | None = None,
         import uninstall
         links = [(portable.SHORTCUT_SUBDIR + "/kiko tray.lnk", "kiko tray", dest / TRAY_EXE, "")]
         if autostart:
+            remove_old_startup(uninstall.appdata_root() / STARTUP_SUBDIR)
             links.append((STARTUP_SUBDIR + "/kiko autostart.lnk", "kiko autostart (chain + tray, no console)",
                           *autostart_command(kiko, dest)))
         for rel, desc, target, args in links:

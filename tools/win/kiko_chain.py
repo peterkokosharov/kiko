@@ -46,6 +46,17 @@ def no_window() -> int:
     return subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 
+def console_python() -> str:
+    """The running Python, but python.exe when started as pythonw.exe (no console): the children then get a hidden
+    console (CREATE_NO_WINDOW) that programs they start (the claude CLI) inherit, instead of each opening a window."""
+    exe = Path(sys.executable)
+    if exe.name.lower() == "pythonw.exe":
+        cand = exe.with_name("python.exe")
+        if cand.is_file():
+            return str(cand)
+    return str(exe)
+
+
 def kikolib_dir() -> Path:
     """kikolib of an older install without venv/ (installed by `install.py kikolib`)."""
     return Path(os.environ.get("KIKO_KIKOLIB_DIR") or HERE.parent / "kikolib")
@@ -116,7 +127,7 @@ def kiko_env() -> dict:
 
 def kiko_cmd(*args: str) -> list:
     # -P: do not put the current folder on sys.path (-I would also drop PYTHONPATH, which carries kiko-lite)
-    return [str(venv_python() or sys.executable), "-P", "-m", "kiko_lite", *args]
+    return [str(venv_python() or console_python()), "-P", "-m", "kiko_lite", *args]
 
 
 def serve_args() -> list:
@@ -291,7 +302,7 @@ def run() -> int:
         import signal
         signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))  # the finally block then stops the children
         for name, cmd, e in (
-            ("gateway", [sys.executable, "-I", str(gw_script), "--port", str(GW_PORT),
+            ("gateway", [console_python(), "-I", str(gw_script), "--port", str(GW_PORT),
                          "--token-file", str(DATA / "gwtoken")], gateway_env()),
             ("kiko-lite", kiko_cmd(*serve_args()), env),
         ):
@@ -344,7 +355,7 @@ def detach() -> int:
     flags = 0
     if sys.platform == "win32":
         flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
-    child = subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve())], creationflags=flags,
+    child = subprocess.Popen([console_python(), "-I", str(Path(__file__).resolve())], creationflags=flags,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              close_fds=True)
     for _ in range(240):
@@ -368,6 +379,8 @@ def main(argv=None) -> int:
     g.add_argument("--detach", action="store_true", help="start in the background")
     ap.add_argument("--then", metavar="EXE", help="with --detach: afterwards start this program (the tray)")
     a = ap.parse_args(argv)
+    if a.then and not a.detach:
+        ap.error("--then needs --detach")
     if a.init:
         init_data()
         print(f"data ready in {DATA}")

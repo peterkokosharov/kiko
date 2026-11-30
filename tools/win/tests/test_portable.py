@@ -871,7 +871,7 @@ class NoWindow(unittest.TestCase):
             def __init__(self, cmd, **kw):
                 calls.append(kw)
             def poll(self):
-                return 1  # exits at once: run() stops
+                return None if len(calls) < 2 else 1  # runs until both are started, then stops
             def wait(self, timeout=None):
                 return 1
 
@@ -880,7 +880,7 @@ class NoWindow(unittest.TestCase):
             with contextlib.ExitStack() as st:
                 for name, val in (("DATA", td), ("LOGS", td / "l"), ("PIDFILE", td / "p")):
                     st.enter_context(mock.patch.object(kiko_chain, name, val))
-                st.enter_context(mock.patch.object(kiko_chain, "port_open", return_value=False))
+                st.enter_context(mock.patch.object(kiko_chain, "port_open", side_effect=[False, False] + [True] * 9))
                 st.enter_context(mock.patch.object(kiko_chain, "init_data"))
                 st.enter_context(mock.patch.object(kiko_chain, "kill_tree"))
                 st.enter_context(mock.patch.object(kiko_chain, "no_window", return_value=0x08000000))
@@ -888,8 +888,61 @@ class NoWindow(unittest.TestCase):
                 st.enter_context(mock.patch("signal.signal"))
                 (td / "kiko.db").write_text("x")
                 kiko_chain.run()
-        self.assertTrue(calls)
+        self.assertEqual(len(calls), 2)  # gateway and kiko-lite
         self.assertTrue(all(c.get("creationflags") == 0x08000000 for c in calls), calls)
+
+    def test_console_python_maps_pythonw(self):
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "python.exe").write_text("x")
+            pyw = str(Path(td) / "pythonw.exe")
+            with mock.patch.object(kiko_chain.sys, "executable", pyw):
+                self.assertEqual(kiko_chain.console_python(), str(Path(td) / "python.exe"))
+            with mock.patch.object(kiko_chain.sys, "executable", str(Path(td) / "python.exe")):
+                self.assertEqual(kiko_chain.console_python(), str(Path(td) / "python.exe"))
+        with mock.patch.object(kiko_chain.sys, "executable", pyw):  # no python.exe next to it: keep pythonw
+            self.assertEqual(kiko_chain.console_python(), pyw)
+
+    def test_gateway_command_uses_python_exe_under_pythonw(self):
+        cmds = []
+
+        class P:
+            pid = 1
+            def __init__(self, cmd, **kw):
+                cmds.append(cmd)
+            def poll(self):
+                return None if len(cmds) < 2 else 1
+            def wait(self, timeout=None):
+                return 1
+
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            (td / "python.exe").write_text("x")
+            with contextlib.ExitStack() as st:
+                for name, val in (("DATA", td), ("LOGS", td / "l"), ("PIDFILE", td / "p")):
+                    st.enter_context(mock.patch.object(kiko_chain, name, val))
+                st.enter_context(mock.patch.object(kiko_chain.sys, "executable", str(td / "pythonw.exe")))
+                st.enter_context(mock.patch.object(kiko_chain, "venv_python", return_value=None))
+                st.enter_context(mock.patch.object(kiko_chain, "port_open", side_effect=[False, False] + [True] * 9))
+                st.enter_context(mock.patch.object(kiko_chain, "init_data"))
+                st.enter_context(mock.patch.object(kiko_chain, "kill_tree"))
+                st.enter_context(mock.patch.object(kiko_chain.subprocess, "Popen", P))
+                st.enter_context(mock.patch("signal.signal"))
+                (td / "kiko.db").write_text("x")
+                kiko_chain.run()
+        self.assertEqual(len(cmds), 2)
+        for c in cmds:
+            self.assertEqual(Path(c[0]).name, "python.exe", c)
+
+    def test_detach_then_starts_tray_even_when_detach_fails(self):
+        for rc in (0, 1):
+            with mock.patch.object(kiko_chain, "detach", return_value=rc), \
+                    mock.patch.object(kiko_chain, "start_then") as st:
+                self.assertEqual(kiko_chain.main(["--detach", "--then", "x.exe"]), rc)
+            st.assert_called_once_with("x.exe")
+
+    def test_then_needs_detach(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            kiko_chain.main(["--then", "x.exe"])
 
 
 @unittest.skipUnless(sys.platform == "win32", "COM shortcuts are Windows only")
@@ -975,6 +1028,16 @@ class InstallTray(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertFalse(startup.exists())
         self.assertFalse(self.lnk().exists())
+
+    def test_autostart_removes_older_startup_entries(self):
+        startup = self.appdata / "Microsoft/Windows/Start Menu/Programs/Startup"
+        startup.mkdir(parents=True)
+        (startup / "kiko autostart.cmd").write_text("@echo off")
+        (startup / "kiko tray.lnk").write_text("x")
+        self.install(self.zip_inner, "--autostart")
+        self.assertFalse((startup / "kiko autostart.cmd").exists())
+        self.assertFalse((startup / "kiko tray.lnk").exists())
+        self.assertTrue((startup / "kiko autostart.lnk").is_file())
 
     def test_locked_shortcut_kept_not_crash(self):
         self.install(self.zip_inner)
