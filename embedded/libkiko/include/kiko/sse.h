@@ -46,4 +46,7 @@ int kiko_sse_parser_feed(kiko_sse_parser *p, const char *line, kiko_sse_event *e
  * Handles LF and CRLF line endings. */
 int kiko_sse_parse_next(const char *buf, size_t len, kiko_sse_event *ev, size_t *consumed);
 
+/* Return 1 if event data is "[DONE]". */
+int kiko_sse_event_is_done(const kiko_sse_event *ev);
+
 #endif

@@ -225,3 +225,9 @@ int kiko_sse_parse_next(const char *buf, size_t len, kiko_sse_event *ev, size_t 
     kiko_sse_parser_free(&p);
     return 0;
 }
+
+int kiko_sse_event_is_done(const kiko_sse_event *ev)
+{
+    if (!ev || !ev->data) return 0;
+    return strcmp(ev->data, "[DONE]") == 0;
+}

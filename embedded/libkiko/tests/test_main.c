@@ -171,6 +171,16 @@ T(test_sse_parse_next_crlf) {
     }
 }
 
+T(test_sse_done) {
+    kiko_sse_parser p; kiko_sse_event ev; int r;
+    kiko_sse_parser_init(&p);
+    r = kiko_sse_parser_feed(&p, "data: [DONE]", &ev); ASSERT_EQ_INT(r,0);
+    r = kiko_sse_parser_feed(&p, "", &ev); ASSERT_EQ_INT(r,1);
+    ASSERT_EQ_INT(kiko_sse_event_is_done(&ev), 1);
+    kiko_sse_event_free(&ev);
+    kiko_sse_parser_free(&p);
+}
+
 
 
 
@@ -427,6 +437,7 @@ int main(void)
     RUN(test_sse_parser_basic);
     RUN(test_sse_parser_multiline_comment);
     RUN(test_sse_parse_next_crlf);
+    RUN(test_sse_done);
     RUN(test_tokens_estimate);
     RUN(test_posix_rss);
     RUN(test_posix_private_write);
