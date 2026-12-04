@@ -62,3 +62,22 @@ int kiko_http1_parse_content_length(const char *value, size_t *out)
     *out = (size_t)v;
     return 0;
 }
+
+int kiko_http1_parse_request_line(const char *line, char *method, size_t method_cap, char *path, size_t path_cap)
+{
+    const char *sp1;
+    const char *sp2;
+    size_t mlen, plen;
+    if (!line || !method || !path || method_cap == 0 || path_cap == 0) return -1;
+    sp1 = strchr(line, ' ');
+    if (!sp1) return -1;
+    sp2 = strchr(sp1 + 1, ' ');
+    if (!sp2) return -1;
+    if (strncmp(sp2 + 1, "HTTP/1.", 7) != 0) return -1;
+    mlen = (size_t)(sp1 - line);
+    plen = (size_t)(sp2 - (sp1 + 1));
+    if (mlen == 0 || plen == 0 || mlen + 1 > method_cap || plen + 1 > path_cap) return -1;
+    memcpy(method, line, mlen); method[mlen] = '\0';
+    memcpy(path, sp1 + 1, plen); path[plen] = '\0';
+    return 0;
+}

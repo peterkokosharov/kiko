@@ -21,4 +21,8 @@ char *kiko_http1_header_value(char *line, const char *name);
 /* Parse decimal Content-Length value. Returns 0 on success, -1 on invalid. */
 int kiko_http1_parse_content_length(const char *value, size_t *out);
 
+/* Parse request line "METHOD /path HTTP/1.1". Copies method/path into buffers.
+ * Returns 0 on success, -1 on invalid/truncation. */
+int kiko_http1_parse_request_line(const char *line, char *method, size_t method_cap, char *path, size_t path_cap);
+
 #endif
