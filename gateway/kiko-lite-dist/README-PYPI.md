@@ -24,8 +24,12 @@ except KeyboardInterrupt:
     srv.stop()                                  # drains, closes the DB, removes log handlers
 ```
 
-`no_auth=True` is home mode: loopback only, no client key. For anything else give a `master_key=` (clients send
+`no_auth=True` is home mode: loopback only (enforced), no client key; note that any local process or user on the
+machine can then use your provider keys through the gateway. For anything else give a `master_key=` (clients send
 it as `x-api-key`). Everything the gateway keeps lives in `home`; `./kiko-home/kiko.toml` is read if present.
+
+The `start()` form has no SIGTERM drain on POSIX (use `wait()`/`run()`, or handle SIGTERM yourself and call
+`srv.stop()`), and a second Ctrl+C during `stop()` interrupts the teardown.
 
 Or block until Ctrl+C in three lines:
 
