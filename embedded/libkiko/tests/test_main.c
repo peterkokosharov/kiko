@@ -240,6 +240,15 @@ T(test_retry_delay) {
     ASSERT_EQ_INT(kiko_retry_delay_ms(&p, 10), 20000);
 }
 
+T(test_retry_should_retry) {
+    ASSERT_EQ_INT(kiko_retry_should_retry_status(429), 1);
+    ASSERT_EQ_INT(kiko_retry_should_retry_status(503), 1);
+    ASSERT_EQ_INT(kiko_retry_should_retry_status(408), 1);
+    ASSERT_EQ_INT(kiko_retry_should_retry_status(400), 0);
+    ASSERT_EQ_INT(kiko_retry_should_retry_status(200), 0);
+}
+
+
 
 
 
@@ -265,6 +274,7 @@ int main(void)
     RUN(test_keystore_dir_lookup_and_set);
     RUN(test_retry_parse_after);
     RUN(test_retry_delay);
+    RUN(test_retry_should_retry);
     if (g_fail) {
         fprintf(stderr, "%d test(s) failed\n", g_fail);
         return 1;

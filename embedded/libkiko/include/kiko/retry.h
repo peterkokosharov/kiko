@@ -22,4 +22,7 @@ double kiko_retry_parse_after_seconds(const char *value);
 /* Compute backoff delay in ms for attempt_index (0-based wait after first failure). */
 uint32_t kiko_retry_delay_ms(const kiko_retry_policy *p, uint32_t attempt_index);
 
+/* Return 1 if HTTP status should be retried (408/429/5xx). */
+int kiko_retry_should_retry_status(int status);
+
 #endif

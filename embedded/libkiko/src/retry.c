@@ -58,3 +58,10 @@ uint32_t kiko_retry_delay_ms(const kiko_retry_policy *p, uint32_t attempt_index)
     }
     return (uint32_t)delay;
 }
+
+int kiko_retry_should_retry_status(int status)
+{
+    if (status == 408 || status == 429) return 1;
+    if (status >= 500 && status <= 599) return 1;
+    return 0;
+}
