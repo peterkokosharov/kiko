@@ -28,4 +28,13 @@ int kiko_retry_should_retry_status(int status);
 /* Return 1 if elapsed_ms exceeds or equals budget_ms. */
 int kiko_retry_budget_exceeded(uint32_t elapsed_ms, uint32_t budget_ms);
 
+/* Decide whether to retry.
+ * attempt_index: 0-based failed attempt index (0 = first try failed).
+ * retry_after_seconds: parsed Retry-After seconds, or <0 if none.
+ * elapsed_ms: elapsed time since operation start.
+ * Returns 1 and writes delay to out_delay_ms when retry is allowed; else 0. */
+int kiko_retry_next_delay_ms(const kiko_retry_policy *p, uint32_t attempt_index,
+                             double retry_after_seconds, uint32_t elapsed_ms,
+                             uint32_t *out_delay_ms);
+
 #endif

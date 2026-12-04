@@ -71,3 +71,31 @@ int kiko_retry_budget_exceeded(uint32_t elapsed_ms, uint32_t budget_ms)
     if (budget_ms == 0) return 0;
     return elapsed_ms >= budget_ms;
 }
+
+int kiko_retry_next_delay_ms(const kiko_retry_policy *p, uint32_t attempt_index,
+                             double retry_after_seconds, uint32_t elapsed_ms,
+                             uint32_t *out_delay_ms)
+{
+    kiko_retry_policy pol;
+    uint32_t delay;
+    uint64_t after_ms;
+
+    if (!p || !out_delay_ms) return 0;
+    policy_defaults(p, &pol);
+    if (attempt_index + 1 >= pol.attempts) return 0; /* no more attempts */
+    if (kiko_retry_budget_exceeded(elapsed_ms, pol.budget_ms)) return 0;
+
+    delay = kiko_retry_delay_ms(&pol, attempt_index);
+    if (retry_after_seconds > 0) {
+        after_ms = (uint64_t)(retry_after_seconds * 1000.0);
+        if (after_ms > 0xFFFFFFFFu) after_ms = 0xFFFFFFFFu;
+        if ((uint32_t)after_ms > delay) delay = (uint32_t)after_ms;
+    }
+    if (pol.max_delay_ms > 0 && delay > pol.max_delay_ms) {
+        /* Retry-After may exceed max_delay; cap to max_delay but still allow retry */
+        delay = pol.max_delay_ms;
+    }
+    if (pol.budget_ms > 0 && (uint64_t)elapsed_ms + delay > pol.budget_ms) return 0;
+    *out_delay_ms = delay;
+    return 1;
+}

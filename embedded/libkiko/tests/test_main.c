@@ -282,6 +282,23 @@ T(test_retry_should_retry) {
     ASSERT_EQ_INT(kiko_retry_budget_exceeded(10, 90), 0);
 }
 
+T(test_retry_next_delay) {
+    kiko_retry_policy p = {0};
+    uint32_t d = 0;
+    p.attempts = 3;
+    p.base_delay_ms = 100;
+    p.max_delay_ms = 1000;
+    p.budget_ms = 5000;
+    p.jitter = 0;
+    ASSERT_EQ_INT(kiko_retry_next_delay_ms(&p, 0, -1, 0, &d), 1);
+    ASSERT_EQ_INT((int)d, 100);
+    ASSERT_EQ_INT(kiko_retry_next_delay_ms(&p, 1, 2.0, 0, &d), 1); /* retry-after wins but capped by max */
+    ASSERT_EQ_INT((int)d, 1000);
+    ASSERT_EQ_INT(kiko_retry_next_delay_ms(&p, 2, -1, 0, &d), 0); /* no attempts left */
+    ASSERT_EQ_INT(kiko_retry_next_delay_ms(&p, 0, -1, 4990, &d), 0); /* budget */
+}
+
+
 T(test_log_level) {
     kiko_log_level old = kiko_log_get_level();
     kiko_log_set_level(KIKO_LOG_DEBUG);
@@ -404,6 +421,7 @@ int main(void)
     RUN(test_retry_parse_after);
     RUN(test_retry_delay);
     RUN(test_retry_should_retry);
+    RUN(test_retry_next_delay);
     RUN(test_log_level);
     RUN(test_http1_parse);
 #ifdef KIKO_HAVE_JSONC
