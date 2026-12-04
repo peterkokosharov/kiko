@@ -69,20 +69,22 @@ soak_fds=$(fds "$GPID")
 rss_growth=$((soak_rss - idle_rss))
 
 # 20 concurrent streams
+stream_pids=()
 for i in $(seq 1 20); do
   curl -sN --max-time 3 -H 'Content-Type: application/json' \
     --data-binary '{"model":"m","stream":true,"messages":[{"role":"user","content":"hi"}]}' \
     "http://$ADDR/v1/chat/completions" > "$TMP/stream.$i" 2>/dev/null &
+  stream_pids+=("$!")
 done
-wait || true
+for p in "${stream_pids[@]}"; do wait "$p" || true; done
 sleep 1
 streams_rss=$(rss_kb "$GPID")
 streams_fds=$(fds "$GPID")
 
 # overhead median (rough): 50 /health timings in ms
-python3 - <<'PY' > "$TMP/times.txt"
+python3 - <<PY > "$TMP/times.txt"
 import time, urllib.request
-url='http://'"$ADDR"'/health'
+url='http://$ADDR/health'
 vals=[]
 for _ in range(50):
     t=time.perf_counter(); urllib.request.urlopen(url,timeout=2).read(); vals.append((time.perf_counter()-t)*1000)
