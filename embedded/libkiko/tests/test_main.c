@@ -150,6 +150,7 @@ T(test_keystore_env) {
 
 T(test_keystore_file_mode) {
     const char *path = "/tmp/kiko_test_secret";
+    const char *linkp = "/tmp/kiko_test_secret_link";
     int fd = open(path, O_WRONLY|O_CREAT|O_TRUNC, 0600);
     char *v;
     ASSERT(fd >= 0);
@@ -162,6 +163,11 @@ T(test_keystore_file_mode) {
     chmod(path, 0644);
     v = kiko_keystore_get_secret_file(path);
     ASSERT(v == NULL);
+    chmod(path, 0600);
+    symlink(path, linkp);
+    v = kiko_keystore_get_secret_file(linkp);
+    ASSERT(v == NULL);
+    unlink(linkp);
     unlink(path);
 }
 
