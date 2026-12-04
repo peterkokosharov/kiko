@@ -94,6 +94,15 @@ class _KkReqInfo(ctypes.Structure):
 class _KkHeader(ctypes.Structure):
     _fields_ = [("name", _KkStr), ("value", _KkStr)]
 
+class _KkServerStats(ctypes.Structure):
+    _fields_ = [
+        ("active_connections", ctypes.c_uint32),
+        ("active_requests", ctypes.c_uint32),
+        ("total_requests", ctypes.c_uint64),
+        ("rejected", ctypes.c_uint64),
+    ]
+
+
 
 
 def _decode_kk_str(s: _KkStr) -> str:
@@ -153,6 +162,8 @@ class Kernel:
         lib.kk_server_stop.restype = ctypes.c_int
         lib.kk_server_free.argtypes = [ctypes.c_void_p]
         lib.kk_server_free.restype = None
+        lib.kk_server_stats_get.argtypes = [ctypes.c_void_p, ctypes.POINTER(_KkServerStats)]
+        lib.kk_server_stats_get.restype = ctypes.c_int
 
         lib.kk_req_info_get.argtypes = [ctypes.c_void_p, ctypes.POINTER(_KkReqInfo)]
         lib.kk_req_info_get.restype = ctypes.c_int
@@ -373,6 +384,18 @@ class Server:
         rc = int(self._lib.kk_server_stop(self._h, int(drain_ms)))
         if rc != KK_OK:
             raise KernelError(rc, "")
+
+    def stats(self) -> dict:
+        st = _KkServerStats()
+        rc = int(self._lib.kk_server_stats_get(self._h, ctypes.byref(st)))
+        if rc != KK_OK:
+            raise KernelError(rc, "")
+        return {
+            "active_connections": int(st.active_connections),
+            "active_requests": int(st.active_requests),
+            "total_requests": int(st.total_requests),
+            "rejected": int(st.rejected),
+        }
 
     def free(self) -> None:
         if self._h:

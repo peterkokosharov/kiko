@@ -113,13 +113,25 @@ pub fn read_request(
     let http_minor = req.version.unwrap_or(1);
     let mut out_headers = Vec::new();
     let mut content_length: usize = 0;
+    let mut chunked = false;
     for h in req.headers.iter() {
         let name = h.name.to_string();
         let value = String::from_utf8_lossy(h.value).to_string();
         if name.eq_ignore_ascii_case("content-length") {
             content_length = value.trim().parse::<usize>().unwrap_or(0);
         }
+        if name.eq_ignore_ascii_case("transfer-encoding")
+            && value.to_ascii_lowercase().contains("chunked")
+        {
+            chunked = true;
+        }
         out_headers.push((name, value));
+    }
+    if chunked {
+        return Err(error_response(
+            411,
+            "chunked transfer encoding not supported",
+        ));
     }
     if content_length > max_body {
         return Err(error_response(413, "request body too large"));

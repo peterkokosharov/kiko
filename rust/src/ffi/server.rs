@@ -162,22 +162,23 @@ pub unsafe extern "C" fn kk_server_stop(srv: *mut KkServerHandle, drain_ms: u32)
 }
 
 /// # Safety
-/// `out` must be a valid writable pointer.
+/// `srv` and `out` must be valid pointers.
 #[no_mangle]
 pub unsafe extern "C" fn kk_server_stats_get(
-    _srv: *const KkServerHandle,
+    srv: *const KkServerHandle,
     out: *mut KkServerStats,
 ) -> i32 {
     // SAFETY: raw pointers are checked for null; access follows the C ABI contract.
     guard(|| unsafe {
-        if out.is_null() {
+        if srv.is_null() || out.is_null() {
             return KK_EINVAL;
         }
+        let (ac, ar, tr, rej) = (*srv).inner.stats();
         *out = KkServerStats {
-            active_connections: 0,
-            active_requests: 0,
-            total_requests: 0,
-            rejected: 0,
+            active_connections: ac,
+            active_requests: ar,
+            total_requests: tr,
+            rejected: rej,
         };
         KK_OK
     })
@@ -270,7 +271,7 @@ pub unsafe extern "C" fn kk_req_respond(
             return KK_EINVAL;
         }
         let r = &mut (*req).inner;
-        let Some(stream) = r.take_for_response() else {
+        let Some((stream, done, keep_alive)) = r.take_for_response() else {
             set_last_error("req_respond: already answered");
             return -3;
         };
@@ -294,7 +295,7 @@ pub unsafe extern "C" fn kk_req_respond(
         } else {
             std::slice::from_raw_parts(body, body_len)
         };
-        crate::server::respond(stream, status, &hdrs, body_slice);
+        crate::server::respond_with_action(stream, status, &hdrs, body_slice, keep_alive, done);
         KK_OK
     })
 }
@@ -310,8 +311,8 @@ pub unsafe extern "C" fn kk_req_free(req: *mut KkReqHandle) {
     let _ = guard(|| unsafe {
         let mut b = Box::from_raw(req);
         if !b.inner.is_answered() {
-            if let Some(stream) = b.inner.take_for_response() {
-                crate::server::respond_500(stream);
+            if let Some((stream, done, _keep_alive)) = b.inner.take_for_response() {
+                crate::server::respond_500(stream, done);
             }
         }
         KK_OK
