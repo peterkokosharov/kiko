@@ -20,3 +20,4 @@ S11 | tokens estimate_text/messages + ffi + python wrapper + golden/curl tests |
 S09 | client pool (keep-alive, max_idle, idle_ttl) + connect/timeout plumbing + pool tests | steady upstream connections and bounded memory | convict-gate S09: GREEN
 S10 | retry policy/backoff/Retry-After + kk_http_send retry/attempts + python retry opts + tests | reliable upstream retries for gateway | convict-gate S10: GREEN
 S12 | websocket accept/recv/send/close (sha1+base64, frames, ping/pong) + ffi/python + tests | server-side WS for gateway clients | convict-gate S12: GREEN
+S13 | python gateway app (config/key precedence, /health, /v1/models proxy, chat stream/non-stream, retry, SIGTERM/notify) + curl test | working kernel-based gateway | convict-gate S13: GREEN
