@@ -292,12 +292,16 @@ T(test_log_level) {
 T(test_http1_parse) {
     char h1[] = "Content-Type: text/event-stream\r\n";
     char h2[] = "Retry-After: 12";
+    size_t cl = 0;
     ASSERT_EQ_INT(kiko_http1_parse_status_code("HTTP/1.1 200 OK"), 200);
     ASSERT_EQ_INT(kiko_http1_parse_status_code("HTTP/1.0 429 Too Many Requests"), 429);
     ASSERT_EQ_INT(kiko_http1_parse_status_code("garbage"), -1);
     ASSERT_EQ_INT(kiko_http1_header_is(h1, "content-type"), 1);
     ASSERT(strcmp(kiko_http1_header_value(h1, "Content-Type"), "text/event-stream") == 0);
     ASSERT(strcmp(kiko_http1_header_value(h2, "Retry-After"), "12") == 0);
+    ASSERT_EQ_INT(kiko_http1_parse_content_length("123", &cl), 0);
+    ASSERT_EQ_INT((int)cl, 123);
+    ASSERT_EQ_INT(kiko_http1_parse_content_length("x", &cl), -1);
 }
 
 

@@ -47,3 +47,18 @@ char *kiko_http1_header_value(char *line, const char *name)
     *e = '\0';
     return v;
 }
+
+int kiko_http1_parse_content_length(const char *value, size_t *out)
+{
+    char *end = NULL;
+    unsigned long long v;
+    if (!value || !out) return -1;
+    while (*value == ' ' || *value == '\t') value++;
+    if (*value < '0' || *value > '9') return -1;
+    v = strtoull(value, &end, 10);
+    if (end == value) return -1;
+    while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') end++;
+    if (*end != '\0') return -1;
+    *out = (size_t)v;
+    return 0;
+}

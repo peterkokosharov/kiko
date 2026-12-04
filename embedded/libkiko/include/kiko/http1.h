@@ -18,4 +18,7 @@ int kiko_http1_header_is(const char *line, const char *name);
  * Writes NUL at end of value (trims trailing CR/LF/spaces) by modifying line. */
 char *kiko_http1_header_value(char *line, const char *name);
 
+/* Parse decimal Content-Length value. Returns 0 on success, -1 on invalid. */
+int kiko_http1_parse_content_length(const char *value, size_t *out);
+
 #endif
