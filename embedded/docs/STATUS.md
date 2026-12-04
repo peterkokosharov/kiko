@@ -7,7 +7,7 @@ Branch pushed: `main` (`09e539a..69b5691` range for this batch; see git log)
 
 Phase 0 is **NOT done** (owner/lead task). Code work started only on portable pieces that do not need OpenWRT libs.
 
-Latest pushed portable commits (after bootstrap log): `c7e0444`, `d000c54`, `0ddab74`, `75a2e6d`, `a5646ab`, `6e0d049`, `f4b7b5f`.
+Latest pushed portable commits (after bootstrap log): `c7e0444`, `d000c54`, `0ddab74`, `75a2e6d`, `a5646ab`, `6e0d049`, `f4b7b5f`, `e49ad52`, `7a3c623`, `17f450e`, `3e9ab2b`, `87682d5`.
 
 ### Done (partial, local-verified, pushed)
 - **L1 (partial, started):** `embedded/libkiko/` skeleton (`CMakeLists.txt`, presets debug/asan/release, `scripts/check.sh`, `.gitignore`, README), `buf` + `str` + tests.
@@ -19,6 +19,7 @@ Latest pushed portable commits (after bootstrap log): `c7e0444`, `d000c54`, `0dd
 - **L12 (partial):** `tokens_estimate_text` + JSON token estimate helper. Tests.
 - **Extra portable helper:** tiny `log` module and `http1` status/header/request-line/URL/content-length parser. Tests.
 - **S6 placeholder:** `embedded/service/` procd init + config skeleton (not final).
+- **S8 skeleton:** `embedded/openwrt/` package Makefile/files placeholder (untested).
 
 ### Not done / blocked
 - **P0 (owner):** `embedded/docs/phase0-findings.md`, sanitized fixtures under `tests/fixtures/`, resolve `[P0]` items in `embedded/docs/SPEC.md`.
