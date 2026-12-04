@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Peter Kokosharov (see LICENSE)
+ *
+ * http1.h - tiny HTTP/1.1 parsing helpers (no deps).
+ */
+#ifndef KIKO_HTTP1_H
+#define KIKO_HTTP1_H
+
+#include <stddef.h>
+
+/* Parse status line like "HTTP/1.1 200 OK". Returns status code or -1. */
+int kiko_http1_parse_status_code(const char *line);
+
+/* Case-insensitive header name match; returns 1 if header line starts with name and ':'. */
+int kiko_http1_header_is(const char *line, const char *name);
+
+/* Return pointer to header value (after ':' and optional spaces) within line, or NULL.
+ * Writes NUL at end of value (trims trailing CR/LF/spaces) by modifying line. */
+char *kiko_http1_header_value(char *line, const char *name);
+
+#endif

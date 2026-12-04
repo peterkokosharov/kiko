@@ -26,6 +26,7 @@ add_library(kiko
   src/keystore.c
   src/retry.c
   src/log.c
+  src/http1.c
 )
 
 if(JSONC_FOUND)

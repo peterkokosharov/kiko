@@ -1,0 +1,49 @@
+#define _GNU_SOURCE
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Peter Kokosharov (see LICENSE)
+ */
+
+#include "kiko/http1.h"
+
+#include <ctype.h>
+#include <stdlib.h>
+#include <string.h>
+
+int kiko_http1_parse_status_code(const char *line)
+{
+    const char *p;
+    char *end = NULL;
+    long code;
+    if (!line) return -1;
+    if (strncmp(line, "HTTP/1.", 7) != 0) return -1;
+    p = strchr(line, ' ');
+    if (!p) return -1;
+    while (*p == ' ') p++;
+    code = strtol(p, &end, 10);
+    if (end == p || code < 100 || code > 999) return -1;
+    return (int)code;
+}
+
+int kiko_http1_header_is(const char *line, const char *name)
+{
+    size_t n;
+    if (!line || !name) return 0;
+    n = strlen(name);
+    if (strncasecmp(line, name, n) != 0) return 0;
+    return line[n] == ':';
+}
+
+char *kiko_http1_header_value(char *line, const char *name)
+{
+    size_t n;
+    char *v;
+    char *e;
+    if (!kiko_http1_header_is(line, name)) return NULL;
+    n = strlen(name);
+    v = line + n + 1;
+    while (*v == ' ' || *v == '\t') v++;
+    e = v + strlen(v);
+    while (e > v && (e[-1] == '\r' || e[-1] == '\n' || e[-1] == ' ' || e[-1] == '\t')) e--;
+    *e = '\0';
+    return v;
+}

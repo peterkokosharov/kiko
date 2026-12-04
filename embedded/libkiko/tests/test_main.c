@@ -17,6 +17,7 @@
 #include "kiko/retry.h"
 #include "kiko/log.h"
 #include "kiko/json.h"
+#include "kiko/http1.h"
 #include <stdlib.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -268,6 +269,18 @@ T(test_log_level) {
     kiko_log_set_level(old);
 }
 
+T(test_http1_parse) {
+    char h1[] = "Content-Type: text/event-stream\r\n";
+    char h2[] = "Retry-After: 12";
+    ASSERT_EQ_INT(kiko_http1_parse_status_code("HTTP/1.1 200 OK"), 200);
+    ASSERT_EQ_INT(kiko_http1_parse_status_code("HTTP/1.0 429 Too Many Requests"), 429);
+    ASSERT_EQ_INT(kiko_http1_parse_status_code("garbage"), -1);
+    ASSERT_EQ_INT(kiko_http1_header_is(h1, "content-type"), 1);
+    ASSERT(strcmp(kiko_http1_header_value(h1, "Content-Type"), "text/event-stream") == 0);
+    ASSERT(strcmp(kiko_http1_header_value(h2, "Retry-After"), "12") == 0);
+}
+
+
 #ifdef KIKO_HAVE_JSONC
 T(test_json_roundtrip) {
     const char *js = "{\"a\":1,\"b\":\"x\"}";
@@ -357,6 +370,7 @@ int main(void)
     RUN(test_retry_delay);
     RUN(test_retry_should_retry);
     RUN(test_log_level);
+    RUN(test_http1_parse);
 #ifdef KIKO_HAVE_JSONC
     RUN(test_json_roundtrip);
     RUN(test_json_rejects_trailing);
