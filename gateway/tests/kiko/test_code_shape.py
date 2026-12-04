@@ -55,7 +55,7 @@ ALLOWED = {
     "gateway/kiko_lite/toolshim.py::extract": 62,
     "gateway/kiko_runtime_lib/backend.py::BackendProcess.__init__()": 11,
     "gateway/kiko_runtime_lib/gateway.py::Gateway.from_config()": 8,
-    "gateway/kiko_runtime_lib/server.py": 522,
+    "gateway/kiko_runtime_lib/server.py": 524,
     "gateway/kiko_runtime_lib/supervisor.py::BackendSupervisor.__init__()": 8,
     "gateway/kikolib/config.py": 536,
     "gateway/kikolib/server.py": 775,

@@ -37,6 +37,7 @@ from kikolib import server as kserver
 from kikolib.server import JsonResponse, Request
 
 from .backend import BackendProcess, read_or_create_token
+from .banner import print_banner
 from .config import API_TOKEN_FILE, Config, ConfigError, Resolved
 
 CLAUDE_CLI_KEY = "CGW_TOKEN"  # key name the cgw/<alias> rows use (kiko_chain.py puts it in the env)
@@ -297,10 +298,7 @@ class Server:
             if obj is not None:
                 obj.port = port
         if self.config.banner and self.resolved is not None:
-            r = self.resolved
-            extra = f"  status page: http://127.0.0.1:{port}/ui" if self.mode == "db" else ""
-            print(f"{self.config.name} on http://{r.host}:{port}  db={r.db_path if self.mode == 'db' else '-'}"
-                  f"{extra}", flush=True)
+            print_banner(self.config, self.resolved, port, self.mode == "db")
 
     def _teardown(self) -> None:
         with self._lock:
@@ -468,8 +466,12 @@ class Server:
         self._stopped.wait(timeout)
 
     def wait(self, timeout: float | None = None) -> bool:
-        """True once the server has stopped."""
-        return self._stopped.wait(timeout)
+        """True once the server has stopped. Polls in short slices so Ctrl+C (KeyboardInterrupt) works on Windows."""
+        end = None if timeout is None else time.monotonic() + timeout
+        while not self._stopped.wait(0.2 if end is None else max(0.0, min(0.2, end - time.monotonic()))):
+            if end is not None and time.monotonic() >= end:
+                return False
+        return True
 
     def __enter__(self) -> Server:
         return self.start()

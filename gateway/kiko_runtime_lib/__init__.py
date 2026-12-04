@@ -5,10 +5,11 @@
 
 Assemble a kiko (a server with the proxy routes, the tray management API and a clean stop) in a few lines:
 
-    from kiko_runtime_lib import Config, Server
+    from kiko_runtime_lib import Config, Server, run
 
     cfg = Config.from_args()          # or Config(home=..., port=..., models=...)
     Server(cfg).serve_forever()       # or srv = Server(cfg).start(); ...; srv.stop() when embedded
+    run(home="./kiko-home", port=4000, no_auth=True)   # the same in one call (Config + serve_forever)
 
 Everything of one kiko lives in its *home* folder: explicit ``home`` > env ``KIKO_HOME`` > ``<app folder>/data``;
 ``~/.kiko`` is never used unless asked for (``legacy=True``, which ``kiko-lite serve`` uses).
@@ -26,8 +27,9 @@ from __future__ import annotations
 from .backend import BackendError, BackendProcess
 from .config import Config, ConfigError, Resolved
 from .gateway import Gateway, GatewayError, provider_table
+from .runner import run
 from .server import Server, ServerStopped
 
 __all__ = ["BackendError", "BackendProcess", "Config", "ConfigError", "Gateway", "GatewayError", "Resolved",
-           "Server", "ServerStopped", "provider_table"]
-__version__ = "0.2.0"
+           "Server", "ServerStopped", "provider_table", "run"]
+__version__ = "0.4.0"

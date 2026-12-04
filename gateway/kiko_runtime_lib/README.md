@@ -26,6 +26,17 @@ srv = Server(Config(home=install_dir / "kiko", port=4300, master_key=token)).sta
 srv.stop()                        # drains, stops the workers and the backend; nothing left running
 ```
 
+Shortest form (blocks until Ctrl+C; `ConfigError` becomes a one-line exit message):
+
+```python
+from kiko_runtime_lib import run
+run(home="./kiko-home", port=4000, no_auth=True)
+```
+
+Published on PyPI as `kiko-lite` (`pip install kiko-lite`, version = `kiko_runtime_lib.__version__`): see
+`gateway/kiko-lite-dist/README-PYPI.md` and `docs/PUBLISHING-KIKO-LITE.md`. Only the names in `__all__` are public;
+`kiko_lite` is internal.
+
 `python -m kiko_lite serve` is itself ten lines on this library (`Config.from_namespace(..., legacy=True)`).
 
 ## The home rule: where config and DB come from
