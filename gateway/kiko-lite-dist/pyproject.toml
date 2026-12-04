@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
+# AI models: claude-sonnet-5-5
+#
+# PyPI packaging for kiko-lite: an LLM gateway library (OpenAI + Anthropic compatible), standard library + kikolib.
+# The packages live one level up (gateway/kiko_lite, gateway/kiko_runtime_lib); gateway/tools/kiko_lite_dist.py
+# stages them next to this file in a temp folder and runs the build there, so there is no second copy in git:
+#     python gateway/tools/kiko_lite_dist.py build --out dist
+# hatchling is a build-time dependency only. Public import: kiko_runtime_lib; kiko_lite is internal.
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kiko-lite"
+dynamic = ["version"]
+description = "Small LLM gateway as a library: OpenAI and Anthropic compatible proxy with routing, failover and billing log, in a few lines of Python. Standard library + kikolib."
+readme = "README-PYPI.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Peter Kokosharov", email = "peter.kokosharov@gmail.com" }]
+keywords = ["llm", "gateway", "proxy", "openai", "anthropic", "stdlib"]
+dependencies = ["kikolib>=0.3.2,<0.4"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.scripts]
+kiko-lite = "kiko_lite.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/peterkokosharov/kiko"
+Changelog = "https://github.com/peterkokosharov/kiko/blob/main/gateway/kiko-lite-dist/CHANGES.md"
+Source = "https://github.com/peterkokosharov/kiko/tree/main/gateway/kiko_runtime_lib"
+Issues = "https://github.com/peterkokosharov/kiko/issues"
+
+# Single version source: kiko_runtime_lib.__version__.
+[tool.hatch.version]
+path = "kiko_runtime_lib/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["kiko_lite", "kiko_runtime_lib"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/kiko_lite", "/kiko_runtime_lib", "/README-PYPI.md", "/LICENSE", "/CHANGES.md", "/pyproject.toml"]
+exclude = ["__pycache__", "*.pyc"]

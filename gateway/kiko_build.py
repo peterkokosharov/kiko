@@ -313,6 +313,8 @@ Linux разпространение
 
 def _get_version():
     import re
+    if not Path("pyproject.toml").exists():  # the litellm-fork pyproject was removed (lib-kiko design, step 3)
+        return VERSION
     text = Path("pyproject.toml").read_text(encoding="utf-8")
     m = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
     return m.group(1) if m else "0.0.0"
