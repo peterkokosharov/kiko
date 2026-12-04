@@ -147,14 +147,14 @@ class Client:
         try: self.free()
         except Exception: pass
 
-def make_client(lib: ctypes.CDLL, user_agent: str = "", ca_bundle: str = "", connect_timeout_ms: int = 10000):
+def make_client(lib: ctypes.CDLL, user_agent: str = "", ca_bundle: str = "", connect_timeout_ms: int = 10000, max_idle: int = 4, idle_ttl_ms: int = 30000):
     _bind(lib)
     opts = _KkClientOpts()
-    ua_b = ctypes.create_string_buffer(user_agent.encode('utf-8'))
-    ca_b = ctypes.create_string_buffer(ca_bundle.encode('utf-8'))
+    ua_b = ctypes.create_string_buffer(user_agent.encode("utf-8"))
+    ca_b = ctypes.create_string_buffer(ca_bundle.encode("utf-8"))
     opts.connect_timeout_ms = int(connect_timeout_ms)
-    opts.max_idle = 0
-    opts.idle_ttl_ms = 0
+    opts.max_idle = int(max_idle)
+    opts.idle_ttl_ms = int(idle_ttl_ms)
     opts.user_agent = _KkStr(ctypes.cast(ua_b, ctypes.c_void_p), len(ua_b)-1)
     opts.ca_bundle = _KkStr(ctypes.cast(ca_b, ctypes.c_void_p), len(ca_b)-1)
     out = ctypes.c_void_p()

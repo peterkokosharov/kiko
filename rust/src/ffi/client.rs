@@ -40,13 +40,17 @@ pub unsafe extern "C" fn kk_client_new(opts: *const KkClientOpts, out: *mut *mut
         let mut user_agent = String::new();
         let mut ca_bundle = String::new();
         let mut connect_timeout_ms = 0u32;
+        let mut max_idle = 0u32;
+        let mut idle_ttl_ms = 0u32;
         if !opts.is_null() {
             let o = &*opts;
             user_agent = kkstr_to_string(o.user_agent);
             ca_bundle = kkstr_to_string(o.ca_bundle);
             connect_timeout_ms = o.connect_timeout_ms;
+            max_idle = o.max_idle;
+            idle_ttl_ms = o.idle_ttl_ms;
         }
-        *out = Box::into_raw(Box::new(KkClient { inner: crate::client::Client::new(user_agent, ca_bundle, connect_timeout_ms) }));
+        *out = Box::into_raw(Box::new(KkClient { inner: crate::client::Client::new(user_agent, ca_bundle, connect_timeout_ms, max_idle, idle_ttl_ms) }));
         KK_OK
     })
 }

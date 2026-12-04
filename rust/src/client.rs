@@ -4,16 +4,21 @@
 
 //! Upstream HTTP client using system libcurl (S07/S08).
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Condvar, Mutex, Once};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+type Pool = Arc<Mutex<HashMap<String, Vec<(Instant, curl::easy::Easy)>>>>;
 
 pub struct Client {
     pub user_agent: String,
     pub ca_bundle: String,
     pub connect_timeout_ms: u32,
+    pub max_idle: usize,
+    pub idle_ttl: Duration,
+    pool: Pool,
 }
 
 pub struct Request {
@@ -51,7 +56,13 @@ pub struct Response {
 }
 
 impl Client {
-    pub fn new(user_agent: String, ca_bundle: String, connect_timeout_ms: u32) -> Self {
+    pub fn new(
+        user_agent: String,
+        ca_bundle: String,
+        connect_timeout_ms: u32,
+        max_idle: u32,
+        idle_ttl_ms: u32,
+    ) -> Self {
         static INIT: Once = Once::new();
         INIT.call_once(|| {
             curl::init();
@@ -60,11 +71,51 @@ impl Client {
             user_agent,
             ca_bundle,
             connect_timeout_ms,
+            max_idle: max_idle as usize,
+            idle_ttl: Duration::from_millis(if idle_ttl_ms == 0 {
+                30000
+            } else {
+                idle_ttl_ms as u64
+            }),
+            pool: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
-    pub fn send(&self, req: Request) -> Result<Response, (String, i32)> {
-        let (tx, rx) = std::sync::mpsc::sync_channel::<RespChunk>(8);
+    fn pool_key(url: &str) -> String {
+        let scheme = url.split_once("://").map(|x| x.0).unwrap_or("http");
+        let rest = url.split_once("://").map(|x| x.1).unwrap_or(url);
+        let host = rest
+            .split('/')
+            .next()
+            .unwrap_or(rest)
+            .rsplit('@')
+            .next()
+            .unwrap_or(rest);
+        format!("{}://{}", scheme, host.to_ascii_lowercase())
+    }
+
+    fn take_easy(&self, key: &str) -> Option<curl::easy::Easy> {
+        // brief retry to absorb reclaim race after a finished request
+        for _ in 0..20 {
+            let mut p = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let now = Instant::now();
+            if let Some(v) = p.get_mut(key) {
+                while let Some((ts, easy)) = v.pop() {
+                    if now.duration_since(ts) <= self.idle_ttl {
+                        return Some(easy);
+                    }
+                }
+            }
+            drop(p);
+            if self.max_idle == 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        None
+    }
+
+    fn spawn_transfer(&self, req: Request, tx: SyncSender<RespChunk>) -> Result<(), (String, i32)> {
         let ua = if self.user_agent.is_empty() {
             format!("kiko-kernel/{}", env!("CARGO_PKG_VERSION"))
         } else {
@@ -76,11 +127,35 @@ impl Client {
         } else {
             self.connect_timeout_ms
         };
+        let key = Self::pool_key(&req.url);
+        let mut easy = self.take_easy(&key).unwrap_or_else(curl::easy::Easy::new);
+        easy.reset();
+        let (pool, idle_ttl, max_idle, key2) =
+            (self.pool.clone(), self.idle_ttl, self.max_idle, key);
         thread::Builder::new()
             .name("kk-http".to_string())
-            .spawn(move || run_transfer(req, tx, ua, ca, connect_timeout))
+            .spawn(move || {
+                let ok = run_transfer(&mut easy, &req, &tx, &ua, &ca, connect_timeout);
+                if ok {
+                    if max_idle > 0 {
+                        let mut p = pool.lock().unwrap_or_else(|e| e.into_inner());
+                        let v = p.entry(key2).or_default();
+                        let now = Instant::now();
+                        v.retain(|(ts, _)| now.duration_since(*ts) <= idle_ttl);
+                        if v.len() < max_idle {
+                            v.push((Instant::now(), easy));
+                        }
+                    }
+                    let _ = tx.send(RespChunk::Done);
+                }
+            })
             .map_err(|e| (format!("http thread: {e}"), -2))?;
+        Ok(())
+    }
 
+    pub fn send(&self, req: Request) -> Result<Response, (String, i32)> {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<RespChunk>(8);
+        self.spawn_transfer(req, tx)?;
         let state = Arc::new((
             Mutex::new(State {
                 q: VecDeque::new(),
@@ -102,7 +177,6 @@ impl Client {
                 st2.1.notify_all();
             })
             .map_err(|e| (format!("http pump thread: {e}"), -2))?;
-
         let mut resp = Response {
             state,
             status: 0,
@@ -210,14 +284,14 @@ fn set_body(easy: &mut curl::easy::Easy, req: &Request) {
 }
 
 fn run_transfer(
-    req: Request,
-    tx: SyncSender<RespChunk>,
-    ua: String,
-    ca: String,
+    easy: &mut curl::easy::Easy,
+    req: &Request,
+    tx: &SyncSender<RespChunk>,
+    ua: &str,
+    ca: &str,
     connect_timeout: u32,
-) {
-    let mut easy = curl::easy::Easy::new();
-    setup_easy(&mut easy, &req, &ua, &ca, connect_timeout);
+) -> bool {
+    setup_easy(easy, req, ua, ca, connect_timeout);
     let mut list = curl::easy::List::new();
     let mut has_expect = false;
     for (k, v) in &req.headers {
@@ -230,7 +304,7 @@ fn run_transfer(
         let _ = list.append("Expect:");
     }
     let _ = easy.http_headers(list);
-    set_body(&mut easy, &req);
+    set_body(easy, req);
 
     let txh = tx.clone();
     let _ = easy.header_function(move |data| {
@@ -260,12 +334,11 @@ fn run_transfer(
     });
 
     match easy.perform() {
-        Ok(()) => {
-            let _ = tx.send(RespChunk::Done);
-        }
+        Ok(()) => true,
         Err(e) => {
             let (msg, code) = map_err(&e, &req.url);
             let _ = tx.send(RespChunk::Err(msg, code));
+            false
         }
     }
 }
