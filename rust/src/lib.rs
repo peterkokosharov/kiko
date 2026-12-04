@@ -14,6 +14,8 @@ pub mod client;
 /// Event/log queue used by the kernel and polled by Python.
 pub mod events;
 pub mod ffi;
+/// Retry policy.
+pub mod retry;
 /// HTTP server used by the gateway.
 pub mod server;
 /// SSE encode/parser.

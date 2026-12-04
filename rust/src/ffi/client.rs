@@ -18,6 +18,18 @@ pub struct KkHttpReq {
     pub timeout_ms: u32,
 }
 
+#[repr(C)]
+pub struct KkRetry {
+    pub attempts: u32,
+    pub base_delay_ms: u32,
+    pub max_delay_ms: u32,
+    pub budget_ms: u32,
+    pub retry_statuses: *const u16,
+    pub n_statuses: usize,
+    pub jitter: u8,
+    pub ping_interval_ms: u32,
+}
+
 pub struct KkClient {
     inner: crate::client::Client,
 }
@@ -64,16 +76,60 @@ pub unsafe extern "C" fn kk_client_free(c: *mut KkClient) {
     let _ = guard(|| unsafe { drop(Box::from_raw(c)); KK_OK });
 }
 
+fn parse_retry_policy(ptr: *const KkRetry) -> crate::retry::Policy {
+    if ptr.is_null() { return crate::retry::Policy { attempts: 1, ..Default::default() }; }
+    // SAFETY: caller provided pointer for the duration of the call.
+    let r = unsafe { &*ptr };
+    let attempts = if r.attempts == 0 { 5 } else { r.attempts };
+    let base_delay_ms = if r.base_delay_ms == 0 { 1000 } else { r.base_delay_ms };
+    let max_delay_ms = if r.max_delay_ms == 0 { 20000 } else { r.max_delay_ms };
+    let budget_ms = if r.budget_ms == 0 { 90000 } else { r.budget_ms };
+    let ping_interval_ms = if r.ping_interval_ms == 0 { 10000 } else { r.ping_interval_ms };
+    let mut retry_on = vec![408u16,409,425,429,500,502,503,504,529];
+    if !r.retry_statuses.is_null() && r.n_statuses > 0 {
+        // SAFETY: caller provided pointer/len.
+        let sl = unsafe { std::slice::from_raw_parts(r.retry_statuses, r.n_statuses) };
+        retry_on = sl.to_vec();
+    }
+    crate::retry::Policy { attempts, backoff_base_ms: base_delay_ms, backoff_cap_ms: max_delay_ms, budget_ms, jitter: r.jitter != 0, retry_on, ping_interval_ms }
+}
+
+fn sleep_with_pings(ms: u64, ping_interval_ms: u64, ping_to: *mut KkReqHandle) -> bool {
+    let mut left = ms;
+    while left > 0 {
+        let slice = std::cmp::min(left, ping_interval_ms.max(1));
+        std::thread::sleep(std::time::Duration::from_millis(slice));
+        if !ping_to.is_null() {
+            // SAFETY: ping_to is a valid KkReqHandle pointer provided by caller.
+            let rc = unsafe { req_stream_ping_ptr(ping_to) };
+            if rc != KK_OK { return false; }
+        }
+        left -= slice;
+    }
+    true
+}
+
+fn resp_retry_delay_ms(resp: &crate::client::Response, pol: &crate::retry::Policy, attempt: u32) -> u64 {
+    let mut delay_ms = crate::retry::backoff_delay_ms(pol, attempt);
+    if let Some((_, v)) = (0..resp.header_count()).filter_map(|i| resp.header(i)).find(|(k, _)| k.eq_ignore_ascii_case("retry-after")) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
+        if let Some(secs) = crate::retry::parse_retry_after(v, now) {
+            if secs > 0.0 { delay_ms = std::cmp::max(delay_ms, (secs * 1000.0) as u64); }
+        }
+    }
+    delay_ms
+}
+
+fn make_resp(resp: crate::client::Response) -> *mut KkResp {
+    Box::into_raw(Box::new(KkResp { inner: resp, last_line: Vec::new(), last_event_name: String::new(), last_event_data: String::new(), last_event_id: String::new() }))
+}
+
 /// # Safety
 /// pointers must be valid.
 #[no_mangle]
 pub unsafe extern "C" fn kk_http_send(
-    c: *mut KkClient,
-    req: *const KkHttpReq,
-    _retry: *const std::ffi::c_void,
-    _ping_to: *mut std::ffi::c_void,
-    out: *mut *mut KkResp,
-    attempts: *mut u32,
+    c: *mut KkClient, req: *const KkHttpReq, retry: *const KkRetry, ping_to: *mut KkReqHandle,
+    out: *mut *mut KkResp, attempts_out: *mut u32,
 ) -> i32 {
     // SAFETY: raw pointers are checked for null; access follows the C ABI contract.
     guard(|| unsafe {
@@ -87,18 +143,47 @@ pub unsafe extern "C" fn kk_http_send(
             for h in hs { headers.push((kkstr_to_string(h.name), kkstr_to_string(h.value))); }
         }
         let body = if r.body.is_null() || r.body_len == 0 { Vec::new() } else { std::slice::from_raw_parts(r.body, r.body_len).to_vec() };
-        let request = crate::client::Request { method, url, headers, body, timeout_ms: r.timeout_ms };
-        match (*c).inner.send(request) {
-            Ok(resp) => {
-                if !attempts.is_null() { *attempts = 1; }
-                *out = Box::into_raw(Box::new(KkResp { inner: resp, last_line: Vec::new(), last_event_name: String::new(), last_event_data: String::new(), last_event_id: String::new() }));
-                KK_OK
-            }
-            Err((msg, code)) => {
-                set_last_error(msg);
-                code
+        let pol = parse_retry_policy(retry);
+        let start = std::time::Instant::now();
+        let mut used: u32 = 0;
+        let mut last_err: Option<(String, i32)> = None;
+        for attempt in 0..pol.attempts {
+            used = attempt + 1;
+            let request = crate::client::Request { method: method.clone(), url: url.clone(), headers: headers.clone(), body: body.clone(), timeout_ms: r.timeout_ms };
+            match (*c).inner.send(request) {
+                Ok(mut resp) => {
+                    let status = resp.status();
+                    let retryable = pol.retry_on.iter().any(|s| *s == status);
+                    let has_more = attempt + 1 < pol.attempts;
+                    if retryable && has_more {
+                        let delay_ms = resp_retry_delay_ms(&resp, &pol, attempt);
+                        let elapsed = start.elapsed().as_millis() as u64;
+                        if elapsed >= pol.budget_ms as u64 || elapsed + delay_ms > pol.budget_ms as u64 {
+                            if !attempts_out.is_null() { *attempts_out = used; }
+                            *out = make_resp(resp); return KK_OK;
+                        }
+                        let mut drain = [0u8; 8192];
+                        loop { match resp.read(&mut drain) { Ok(0) => break, Ok(_) => continue, Err(_) => break } }
+                        if !sleep_with_pings(delay_ms, pol.ping_interval_ms as u64, ping_to) { set_last_error("client closed during retry wait"); if !attempts_out.is_null() { *attempts_out = used; } return KK_ECLOSED; }
+                        continue;
+                    }
+                    if !attempts_out.is_null() { *attempts_out = used; }
+                    *out = make_resp(resp); return KK_OK;
+                }
+                Err((msg, code)) => {
+                    last_err = Some((msg, code));
+                    let retryable = matches!(code, -6..=-3) && attempt + 1 < pol.attempts;
+                    if !retryable { break; }
+                    let delay_ms = crate::retry::backoff_delay_ms(&pol, attempt);
+                    let elapsed = start.elapsed().as_millis() as u64;
+                    if elapsed >= pol.budget_ms as u64 || elapsed + delay_ms > pol.budget_ms as u64 { break; }
+                    if !sleep_with_pings(delay_ms, pol.ping_interval_ms as u64, ping_to) { set_last_error("client closed during retry wait"); if !attempts_out.is_null() { *attempts_out = used; } return KK_ECLOSED; }
+                }
             }
         }
+        if !attempts_out.is_null() { *attempts_out = used; }
+        if let Some((msg, code)) = last_err { set_last_error(msg); return code; }
+        -3
     })
 }
 

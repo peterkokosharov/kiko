@@ -9,6 +9,19 @@ from ._ffi import (
     _KkStr, _KkHeader, _decode_kk_str, KernelError,
 )
 
+class _KkRetry(ctypes.Structure):
+    _fields_ = [
+        ("attempts", ctypes.c_uint32),
+        ("base_delay_ms", ctypes.c_uint32),
+        ("max_delay_ms", ctypes.c_uint32),
+        ("budget_ms", ctypes.c_uint32),
+        ("retry_statuses", ctypes.POINTER(ctypes.c_uint16)),
+        ("n_statuses", ctypes.c_size_t),
+        ("jitter", ctypes.c_uint8),
+        ("ping_interval_ms", ctypes.c_uint32),
+    ]
+
+
 class _KkClientOpts(ctypes.Structure):
     _fields_ = [
         ("connect_timeout_ms", ctypes.c_uint32),
@@ -105,7 +118,7 @@ class Client:
         self._lib = lib
         self._h = ctypes.c_void_p(handle)
 
-    def send(self, method: str, url: str, headers: list[tuple[str,str]] | None = None, body: bytes | str = b"", timeout_ms: int = 60000) -> Response:
+    def send(self, method: str, url: str, headers: list[tuple[str,str]] | None = None, body: bytes | str = b"", timeout_ms: int = 60000, retry=None, ping_to=None) -> Response:
         if isinstance(body, str): body = body.encode('utf-8')
         hdrs = headers or []
         arr = (_KkHeader * len(hdrs))()
@@ -127,8 +140,34 @@ class Client:
         req.body=ctypes.cast(body_buf, ctypes.c_void_p) if body_buf else ctypes.c_void_p(0)
         req.body_len=len(body)
         req.timeout_ms=int(timeout_ms)
+        retry_ptr = ctypes.c_void_p(0)
+        retry_obj = None
+        status_arr = None
+        if retry:
+            retry_obj = _KkRetry()
+            retry_obj.attempts = int(retry.get('attempts', 0))
+            retry_obj.base_delay_ms = int(retry.get('base_delay_ms', 0))
+            retry_obj.max_delay_ms = int(retry.get('max_delay_ms', 0))
+            retry_obj.budget_ms = int(retry.get('budget_ms', 0))
+            statuses = retry.get('retry_statuses')
+            if statuses:
+                status_arr = (ctypes.c_uint16 * len(statuses))(*[int(x) for x in statuses])
+                retry_obj.retry_statuses = ctypes.cast(status_arr, ctypes.POINTER(ctypes.c_uint16))
+                retry_obj.n_statuses = len(statuses)
+            else:
+                retry_obj.retry_statuses = ctypes.POINTER(ctypes.c_uint16)()
+                retry_obj.n_statuses = 0
+            retry_obj.jitter = 1 if retry.get('jitter', True) else 0
+            retry_obj.ping_interval_ms = int(retry.get('ping_interval_ms', 0))
+            retry_ptr = ctypes.cast(ctypes.pointer(retry_obj), ctypes.c_void_p)
+        ping_ptr = ctypes.c_void_p(0)
+        if ping_to is not None:
+            h = getattr(ping_to, '_h', None)
+            if h is not None:
+                ping_ptr = h if isinstance(h, ctypes.c_void_p) else ctypes.c_void_p(h)
         out = ctypes.c_void_p(); attempts = ctypes.c_uint32(0)
-        rc = int(self._lib.kk_http_send(self._h, ctypes.byref(req), ctypes.c_void_p(0), ctypes.c_void_p(0), ctypes.byref(out), ctypes.byref(attempts)))
+        rc = int(self._lib.kk_http_send(self._h, ctypes.byref(req), retry_ptr, ping_ptr, ctypes.byref(out), ctypes.byref(attempts)))
+        self.last_attempts = int(attempts.value)
         if rc != KK_OK:
             # fetch last error
             needed=ctypes.c_size_t(0); self._lib.kk_last_error(None,0,ctypes.byref(needed))

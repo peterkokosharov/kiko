@@ -18,3 +18,4 @@ S07 | upstream HTTP client via libcurl, kk_client/resp ffi, python Client/Respon
 S08 | resp next_line/next_event in rust+ffi, basic client streaming plumbing | streaming upstream parsing for gateway | convict-gate S08: GREEN (section enforcement starts at S10)
 S11 | tokens estimate_text/messages + ffi + python wrapper + golden/curl tests | fallback token counting for gateway | convict-gate S11: GREEN
 S09 | client pool (keep-alive, max_idle, idle_ttl) + connect/timeout plumbing + pool tests | steady upstream connections and bounded memory | convict-gate S09: GREEN
+S10 | retry policy/backoff/Retry-After + kk_http_send retry/attempts + python retry opts + tests | reliable upstream retries for gateway | convict-gate S10: GREEN

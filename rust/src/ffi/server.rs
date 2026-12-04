@@ -417,3 +417,13 @@ pub unsafe extern "C" fn kk_req_stream_end(req: *mut KkReqHandle) -> i32 {
         }
     })
 }
+
+pub(crate) unsafe fn req_stream_ping_ptr(h: *mut KkReqHandle) -> i32 {
+    if h.is_null() { return KK_EINVAL; }
+    // SAFETY: caller ensures pointer validity.
+    let req = unsafe { &mut *h };
+    match req.inner.stream_ping() {
+        Ok(()) => KK_OK,
+        Err(_) => KK_ECLOSED,
+    }
+}
