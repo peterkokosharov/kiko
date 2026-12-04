@@ -341,6 +341,11 @@ T(test_http1_parse) {
     ASSERT_EQ_INT(kiko_http1_parse_content_length("123", &cl), 0);
     ASSERT_EQ_INT((int)cl, 123);
     ASSERT_EQ_INT(kiko_http1_parse_content_length("x", &cl), -1);
+    {
+        unsigned long long u = 0;
+        ASSERT_EQ_INT(kiko_http1_parse_u64("42", &u), 0);
+        ASSERT(u == 42ULL);
+    }
     ASSERT_EQ_INT(kiko_http1_parse_request_line("POST /v1/chat/completions HTTP/1.1", method, sizeof(method), path, sizeof(path)), 0);
     ASSERT(strcmp(method, "POST") == 0);
     ASSERT(strcmp(path, "/v1/chat/completions") == 0);

@@ -147,3 +147,18 @@ int kiko_http1_format_response(kiko_buf *out, int status, const char *reason,
     }
     return 0;
 }
+
+int kiko_http1_parse_u64(const char *value, unsigned long long *out)
+{
+    char *end = NULL;
+    unsigned long long v;
+    if (!value || !out) return -1;
+    while (*value == ' ' || *value == '\t') value++;
+    if (*value < '0' || *value > '9') return -1;
+    v = strtoull(value, &end, 10);
+    if (end == value) return -1;
+    while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') end++;
+    if (*end != '\0') return -1;
+    *out = v;
+    return 0;
+}

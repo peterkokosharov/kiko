@@ -36,4 +36,7 @@ int kiko_http1_parse_url(const char *url, char *scheme, size_t scheme_cap,
 int kiko_http1_format_response(kiko_buf *out, int status, const char *reason,
                                const char *content_type, const void *body, size_t body_len);
 
+/* Parse unsigned integer from text (decimal). Returns 0 on success. */
+int kiko_http1_parse_u64(const char *value, unsigned long long *out);
+
 #endif
