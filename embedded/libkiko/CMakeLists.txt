@@ -11,6 +11,12 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Debug)
 endif()
 
+find_package(PkgConfig QUIET)
+set(KIKO_HAVE_JSONC OFF)
+if(PKG_CONFIG_FOUND)
+  pkg_check_modules(JSONC QUIET json-c)
+endif()
+
 add_library(kiko
   src/buf.c
   src/str.c
@@ -21,6 +27,16 @@ add_library(kiko
   src/retry.c
   src/log.c
 )
+
+if(JSONC_FOUND)
+  target_sources(kiko PRIVATE src/json.c)
+  target_include_directories(kiko PRIVATE ${JSONC_INCLUDE_DIRS})
+  target_link_libraries(kiko PUBLIC ${JSONC_LINK_LIBRARIES})
+  target_compile_definitions(kiko PUBLIC KIKO_HAVE_JSONC=1)
+  set(KIKO_HAVE_JSONC ON)
+else()
+  message(STATUS "json-c not found; building without JSON module")
+endif()
 
 target_include_directories(kiko PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/include

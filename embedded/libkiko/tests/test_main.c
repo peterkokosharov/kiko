@@ -16,6 +16,7 @@
 #include "kiko/keystore.h"
 #include "kiko/retry.h"
 #include "kiko/log.h"
+#include "kiko/json.h"
 #include <stdlib.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -265,6 +266,28 @@ T(test_log_level) {
     kiko_log_set_level(old);
 }
 
+#ifdef KIKO_HAVE_JSONC
+T(test_json_roundtrip) {
+    const char *js = "{\"a\":1,\"b\":\"x\"}";
+    kiko_json *v = kiko_json_loads(js, strlen(js), 1024, 16);
+    kiko_buf out;
+    ASSERT(v != NULL);
+    kiko_buf_init(&out, 1024);
+    ASSERT_EQ_INT(kiko_json_dumps(v, &out), 0);
+    ASSERT(strstr(out.data, "\"a\":1") != NULL);
+    ASSERT(strstr(out.data, "\"b\":\"x\"") != NULL);
+    kiko_buf_free(&out);
+    kiko_json_free(v);
+}
+
+T(test_json_rejects_trailing) {
+    const char *js = "{\"a\":1} trailing";
+    kiko_json *v = kiko_json_loads(js, strlen(js), 1024, 16);
+    ASSERT(v == NULL);
+}
+#endif
+
+
 
 
 
@@ -295,6 +318,10 @@ int main(void)
     RUN(test_retry_delay);
     RUN(test_retry_should_retry);
     RUN(test_log_level);
+#ifdef KIKO_HAVE_JSONC
+    RUN(test_json_roundtrip);
+    RUN(test_json_rejects_trailing);
+#endif
     if (g_fail) {
         fprintf(stderr, "%d test(s) failed\n", g_fail);
         return 1;
