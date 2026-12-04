@@ -9,5 +9,6 @@ check and error mapping in one place so the rest of the app does not touch raw C
 """
 
 from ._ffi import ClientGone, KernelError, ServerStopped, load
+from ._sse import SseEvent, SseParser, sse_encode
 
-__all__ = ["ClientGone", "KernelError", "ServerStopped", "load"]
+__all__ = ["ClientGone", "KernelError", "ServerStopped", "SseEvent", "SseParser", "load", "sse_encode"]

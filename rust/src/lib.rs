@@ -14,6 +14,8 @@ pub mod events;
 pub mod ffi;
 /// HTTP server used by the gateway.
 pub mod server;
+/// SSE encode/parser.
+pub mod sse;
 
 /// The crate version; also returned by `kk_version()` and sent upstream as `User-Agent: kiko-kernel/<VERSION>`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

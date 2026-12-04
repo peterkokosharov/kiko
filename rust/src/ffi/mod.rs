@@ -230,6 +230,7 @@ pub extern "C" fn kk_selftest(mode: i32) -> i32 {
 }
 
 include!("server.rs");
+include!("sse.rs");
 
 #[cfg(test)]
 mod tests {
