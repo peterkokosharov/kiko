@@ -81,3 +81,57 @@ int kiko_http1_parse_request_line(const char *line, char *method, size_t method_
     memcpy(path, sp1 + 1, plen); path[plen] = '\0';
     return 0;
 }
+
+int kiko_http1_parse_url(const char *url, char *scheme, size_t scheme_cap,
+                         char *host, size_t host_cap, int *port,
+                         char *path, size_t path_cap)
+{
+    const char *p, *hostp, *slash, *colon;
+    size_t hlen;
+    int default_port;
+
+    if (!url || !scheme || !host || !port || !path) return -1;
+    if (strncmp(url, "https://", 8) == 0) { default_port = 443; p = url + 8; }
+    else if (strncmp(url, "http://", 7) == 0) { default_port = 80; p = url + 7; }
+    else return -1;
+
+    slash = strchr(p, '/');
+    hostp = p;
+    if (slash) hlen = (size_t)(slash - p);
+    else hlen = strlen(p);
+    if (hlen == 0) return -1;
+
+    colon = memchr(hostp, ':', hlen);
+    if (colon) {
+        char *end = NULL;
+        long prt;
+        size_t host_only = (size_t)(colon - hostp);
+        if (host_only == 0) return -1;
+        prt = strtol(colon + 1, &end, 10);
+        if (end != hostp + hlen || prt <= 0 || prt > 65535) return -1;
+        *port = (int)prt;
+        hlen = host_only;
+    } else {
+        *port = default_port;
+    }
+
+    if (strncmp(url, "https://", 8) == 0) {
+        if (scheme_cap < 6) return -1;
+        strcpy(scheme, "https");
+    } else {
+        if (scheme_cap < 5) return -1;
+        strcpy(scheme, "http");
+    }
+    if (hlen + 1 > host_cap) return -1;
+    memcpy(host, hostp, hlen); host[hlen] = '\0';
+
+    if (!slash || slash[0] == '\0') {
+        if (path_cap < 2) return -1;
+        strcpy(path, "/");
+    } else {
+        size_t plen = strlen(slash);
+        if (plen + 1 > path_cap) return -1;
+        memcpy(path, slash, plen + 1);
+    }
+    return 0;
+}

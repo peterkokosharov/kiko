@@ -25,4 +25,10 @@ int kiko_http1_parse_content_length(const char *value, size_t *out);
  * Returns 0 on success, -1 on invalid/truncation. */
 int kiko_http1_parse_request_line(const char *line, char *method, size_t method_cap, char *path, size_t path_cap);
 
+/* Parse http(s) URL into parts. path gets "/" when absent.
+ * Returns 0 on success, -1 on invalid/truncation. */
+int kiko_http1_parse_url(const char *url, char *scheme, size_t scheme_cap,
+                         char *host, size_t host_cap, int *port,
+                         char *path, size_t path_cap);
+
 #endif

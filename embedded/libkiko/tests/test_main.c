@@ -292,7 +292,8 @@ T(test_log_level) {
 T(test_http1_parse) {
     char h1[] = "Content-Type: text/event-stream\r\n";
     char h2[] = "Retry-After: 12";
-    char method[16], path[64];
+    char method[16], path[64], scheme[8], host[64], urlpath[64];
+    int port = 0;
     size_t cl = 0;
     ASSERT_EQ_INT(kiko_http1_parse_status_code("HTTP/1.1 200 OK"), 200);
     ASSERT_EQ_INT(kiko_http1_parse_status_code("HTTP/1.0 429 Too Many Requests"), 429);
@@ -306,6 +307,11 @@ T(test_http1_parse) {
     ASSERT_EQ_INT(kiko_http1_parse_request_line("POST /v1/chat/completions HTTP/1.1", method, sizeof(method), path, sizeof(path)), 0);
     ASSERT(strcmp(method, "POST") == 0);
     ASSERT(strcmp(path, "/v1/chat/completions") == 0);
+    ASSERT_EQ_INT(kiko_http1_parse_url("https://api.example.com:8443/v1?x=1", scheme, sizeof(scheme), host, sizeof(host), &port, urlpath, sizeof(urlpath)), 0);
+    ASSERT(strcmp(scheme, "https") == 0);
+    ASSERT(strcmp(host, "api.example.com") == 0);
+    ASSERT_EQ_INT(port, 8443);
+    ASSERT(strcmp(urlpath, "/v1?x=1") == 0);
 }
 
 
