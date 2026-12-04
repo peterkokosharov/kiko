@@ -64,3 +64,84 @@ void kiko_json_free(kiko_json *v)
     if (v->obj) json_object_put(v->obj);
     free(v);
 }
+
+static kiko_json *wrap(struct json_object *obj)
+{
+    kiko_json *v;
+    if (!obj) return NULL;
+    v = (kiko_json *)malloc(sizeof(*v));
+    if (!v) return NULL;
+    v->obj = json_object_get(obj);
+    return v;
+}
+
+static struct json_object *field(const kiko_json *obj, const char *key)
+{
+    struct json_object *val = NULL;
+    if (!obj || !obj->obj || !key) return NULL;
+    if (!json_object_is_type(obj->obj, json_type_object)) return NULL;
+    if (!json_object_object_get_ex(obj->obj, key, &val)) return NULL;
+    return val;
+}
+
+const char *kiko_json_get_string(const kiko_json *obj, const char *key)
+{
+    struct json_object *v = field(obj, key);
+    if (!v || !json_object_is_type(v, json_type_string)) return NULL;
+    return json_object_get_string(v);
+}
+
+int kiko_json_get_int64(const kiko_json *obj, const char *key, long long *out)
+{
+    struct json_object *v = field(obj, key);
+    if (!v || !json_object_is_type(v, json_type_int) || !out) return -1;
+    *out = (long long)json_object_get_int64(v);
+    return 0;
+}
+
+int kiko_json_get_bool(const kiko_json *obj, const char *key, int *out)
+{
+    struct json_object *v = field(obj, key);
+    if (!v || !json_object_is_type(v, json_type_boolean) || !out) return -1;
+    *out = json_object_get_boolean(v) ? 1 : 0;
+    return 0;
+}
+
+kiko_json *kiko_json_get_object(const kiko_json *obj, const char *key)
+{
+    struct json_object *v = field(obj, key);
+    if (!v || !json_object_is_type(v, json_type_object)) return NULL;
+    return wrap(v);
+}
+
+kiko_json *kiko_json_get_array(const kiko_json *obj, const char *key)
+{
+    struct json_object *v = field(obj, key);
+    if (!v || !json_object_is_type(v, json_type_array)) return NULL;
+    return wrap(v);
+}
+
+size_t kiko_json_array_len(const kiko_json *arr)
+{
+    if (!arr || !arr->obj || !json_object_is_type(arr->obj, json_type_array)) return 0;
+    return (size_t)json_object_array_length(arr->obj);
+}
+
+kiko_json *kiko_json_array_get(const kiko_json *arr, size_t idx)
+{
+    struct json_object *v;
+    if (!arr || !arr->obj || !json_object_is_type(arr->obj, json_type_array)) return NULL;
+    v = json_object_array_get_idx(arr->obj, (size_t)idx);
+    if (!v) return NULL;
+    return wrap(v);
+}
+
+int kiko_json_is_object(const kiko_json *v)
+{
+    return (v && v->obj && json_object_is_type(v->obj, json_type_object)) ? 1 : 0;
+}
+
+int kiko_json_is_array(const kiko_json *v)
+{
+    return (v && v->obj && json_object_is_type(v->obj, json_type_array)) ? 1 : 0;
+}

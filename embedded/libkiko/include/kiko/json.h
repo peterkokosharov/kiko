@@ -18,6 +18,17 @@ kiko_json *kiko_json_loads(const char *text, size_t len, size_t max_bytes, int m
 /* Serialize to compact JSON into out. Returns 0 on success, -1 on error. */
 int kiko_json_dumps(const kiko_json *v, kiko_buf *out);
 
+/* Object helpers. Return NULL/0 on missing or type mismatch. */
+const char *kiko_json_get_string(const kiko_json *obj, const char *key);
+int kiko_json_get_int64(const kiko_json *obj, const char *key, long long *out);
+int kiko_json_get_bool(const kiko_json *obj, const char *key, int *out);
+kiko_json *kiko_json_get_object(const kiko_json *obj, const char *key);
+kiko_json *kiko_json_get_array(const kiko_json *obj, const char *key);
+size_t kiko_json_array_len(const kiko_json *arr);
+kiko_json *kiko_json_array_get(const kiko_json *arr, size_t idx);
+int kiko_json_is_object(const kiko_json *v);
+int kiko_json_is_array(const kiko_json *v);
+
 void kiko_json_free(kiko_json *v);
 
 #endif

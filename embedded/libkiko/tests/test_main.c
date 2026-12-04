@@ -285,6 +285,32 @@ T(test_json_rejects_trailing) {
     kiko_json *v = kiko_json_loads(js, strlen(js), 1024, 16);
     ASSERT(v == NULL);
 }
+
+T(test_json_getters) {
+    const char *js = "{\"s\":\"hi\",\"n\":7,\"b\":true,\"o\":{\"k\":\"v\"},\"a\":[1,2]}";
+    kiko_json *v = kiko_json_loads(js, strlen(js), 4096, 16);
+    long long n = 0;
+    int b = 0;
+    kiko_json *o; kiko_json *a; kiko_json *it;
+    ASSERT(v != NULL);
+    ASSERT(kiko_json_get_string(v, "s") && strcmp(kiko_json_get_string(v, "s"), "hi") == 0);
+    ASSERT_EQ_INT(kiko_json_get_int64(v, "n", &n), 0);
+    ASSERT_EQ_INT((int)n, 7);
+    ASSERT_EQ_INT(kiko_json_get_bool(v, "b", &b), 0);
+    ASSERT_EQ_INT(b, 1);
+    o = kiko_json_get_object(v, "o");
+    ASSERT(o && kiko_json_is_object(o));
+    ASSERT(strcmp(kiko_json_get_string(o, "k"), "v") == 0);
+    a = kiko_json_get_array(v, "a");
+    ASSERT(a && kiko_json_is_array(a));
+    ASSERT_EQ_INT((int)kiko_json_array_len(a), 2);
+    it = kiko_json_array_get(a, 0);
+    ASSERT(it != NULL);
+    kiko_json_free(it);
+    kiko_json_free(a);
+    kiko_json_free(o);
+    kiko_json_free(v);
+}
 #endif
 
 
@@ -321,6 +347,7 @@ int main(void)
 #ifdef KIKO_HAVE_JSONC
     RUN(test_json_roundtrip);
     RUN(test_json_rejects_trailing);
+    RUN(test_json_getters);
 #endif
     if (g_fail) {
         fprintf(stderr, "%d test(s) failed\n", g_fail);
