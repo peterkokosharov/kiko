@@ -154,6 +154,13 @@ impl Request {
         self.answered
     }
 
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+
     pub fn is_streaming(&self) -> bool {
         self.streaming
     }
@@ -166,6 +173,71 @@ impl Request {
             }
             self.stream.take();
         }
+    }
+
+    pub fn ws_accept(&mut self) -> std::io::Result<TcpStream> {
+        let key = self
+            .header("sec-websocket-key")
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let version = self
+            .header("sec-websocket-version")
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let upgrade = self.header("upgrade").unwrap_or("").to_ascii_lowercase();
+        let conn = self.header("connection").unwrap_or("").to_ascii_lowercase();
+        let s = self
+            .stream
+            .as_mut()
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotConnected, "no stream"))?;
+        if key.is_empty() || !upgrade.contains("websocket") || !conn.contains("upgrade") {
+            let resp = b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 21\r\nConnection: close\r\n\r\nbad websocket upgrade";
+            let _ = s.write_all(resp);
+            let _ = s.flush();
+            self.answered = true;
+            self.keep_alive = false;
+            if let Some(done) = self.done.take() {
+                let _ = done.send(ConnAction::Close);
+            }
+            self.stream.take();
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "bad websocket upgrade",
+            ));
+        }
+        if version != "13" {
+            let resp = b"HTTP/1.1 426 Upgrade Required\r\nContent-Type: text/plain\r\nContent-Length: 16\r\nConnection: close\r\nSec-WebSocket-Version: 13\r\n\r\nupgrade required";
+            let _ = s.write_all(resp);
+            let _ = s.flush();
+            self.answered = true;
+            self.keep_alive = false;
+            if let Some(done) = self.done.take() {
+                let _ = done.send(ConnAction::Close);
+            }
+            self.stream.take();
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "bad websocket version",
+            ));
+        }
+        let accept = crate::ws::Ws::accept_key(&key);
+        let resp = format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n");
+        s.write_all(resp.as_bytes())?;
+        s.flush()?;
+        self.answered = true;
+        self.streaming = false;
+        self.keep_alive = false;
+        let stream = self
+            .stream
+            .take()
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotConnected, "no stream"))?;
+        Ok(stream)
+    }
+
+    pub fn take_done_for_ws(&mut self) -> Option<mpsc::Sender<ConnAction>> {
+        self.done.take()
     }
 
     pub fn begin_stream(

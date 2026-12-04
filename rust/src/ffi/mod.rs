@@ -233,6 +233,7 @@ include!("server.rs");
 include!("sse.rs");
 include!("client.rs");
 include!("tokens.rs");
+include!("ws.rs");
 
 #[cfg(test)]
 mod tests {

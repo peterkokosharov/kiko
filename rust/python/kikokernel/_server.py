@@ -9,9 +9,12 @@ import ctypes
 import json
 
 from ._ffi import (
-    KK_OK, KK_TIMEOUT, KK_EOF, KK_ECLOSED, KK_ESMALL,
+    KK_OK, KK_TIMEOUT, KK_EOF, KK_ECLOSED, KK_ESMALL, KK_MORE,
     _KkStr, _KkReqInfo, _KkHeader, _KkServerStats, _decode_kk_str, KernelError, ClientGone,
 )
+
+class _KkWsOpts(ctypes.Structure):
+    _fields_ = [("max_frame", ctypes.c_uint32), ("max_message", ctypes.c_uint32)]
 
 class Request:
     def __init__(self, lib: ctypes.CDLL, handle: int):
@@ -124,6 +127,28 @@ class Request:
         return _S()
 
 
+    def websocket(self, max_frame: int = 0, max_message: int = 0):
+        lib = self._lib
+        lib.kk_req_ws_accept.argtypes = [ctypes.c_void_p, ctypes.POINTER(_KkWsOpts), ctypes.POINTER(ctypes.c_void_p)]
+        lib.kk_req_ws_accept.restype = ctypes.c_int
+        lib.kk_ws_recv.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.POINTER(ctypes.c_int32), ctypes.POINTER(_KkStr)]
+        lib.kk_ws_recv.restype = ctypes.c_int
+        lib.kk_ws_send.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.c_void_p, ctypes.c_size_t]
+        lib.kk_ws_send.restype = ctypes.c_int
+        lib.kk_ws_close.argtypes = [ctypes.c_void_p, ctypes.c_uint16, _KkStr]
+        lib.kk_ws_close.restype = ctypes.c_int
+        lib.kk_ws_free.argtypes = [ctypes.c_void_p]
+        lib.kk_ws_free.restype = None
+        opts = _KkWsOpts(max_frame=int(max_frame), max_message=int(max_message))
+        out = ctypes.c_void_p()
+        rc = int(lib.kk_req_ws_accept(self._h, ctypes.byref(opts), ctypes.byref(out)))
+        if rc != KK_OK:
+            self._h = None
+            self._raise(rc)
+        self._h = None
+        self._freed = True
+        return WebSocket(lib, out.value)
+
     def free(self) -> None:
         if not self._freed and self._h:
             self._lib.kk_req_free(self._h)
@@ -180,8 +205,77 @@ class Server:
             "rejected": int(st.rejected),
         }
 
+    def websocket(self, max_frame: int = 0, max_message: int = 0):
+        lib = self._lib
+        lib.kk_req_ws_accept.argtypes = [ctypes.c_void_p, ctypes.POINTER(_KkWsOpts), ctypes.POINTER(ctypes.c_void_p)]
+        lib.kk_req_ws_accept.restype = ctypes.c_int
+        lib.kk_ws_recv.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.POINTER(ctypes.c_int32), ctypes.POINTER(_KkStr)]
+        lib.kk_ws_recv.restype = ctypes.c_int
+        lib.kk_ws_send.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.c_void_p, ctypes.c_size_t]
+        lib.kk_ws_send.restype = ctypes.c_int
+        lib.kk_ws_close.argtypes = [ctypes.c_void_p, ctypes.c_uint16, _KkStr]
+        lib.kk_ws_close.restype = ctypes.c_int
+        lib.kk_ws_free.argtypes = [ctypes.c_void_p]
+        lib.kk_ws_free.restype = None
+        opts = _KkWsOpts(max_frame=int(max_frame), max_message=int(max_message))
+        out = ctypes.c_void_p()
+        rc = int(lib.kk_req_ws_accept(self._h, ctypes.byref(opts), ctypes.byref(out)))
+        if rc != KK_OK:
+            self._h = None
+            self._raise(rc)
+        self._h = None
+        self._freed = True
+        return WebSocket(lib, out.value)
+
     def free(self) -> None:
         if self._h:
             self._lib.kk_server_free(self._h)
             self._h = None
 
+
+
+class WebSocket:
+    def __init__(self, lib: ctypes.CDLL, handle: int):
+        self._lib = lib
+        self._h = ctypes.c_void_p(handle)
+
+    def recv(self, timeout_ms: int = 30000):
+        kind = ctypes.c_int32(0)
+        msg = _KkStr()
+        rc = int(self._lib.kk_ws_recv(self._h, int(timeout_ms), ctypes.byref(kind), ctypes.byref(msg)))
+        if rc == KK_EOF:
+            return None
+        if rc == KK_TIMEOUT:
+            return ("timeout", None)
+        if rc != KK_MORE:
+            raise KernelError(rc, "ws_recv")
+        data = ctypes.string_at(msg.ptr, msg.len)
+        return (int(kind.value), data)
+
+    def send_text(self, text: str) -> None:
+        b = text.encode("utf-8")
+        buf = ctypes.create_string_buffer(b, len(b))
+        rc = int(self._lib.kk_ws_send(self._h, 1, ctypes.cast(buf, ctypes.c_void_p), len(b)))
+        if rc != KK_OK:
+            raise KernelError(rc, "ws_send")
+
+    def send_bytes(self, data: bytes) -> None:
+        buf = ctypes.create_string_buffer(data, len(data)) if data else None
+        ptr = ctypes.cast(buf, ctypes.c_void_p) if buf else ctypes.c_void_p(0)
+        rc = int(self._lib.kk_ws_send(self._h, 2, ptr, len(data)))
+        if rc != KK_OK:
+            raise KernelError(rc, "ws_send")
+
+    def close(self, code: int = 1000, reason: str = "") -> None:
+        b = reason.encode("utf-8")
+        rs = _KkStr(ctypes.cast(ctypes.c_char_p(b), ctypes.c_void_p), len(b))
+        self._lib.kk_ws_close(self._h, int(code), rs)
+
+    def free(self) -> None:
+        if self._h:
+            self._lib.kk_ws_free(self._h)
+            self._h = None
+
+    def __del__(self):
+        try: self.free()
+        except Exception: pass

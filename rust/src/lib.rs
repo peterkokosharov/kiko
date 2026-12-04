@@ -22,6 +22,8 @@ pub mod server;
 pub mod sse;
 /// Token estimate fallback.
 pub mod tokens;
+/// WebSocket.
+pub mod ws;
 
 /// The crate version; also returned by `kk_version()` and sent upstream as `User-Agent: kiko-kernel/<VERSION>`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
