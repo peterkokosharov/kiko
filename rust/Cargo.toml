@@ -21,6 +21,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 httparse = "1.9"
+curl = { version = "0.4", default-features = false }
 
 [dev-dependencies]
 

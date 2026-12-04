@@ -14,3 +14,4 @@ S03 | HTTP server (bind/accept/parse/respond), ffi server/request exports, pytho
 S04 | keep-alive loop, connection limits/stats, 413/411/503, http1.0 close, python stats wrapper, S04 tests | harden server behavior for real gateway use | convict-gate S04: GREEN
 S05 | streaming begin/write/ping/end, drain wait in stop, ClientGone/stream() python API, S05 tests | enable SSE-style streaming responses and graceful stop | convict-gate S05: GREEN
 S06 | SSE encode/parser + ffi + python SseParser/sse_encode + golden tests | SSE framing needed for gateway streaming | convict-gate S06: GREEN
+S07 | upstream HTTP client via libcurl, kk_client/resp ffi, python Client/Response, mock tests | basic upstream requests for gateway forwarding | convict-gate S07: GREEN

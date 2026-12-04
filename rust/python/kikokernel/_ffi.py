@@ -293,6 +293,10 @@ class Kernel:
             t.join(timeout=1.0)
         self._pump_thread = None
 
+    def client(self, **kwargs):
+        from ._client import make_client
+        return make_client(self._lib, **kwargs)
+
     def server(self, host: str = "127.0.0.1", port: int = 0, **kwargs):
         from ._server import Server
         opts = _KkServerOpts()

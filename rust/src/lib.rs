@@ -9,6 +9,8 @@
 //! in Python. The only door between the two is the C ABI in `include/kiko_kernel.h`, implemented in `src/ffi/`.
 
 // The ffi module contains the C ABI exports. It is the only module allowed to use unsafe code.
+/// Upstream HTTP client.
+pub mod client;
 /// Event/log queue used by the kernel and polled by Python.
 pub mod events;
 pub mod ffi;
