@@ -65,3 +65,9 @@ int kiko_retry_should_retry_status(int status)
     if (status >= 500 && status <= 599) return 1;
     return 0;
 }
+
+int kiko_retry_budget_exceeded(uint32_t elapsed_ms, uint32_t budget_ms)
+{
+    if (budget_ms == 0) return 0;
+    return elapsed_ms >= budget_ms;
+}

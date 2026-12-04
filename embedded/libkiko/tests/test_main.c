@@ -257,6 +257,8 @@ T(test_retry_should_retry) {
     ASSERT_EQ_INT(kiko_retry_should_retry_status(408), 1);
     ASSERT_EQ_INT(kiko_retry_should_retry_status(400), 0);
     ASSERT_EQ_INT(kiko_retry_should_retry_status(200), 0);
+    ASSERT_EQ_INT(kiko_retry_budget_exceeded(100, 90), 1);
+    ASSERT_EQ_INT(kiko_retry_budget_exceeded(10, 90), 0);
 }
 
 T(test_log_level) {

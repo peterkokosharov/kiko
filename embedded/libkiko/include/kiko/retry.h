@@ -25,4 +25,7 @@ uint32_t kiko_retry_delay_ms(const kiko_retry_policy *p, uint32_t attempt_index)
 /* Return 1 if HTTP status should be retried (408/429/5xx). */
 int kiko_retry_should_retry_status(int status);
 
+/* Return 1 if elapsed_ms exceeds or equals budget_ms. */
+int kiko_retry_budget_exceeded(uint32_t elapsed_ms, uint32_t budget_ms);
+
 #endif
