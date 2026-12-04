@@ -10,6 +10,7 @@
 #include "kiko/buf.h"
 #include "kiko/str.h"
 #include "kiko/sse.h"
+#include "kiko/tokens.h"
 
 static int g_fail = 0;
 
@@ -100,6 +101,14 @@ T(test_sse_ping) {
     kiko_buf_free(&b);
 }
 
+T(test_tokens_estimate) {
+    ASSERT_EQ_INT(kiko_tokens_estimate_text("", 0), 0);
+    ASSERT_EQ_INT(kiko_tokens_estimate_text("a", 1), 1);
+    ASSERT_EQ_INT(kiko_tokens_estimate_text("abcd", 4), 1);
+    ASSERT_EQ_INT(kiko_tokens_estimate_text("abcde", 5), 2);
+}
+
+
 
 int main(void)
 {
@@ -111,6 +120,7 @@ int main(void)
     RUN(test_buf_printf_cap);
     RUN(test_sse_encode_basic);
     RUN(test_sse_ping);
+    RUN(test_tokens_estimate);
     if (g_fail) {
         fprintf(stderr, "%d test(s) failed\n", g_fail);
         return 1;

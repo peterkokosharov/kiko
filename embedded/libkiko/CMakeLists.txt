@@ -15,6 +15,7 @@ add_library(kiko
   src/buf.c
   src/str.c
   src/sse.c
+  src/tokens.c
 )
 
 target_include_directories(kiko PUBLIC
