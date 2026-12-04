@@ -329,6 +329,11 @@ T(test_http1_parse) {
     ASSERT(strcmp(host, "api.example.com") == 0);
     ASSERT_EQ_INT(port, 8443);
     ASSERT(strcmp(urlpath, "/v1?x=1") == 0);
+    ASSERT_EQ_INT(kiko_http1_parse_url("http://localhost", scheme, sizeof(scheme), host, sizeof(host), &port, urlpath, sizeof(urlpath)), 0);
+    ASSERT(strcmp(scheme, "http") == 0);
+    ASSERT(strcmp(host, "localhost") == 0);
+    ASSERT_EQ_INT(port, 80);
+    ASSERT(strcmp(urlpath, "/") == 0);
 }
 
 
