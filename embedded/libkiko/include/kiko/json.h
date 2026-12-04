@@ -29,6 +29,9 @@ kiko_json *kiko_json_array_get(const kiko_json *arr, size_t idx);
 int kiko_json_is_object(const kiko_json *v);
 int kiko_json_is_array(const kiko_json *v);
 
+/* Rough token estimate by walking strings in JSON and summing bytes/4. */
+unsigned long long kiko_json_estimate_tokens(const kiko_json *v);
+
 void kiko_json_free(kiko_json *v);
 
 #endif

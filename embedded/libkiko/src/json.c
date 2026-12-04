@@ -145,3 +145,44 @@ int kiko_json_is_array(const kiko_json *v)
 {
     return (v && v->obj && json_object_is_type(v->obj, json_type_array)) ? 1 : 0;
 }
+
+static unsigned long long est_str(const char *s)
+{
+    size_t n = s ? strlen(s) : 0;
+    if (n == 0) return 0;
+    return (unsigned long long)((n + 3) / 4);
+}
+
+static unsigned long long est_obj(struct json_object *obj)
+{
+    unsigned long long total = 0;
+    enum json_type t;
+    if (!obj) return 0;
+    t = json_object_get_type(obj);
+    switch (t) {
+    case json_type_string:
+        total += est_str(json_object_get_string(obj));
+        break;
+    case json_type_object: {
+        json_object_object_foreach(obj, key, val) {
+            (void)key;
+            total += est_obj(val);
+        }
+        break;
+    }
+    case json_type_array: {
+        size_t i, n = (size_t)json_object_array_length(obj);
+        for (i = 0; i < n; i++) total += est_obj(json_object_array_get_idx(obj, i));
+        break;
+    }
+    default:
+        break;
+    }
+    return total;
+}
+
+unsigned long long kiko_json_estimate_tokens(const kiko_json *v)
+{
+    if (!v || !v->obj) return 0;
+    return est_obj(v->obj);
+}

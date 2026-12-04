@@ -313,6 +313,17 @@ T(test_json_getters) {
     kiko_json_free(o);
     kiko_json_free(v);
 }
+
+T(test_json_estimate_tokens) {
+    const char *js = "{\"messages\":[{\"role\":\"user\",\"content\":\"abcd\"}]}";
+    kiko_json *v = kiko_json_loads(js, strlen(js), 4096, 16);
+    unsigned long long t;
+    ASSERT(v != NULL);
+    t = kiko_json_estimate_tokens(v);
+    /* "user"(4->1) + "abcd"(4->1) = 2 */
+    ASSERT(t >= 2);
+    kiko_json_free(v);
+}
 #endif
 
 
@@ -350,6 +361,7 @@ int main(void)
     RUN(test_json_roundtrip);
     RUN(test_json_rejects_trailing);
     RUN(test_json_getters);
+    RUN(test_json_estimate_tokens);
 #endif
     if (g_fail) {
         fprintf(stderr, "%d test(s) failed\n", g_fail);
