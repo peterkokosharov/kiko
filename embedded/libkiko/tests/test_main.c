@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Peter Kokosharov (see LICENSE)
  *
@@ -12,6 +13,11 @@
 #include "kiko/sse.h"
 #include "kiko/tokens.h"
 #include "kiko/posix.h"
+#include "kiko/keystore.h"
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <fcntl.h>
 
 static int g_fail = 0;
 
@@ -132,6 +138,34 @@ T(test_posix_rss) {
     ASSERT(rss > 0);
 }
 
+T(test_keystore_env) {
+    char *v;
+    setenv("KIKO_TEST_SECRET", "abc123", 1);
+    v = kiko_keystore_get_secret("KIKO_TEST_SECRET");
+    ASSERT(v != NULL);
+    ASSERT(strcmp(v, "abc123") == 0);
+    free(v);
+    unsetenv("KIKO_TEST_SECRET");
+}
+
+T(test_keystore_file_mode) {
+    const char *path = "/tmp/kiko_test_secret";
+    int fd = open(path, O_WRONLY|O_CREAT|O_TRUNC, 0600);
+    char *v;
+    ASSERT(fd >= 0);
+    ASSERT(write(fd, "s3cret\n", 7) == 7);
+    close(fd);
+    v = kiko_keystore_get_secret_file(path);
+    ASSERT(v != NULL);
+    ASSERT(strcmp(v, "s3cret") == 0);
+    free(v);
+    chmod(path, 0644);
+    v = kiko_keystore_get_secret_file(path);
+    ASSERT(v == NULL);
+    unlink(path);
+}
+
+
 
 
 
@@ -148,6 +182,8 @@ int main(void)
     RUN(test_sse_parser_basic);
     RUN(test_tokens_estimate);
     RUN(test_posix_rss);
+    RUN(test_keystore_env);
+    RUN(test_keystore_file_mode);
     if (g_fail) {
         fprintf(stderr, "%d test(s) failed\n", g_fail);
         return 1;
