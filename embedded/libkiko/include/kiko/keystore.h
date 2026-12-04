@@ -14,4 +14,10 @@ char *kiko_keystore_get_secret(const char *name);
 /* Read secret from a regular file (mode 0600, not symlink). Returns malloc'd string or NULL. */
 char *kiko_keystore_get_secret_file(const char *path);
 
+/* Lookup secret: env var `name` first, then file <dir>/<name> (0600). Returns malloc'd string or NULL. */
+char *kiko_keystore_get_secret_from(const char *name, const char *dir);
+
+/* Write secret to path with mode 0600 (overwrites). Returns 0 on success, -1 on error. */
+int kiko_keystore_set_secret_file(const char *path, const char *value);
+
 #endif

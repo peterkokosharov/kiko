@@ -187,6 +187,28 @@ T(test_keystore_file_mode) {
     unlink(path);
 }
 
+T(test_keystore_dir_lookup_and_set) {
+    const char *dir = "/tmp/kiko_keys_test";
+    const char *path = "/tmp/kiko_keys_test/MY_KEY";
+    char *v;
+    mkdir(dir, 0700);
+    ASSERT_EQ_INT(kiko_keystore_set_secret_file(path, "topsecret"), 0);
+    v = kiko_keystore_get_secret_from("MY_KEY", dir);
+    ASSERT(v != NULL);
+    ASSERT(strcmp(v, "topsecret") == 0);
+    free(v);
+    unsetenv("MY_KEY");
+    setenv("MY_KEY", "envwins", 1);
+    v = kiko_keystore_get_secret_from("MY_KEY", dir);
+    ASSERT(v != NULL);
+    ASSERT(strcmp(v, "envwins") == 0);
+    free(v);
+    unsetenv("MY_KEY");
+    unlink(path);
+    rmdir(dir);
+}
+
+
 T(test_retry_parse_after) {
     ASSERT(kiko_retry_parse_after_seconds("2") == 2.0);
     ASSERT(kiko_retry_parse_after_seconds(" 1.5 ") == 1.5);
@@ -228,6 +250,7 @@ int main(void)
     RUN(test_posix_rss);
     RUN(test_keystore_env);
     RUN(test_keystore_file_mode);
+    RUN(test_keystore_dir_lookup_and_set);
     RUN(test_retry_parse_after);
     RUN(test_retry_delay);
     if (g_fail) {

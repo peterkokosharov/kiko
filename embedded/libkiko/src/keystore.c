@@ -64,3 +64,43 @@ char *kiko_keystore_get_secret(const char *name)
     if (v && v[0]) return xstrdup(v);
     return NULL;
 }
+
+char *kiko_keystore_get_secret_from(const char *name, const char *dir)
+{
+    char *v;
+    char path[1024];
+    size_t nlen, dlen;
+
+    if (!name || !name[0]) return NULL;
+    v = kiko_keystore_get_secret(name);
+    if (v) return v;
+    if (!dir || !dir[0]) return NULL;
+
+    dlen = strlen(dir);
+    nlen = strlen(name);
+    if (dlen + 1 + nlen + 1 > sizeof(path)) return NULL;
+    memcpy(path, dir, dlen);
+    path[dlen] = '/';
+    memcpy(path + dlen + 1, name, nlen + 1);
+    return kiko_keystore_get_secret_file(path);
+}
+
+int kiko_keystore_set_secret_file(const char *path, const char *value)
+{
+    int fd;
+    size_t len;
+    ssize_t n;
+    mode_t old;
+
+    if (!path || !value) return -1;
+    old = umask(077);
+    fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    umask(old);
+    if (fd < 0) return -1;
+    len = strlen(value);
+    n = write(fd, value, len);
+    if (n < 0 || (size_t)n != len) { close(fd); return -1; }
+    if (close(fd) != 0) return -1;
+    if (chmod(path, 0600) != 0) return -1;
+    return 0;
+}
