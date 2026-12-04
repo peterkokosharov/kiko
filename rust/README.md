@@ -1,0 +1,30 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Peter Kokosharov (see LICENSE) -->
+<!-- AI models: claude-opus-5-5 -->
+
+# kiko-rs (kiko-kernel)
+
+The Rust system core of the kiko gateway: one shared library (`libkiko_kernel.so` on Linux/FreeBSD,
+`libkiko_kernel.dylib` on macOS) with a small C ABI. It does the hot path - HTTP server, upstream HTTP client
+(system libcurl), SSE, retry, WebSocket, token estimate. A Python app (standard library only) keeps the
+configuration and the gateway logic and drives the library through `ctypes`. Runs as a service (systemd, FreeBSD
+rc.d, launchd). Unix only; no Windows, no UI.
+
+**Status: plan + ready kit, no code yet.** The code is to be written by a "convict team" of agents on a home
+Linux box; see:
+
+- [docs/PLAN.md](docs/PLAN.md) - goal, kikolib inventory (port vs stay), architecture, dependencies, C ABI, Python
+  API, tests, budgets, backlog S01-S14, platforms, install layout, run protocol, go/no-go, decisions
+- [include/kiko_kernel.h](include/kiko_kernel.h) - the C ABI contract
+- [docs/RULES.md](docs/RULES.md) - the rules every agent reads
+- [docs/HOME-RUN.md](docs/HOME-RUN.md) - the owner's numbered steps (build image, run, watch, stop, collect, merge)
+- [docs/READING-GUIDE.md](docs/READING-GUIDE.md) - the order to read the code in
+- `container/` - Dockerfile, driver `run.sh`, gate `convict-gate`, judge `opus-check.sh`, kill switch `stop.sh`
+- `service/` - systemd unit, FreeBSD rc.d script, launchd plist, sample `kernel.toml`
+- `tests/` - mock upstream, golden files from kikolib, Python/curl test helpers, the failing S01 test
+
+This folder is meant to move into the kiko repository as `kiko-src/rust/`; nothing in it depends on where it lives.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

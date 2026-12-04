@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Peter Kokosharov (see LICENSE)
+# AI models: claude-opus-5-5
+#
+# Sample config of the Python gateway app (python/kikokernel/gateway.py, read with tomllib).
+# Installed as /usr/local/etc/kiko-kernel/kernel.toml. No secrets here: the key lives in key_file (mode 0600).
+
+[server]
+host = "127.0.0.1"
+port = 4000
+max_connections = 64
+drain_seconds = 30
+
+[upstream]
+base_url = "https://api.example.invalid/v1"   # OpenAI-compatible provider
+key_file = "/usr/local/etc/kiko-kernel/upstream.key"
+timeout_seconds = 60
+
+[retry]
+attempts = 5
+budget_seconds = 90
+
+[logs]
+level = "info"    # error | warn | info | debug

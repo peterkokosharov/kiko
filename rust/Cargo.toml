@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Peter Kokosharov (see LICENSE)
+# AI models: claude-opus-5-5
+#
+# kiko-kernel: the Rust system core of the kiko gateway, a shared library (cdylib) that Python drives through
+# ctypes. Unix only (Linux, FreeBSD, macOS). See docs/PLAN.md. The C ABI is include/kiko_kernel.h.
+# Dependencies are added step by step, only those listed in docs/PLAN.md section 5.
+
+[package]
+name = "kiko-kernel"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "System core of the kiko gateway: HTTP server, upstream client, SSE, retry, WebSocket (C ABI)"
+publish = false
+
+[lib]
+name = "kiko_kernel"
+# cdylib = the .so/.dylib for Python; rlib = so Rust integration tests in tests/ can call the code directly.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[dev-dependencies]
+
+[lints.rust]
+# unsafe only inside src/ffi/ (one #![allow(unsafe_code)] in src/ffi/mod.rs; the gate checks that).
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+too_many_lines = "warn"
+too_many_arguments = "warn"
+undocumented_unsafe_blocks = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+# "unwind", not "abort": every exported function catches panics (catch_unwind) and returns KK_EPANIC.
+# With "abort" a bug would kill the whole Python service.
+panic = "unwind"
+strip = true

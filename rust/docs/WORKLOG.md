@@ -1,0 +1,10 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Peter Kokosharov (see LICENSE) -->
+<!-- AI models: claude-opus-5-5 -->
+
+# WORKLOG - one line per commit (docs/RULES.md rule 5)
+
+step | what | why | gate result
+--- | --- | --- | ---
+kit | plan, rules, container kit, skeleton for the OpenWrt binary | first product idea | not run
+kit | rework: shared-library kernel + Python ctypes, ABI header, mock upstream, golden files, service files | owner changed the product (PLAN section 15) | not run (no Rust on the kit machine); mock + golden + curl lib tested with Python 3.14 and curl on Windows

@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Peter Kokosharov (see LICENSE)
+# AI models: claude-opus-5-5
+#
+# systemd unit (Linux): runs the Python gateway app, which loads libkiko_kernel.so through ctypes.
+# Install (as root):  install -m 644 service/kiko-kernel.service /etc/systemd/system/
+#                     systemctl daemon-reload && systemctl enable --now kiko-kernel
+# Layout (see docs/PLAN.md section 12): library + Python package in /usr/local/lib/kiko-kernel/,
+# config in /usr/local/etc/kiko-kernel/kernel.toml, upstream key in a 0600 file named by [upstream] key_file.
+# The app sends READY=1 / STOPPING=1 / WATCHDOG=1 itself (sd_notify over $NOTIFY_SOCKET, Python stdlib).
+# Checked in the container with `systemd-analyze verify` (S14); first real start = HOME-RUN step 16.
+
+[Unit]
+Description=kiko gateway (Python app on the Rust kernel)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+WatchdogSec=30
+DynamicUser=yes
+# The key file stays root-only (0600); systemd hands a copy to the dynamic user at
+# $CREDENTIALS_DIRECTORY/upstream.key, which the app prefers over [upstream] key_file.
+LoadCredential=upstream.key:/usr/local/etc/kiko-kernel/upstream.key
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/usr/local/lib/kiko-kernel/python
+Environment=KIKO_KERNEL_LIB=/usr/local/lib/kiko-kernel/libkiko_kernel.so
+ExecStart=/usr/bin/python3 -m kikokernel.gateway --config /usr/local/etc/kiko-kernel/kernel.toml
+# SIGTERM = graceful: stop accepting, drain streams up to [server] drain_seconds, exit 0.
+KillSignal=SIGTERM
+TimeoutStopSec=45
+Restart=on-failure
+RestartSec=5
+# Budget (docs/PLAN.md section 9): the whole service stays far below this; it is a safety net only.
+MemoryMax=192M
+TasksMax=256
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Peter Kokosharov (see LICENSE)
+# AI models: claude-opus-5-5
+#
+# The mechanical gate, run by the driver inside the container after every coder attempt (baked into the image).
+# Red gate = automatic REJECT, Opus is not asked. Last line: "GATE: GREEN" or "GATE: RED".
+# Usage: convict-gate <STEP>   (e.g. S05: the ABI functions of every header section up to S05 must exist)
+# Runs in the crate folder (the container's working directory). Budgets: docs/PLAN.md section 9.
+set -uo pipefail
+step="${1:?usage: convict-gate SNN}"; stepno=$((10#${step#S}))
+rc=0
+red() { echo "RED: $*"; rc=1; }
+LIB=target/release/libkiko_kernel.so
+MAX_LIB_BYTES=1500000
+ALLOWED_CRATES="curl httparse serde_json sha1_smol"
+ALLOWED_NEEDED='^(libcurl\.so\.4|libc\.so\.6|libm\.so\.6|libgcc_s\.so\.1|libpthread\.so\.0|libdl\.so\.2|librt\.so\.1|ld-linux.*)$'
+
+echo "== cargo fmt --check";  cargo fmt --check || red "fmt"
+echo "== cargo clippy";       cargo clippy --all-targets --quiet -- -D warnings || red "clippy"
+echo "== cargo test";         cargo test --quiet 2>&1 || red "cargo test"
+echo "== cargo build --release"
+cargo build --release --quiet || red "release build"
+
+echo "== library: size, linked libraries, exported symbols"
+if [ -f "$LIB" ]; then
+  size=$(stat -c %s "$LIB"); echo "size $size bytes (limit $MAX_LIB_BYTES)"
+  [ "$size" -le "$MAX_LIB_BYTES" ] || red "library too big: $size"
+  for n in $(readelf -d "$LIB" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'); do
+    echo "needs $n"; [[ "$n" =~ $ALLOWED_NEEDED ]] || red "links $n (not allowed; curl must be the SYSTEM libcurl)"
+  done
+  if grep -q '^curl' Cargo.toml; then
+    readelf -d "$LIB" | grep -q 'libcurl\.so' || red "curl crate used but libcurl not linked dynamically (bundled?)"
+  fi
+  nm -D --defined-only "$LIB" | awk '{print $3}' | grep '^kk_' | sort > /tmp/exported.txt
+  grep -oE '\bkk_[a-z0-9_]+\(' include/kiko_kernel.h | tr -d '(' | sort -u > /tmp/declared.txt
+  extra=$(comm -23 /tmp/exported.txt /tmp/declared.txt)
+  [ -z "$extra" ] || red "exported but not in include/kiko_kernel.h: $extra"
+  # Required by now: every header section "---- S<a>[-S<b>]:" whose LAST step number is <= this step.
+  awk -v now="$stepno" '
+    /---- S[0-9][0-9]/ { match($0, /S[0-9][0-9](-S[0-9][0-9])?/); s = substr($0, RSTART, RLENGTH);
+                         n = split(s, p, "-S"); last = (n == 2 ? p[2] : substr(p[1], 2)) + 0; need = (last <= now) }
+    need { while (match($0, /kk_[a-z0-9_]+\(/)) { print substr($0, RSTART, RLENGTH - 1); $0 = substr($0, RSTART + RLENGTH) } }
+  ' include/kiko_kernel.h | sort -u > /tmp/required.txt
+  missing=$(comm -23 /tmp/required.txt /tmp/exported.txt)
+  [ -z "$missing" ] || red "required by $step but not exported: $missing"
+else
+  red "no $LIB"
+fi
+
+echo "== crates (direct dependencies) only from: $ALLOWED_CRATES"
+for c in $(cargo tree --depth 1 -e normal --prefix none 2>/dev/null | awk 'NR>1{print $1}' | sort -u); do
+  case " $ALLOWED_CRATES " in *" $c "*) ;; *) red "crate $c not allowed (docs/PLAN.md section 5)";; esac
+done
+
+echo "== python tests (ctypes, stdlib unittest)"
+KIKO_KERNEL_LIB="$PWD/$LIB" PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/py -t tests/py 2>&1 \
+  || red "python tests"
+
+echo "== curl checks"
+for f in tests/curl/s[0-9][0-9]*.sh; do
+  [ -f "$f" ] || continue
+  echo "-- $f"; KIKO_KERNEL_LIB="$PWD/$LIB" bash "$f" || red "curl check $f"
+done
+
+echo "== python: standard library only"
+python3 - <<'EOF' || red "python imports"
+import ast, pathlib, sys
+ok = set(sys.stdlib_module_names) | {"kikokernel", "kikolib", "kktest"}
+bad = []
+for f in list(pathlib.Path("python").rglob("*.py")) + list(pathlib.Path("tests").rglob("*.py")):
+    for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+        names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                [node.module] if isinstance(node, ast.ImportFrom) and node.module and node.level == 0 else []
+        bad += [f"{f}: {n}" for n in names if n.split(".")[0] not in ok]
+print("\n".join(bad) or "ok"); sys.exit(1 if bad else 0)
+EOF
+
+echo "== files <= 500 lines"
+for f in $(find src tests python \( -name '*.rs' -o -name '*.py' \) 2>/dev/null); do
+  lines=$(wc -l < "$f"); [ "$lines" -le 500 ] || red "too long: $f $lines"
+done
+
+echo "== no ignored/skipped tests, no lint allows; unsafe only in src/ffi/"
+if grep -rnE '#\[ignore|allow\((clippy::|warnings|dead_code|unused)' src tests 2>/dev/null; then red "allow/ignore"; fi
+if grep -rnE 'unittest\.skip|skipTest|expectedFailure' tests/py 2>/dev/null; then red "skipped python test"; fi
+if grep -rn 'allow(unsafe_code)' src | grep -v '^src/ffi/mod.rs:'; then red "allow(unsafe_code) outside src/ffi/mod.rs"; fi
+if grep -rnw 'unsafe' src --include='*.rs' | grep -v '^src/ffi/' | grep -vE '^[^:]+:[0-9]+:\s*//'; then
+  red "unsafe outside src/ffi/"
+fi
+
+if [ "$rc" = 0 ]; then echo "GATE: GREEN"; else echo "GATE: RED"; fi
+exit "$rc"

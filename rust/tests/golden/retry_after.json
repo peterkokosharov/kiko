@@ -1,0 +1,45 @@
+{
+ "now": 1800000000.0,
+ "cases": [
+  {
+   "value": "0",
+   "seconds": 0.0
+  },
+  {
+   "value": "2",
+   "seconds": 2.0
+  },
+  {
+   "value": "1.5",
+   "seconds": 1.5
+  },
+  {
+   "value": "  3 ",
+   "seconds": 3.0
+  },
+  {
+   "value": "-1",
+   "seconds": -1.0
+  },
+  {
+   "value": "nan",
+   "seconds": null
+  },
+  {
+   "value": "abc",
+   "seconds": null
+  },
+  {
+   "value": "",
+   "seconds": null
+  },
+  {
+   "value": "Fri, 15 Jan 2027 08:00:30 GMT",
+   "seconds": 30.0
+  },
+  {
+   "value": "Fri, 15 Jan 2027 07:59:30 GMT",
+   "seconds": -30.0
+  }
+ ]
+}

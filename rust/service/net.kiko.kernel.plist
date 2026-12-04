@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Peter Kokosharov (see LICENSE) -->
+<!-- AI models: claude-opus-5-5 -->
+<!--
+  macOS launchd daemon: runs the Python gateway app, which loads libkiko_kernel.dylib through ctypes.
+  Install (as root): install -m 644 service/net.kiko.kernel.plist /Library/LaunchDaemons/
+                     launchctl bootstrap system /Library/LaunchDaemons/net.kiko.kernel.plist
+  Python: needs 3.11+ (tomllib). /usr/bin/python3 of the Command Line Tools is too old on most Macs; the path
+  below is the python.org / Homebrew-Intel one (Apple silicon Homebrew: /opt/homebrew/bin/python3).
+  The user "_kiko" must exist (or change UserName). Logs go to /usr/local/var/log/kiko-kernel.log.
+  NOT TESTED on macOS (built on Linux; only checked with Python plistlib). See docs/PLAN.md section 11.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>net.kiko.kernel</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/python3</string>
+    <string>-m</string>
+    <string>kikokernel.gateway</string>
+    <string>--config</string>
+    <string>/usr/local/etc/kiko-kernel/kernel.toml</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PYTHONUNBUFFERED</key><string>1</string>
+    <key>PYTHONDONTWRITEBYTECODE</key><string>1</string>
+    <key>PYTHONPATH</key><string>/usr/local/lib/kiko-kernel/python</string>
+    <key>KIKO_KERNEL_LIB</key><string>/usr/local/lib/kiko-kernel/libkiko_kernel.dylib</string>
+  </dict>
+  <key>UserName</key>
+  <string>_kiko</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>5</integer>
+  <key>ExitTimeOut</key>
+  <integer>45</integer>
+  <key>StandardOutPath</key>
+  <string>/usr/local/var/log/kiko-kernel.log</string>
+  <key>StandardErrorPath</key>
+  <string>/usr/local/var/log/kiko-kernel.log</string>
+</dict>
+</plist>

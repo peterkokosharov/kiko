@@ -1,0 +1,7 @@
+^integrate\.api\.nvidia\.com$
+^(.+\.)?opencode\.ai$
+^models\.dev$
+^registry\.npmjs\.org$
+^crates\.io$
+^index\.crates\.io$
+^static\.crates\.io$

@@ -1,0 +1,260 @@
+[
+ {
+  "lines": [
+   "data: hello",
+   ""
+  ],
+  "results": [
+   null,
+   {
+    "event": null,
+    "data": "hello",
+    "id": null
+   },
+   null
+  ]
+ },
+ {
+  "lines": [
+   "event: delta",
+   "data: a",
+   "data: b",
+   ""
+  ],
+  "results": [
+   null,
+   null,
+   null,
+   {
+    "event": "delta",
+    "data": "a\nb",
+    "id": null
+   },
+   null
+  ]
+ },
+ {
+  "lines": [
+   ": comment",
+   "data: x",
+   ""
+  ],
+  "results": [
+   null,
+   null,
+   {
+    "event": null,
+    "data": "x",
+    "id": null
+   },
+   null
+  ]
+ },
+ {
+  "lines": [
+   "data:no-space",
+   ""
+  ],
+  "results": [
+   null,
+   {
+    "event": null,
+    "data": "no-space",
+    "id": null
+   },
+   null
+  ]
+ },
+ {
+  "lines": [
+   "data:  two-spaces",
+   ""
+  ],
+  "results": [
+   null,
+   {
+    "event": null,
+    "data": " two-spaces",
+    "id": null
+   },
+   null
+  ]
+ },
+ {
+  "lines": [
+   "id: 7",
+   "data: with id",
+   ""
+  ],
+  "results": [
+   null,
+   null,
+   {
+    "event": null,
+    "data": "with id",
+    "id": "7"
+   },
+   null
+  ]
+ },
+ {
+  "lines": [
+   "id: bad\u0000id",
+   "data: z",
+   ""
+  ],
+  "results": [
+   null,
+   null,
+   {
+    "event": null,
+    "data": "z",
+    "id": null
+   },
+   null
+  ]
+ },
+ {
+  "lines": [
+   "event: e",
+   ""
+  ],
+  "results": [
+   null,
+   null,
+   null
+  ]
+ },
+ {
+  "lines": [
+   "data: [DONE]",
+   ""
+  ],
+  "results": [
+   null,
+   {
+    "event": null,
+    "data": "[DONE]",
+    "id": null
+   },
+   null
+  ]
+ },
+ {
+  "lines": [
+   "data: no blank at end"
+  ],
+  "results": [
+   null,
+   {
+    "event": null,
+    "data": "no blank at end",
+    "id": null
+   }
+  ]
+ },
+ {
+  "lines": [
+   "data: a\r",
+   "\r"
+  ],
+  "results": [
+   null,
+   {
+    "event": null,
+    "data": "a",
+    "id": null
+   },
+   null
+  ]
+ },
+ {
+  "lines": [
+   "field-without-colon",
+   "data: q",
+   ""
+  ],
+  "results": [
+   null,
+   null,
+   {
+    "event": null,
+    "data": "q",
+    "id": null
+   },
+   null
+  ]
+ },
+ {
+  "lines": [
+   "event:",
+   "data: empty event name",
+   ""
+  ],
+  "results": [
+   null,
+   null,
+   {
+    "event": null,
+    "data": "empty event name",
+    "id": null
+   },
+   null
+  ]
+ },
+ {
+  "lines": [
+   "data",
+   ""
+  ],
+  "results": [
+   null,
+   {
+    "event": null,
+    "data": "",
+    "id": null
+   },
+   null
+  ]
+ },
+ {
+  "lines": [
+   "data: 1",
+   "",
+   "data: 2",
+   ""
+  ],
+  "results": [
+   null,
+   {
+    "event": null,
+    "data": "1",
+    "id": null
+   },
+   null,
+   {
+    "event": null,
+    "data": "2",
+    "id": null
+   },
+   null
+  ]
+ },
+ {
+  "lines": [
+   "retry: 100",
+   "data: r",
+   ""
+  ],
+  "results": [
+   null,
+   null,
+   {
+    "event": null,
+    "data": "r",
+    "id": null
+   },
+   null
+  ]
+ }
+]

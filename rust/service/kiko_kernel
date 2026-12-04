@@ -1,0 +1,41 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Peter Kokosharov (see LICENSE)
+# AI models: claude-opus-5-5
+#
+# PROVIDE: kiko_kernel
+# REQUIRE: LOGIN NETWORKING
+# KEYWORD: shutdown
+#
+# FreeBSD rc.d script: runs the Python gateway app under daemon(8) (restart on crash, pid file, syslog).
+# Install (as root):  install -m 555 service/kiko_kernel /usr/local/etc/rc.d/kiko_kernel
+#                     sysrc kiko_kernel_enable=YES && service kiko_kernel start
+# Settings in /etc/rc.conf (all optional):
+#   kiko_kernel_user="kiko"        kiko_kernel_python="/usr/local/bin/python3.11"
+#   kiko_kernel_config="/usr/local/etc/kiko-kernel/kernel.toml"
+# NOT TESTED on FreeBSD (built on Linux; only `sh -n` checked). See docs/PLAN.md section 11.
+
+. /etc/rc.subr
+
+name="kiko_kernel"
+rcvar="kiko_kernel_enable"
+load_rc_config $name
+
+: ${kiko_kernel_enable:="NO"}
+: ${kiko_kernel_user:="kiko"}
+: ${kiko_kernel_python:="/usr/local/bin/python3"}
+: ${kiko_kernel_config:="/usr/local/etc/kiko-kernel/kernel.toml"}
+: ${kiko_kernel_libdir:="/usr/local/lib/kiko-kernel"}
+
+pidfile="/var/run/${name}.pid"
+procname="${kiko_kernel_python}"
+command="/usr/sbin/daemon"
+# -r restart on crash, -R 5 s between restarts, -P supervisor pid, -S log to syslog, -T tag, -u user.
+command_args="-r -R 5 -P ${pidfile} -S -T ${name} -u ${kiko_kernel_user} \
+  /usr/bin/env PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=${kiko_kernel_libdir}/python \
+  KIKO_KERNEL_LIB=${kiko_kernel_libdir}/libkiko_kernel.so \
+  ${kiko_kernel_python} -m kikokernel.gateway --config ${kiko_kernel_config}"
+# daemon(8) forwards SIGTERM to the app: graceful drain, then exit.
+stop_postcmd="rm -f ${pidfile}"
+
+run_rc_command "$1"

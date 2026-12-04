@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Peter Kokosharov (see LICENSE)
+# AI models: claude-opus-5-5
+#
+# Runs ONE agent turn inside the container (baked into the image; agents cannot edit it).
+# Usage: convict-step coder|reviewer <STEP> <ATTEMPT>      (working directory = the crate folder)
+# Model ids come from team.env (ICEMAN_MODEL, NEMOTRON_MODEL); keys from the secrets env file.
+# The full transcript goes to run/transcripts/<STEP>-a<N>-<role>.log.
+# NOT TESTED: the exact `opencode run` flags must be checked once at home (HOME-RUN.md step 6).
+set -euo pipefail
+
+role="$1"; step="$2"; n="$3"
+card="run/cards/${step}.md"
+out="run/transcripts/${step}-a${n}-${role}.log"
+review="run/reviews/${step}-a${n}-nemotron.md"
+gate="convict-gate ${step}"
+
+case "$role" in
+  coder)
+    model="${ICEMAN_MODEL:?ICEMAN_MODEL not set}"
+    prompt="You are the CODER of kiko-kernel: a Rust shared library (cdylib) that Python drives through ctypes. \
+First read docs/RULES.md, then your task card ${card}, then docs/PLAN.md sections 4 to 8 and the C ABI contract \
+include/kiko_kernel.h. Do only this step. Tests first (commit them), then code, small commits with \
+'<area>: <what>' messages. Write plain, readable Rust with the comments RULES.md asks for: the owner reads this \
+code to learn Rust. Keep the gate green: run '${gate}' (it builds, runs cargo test, the Python ctypes tests and \
+the curl checks). Append one line per commit to docs/WORKLOG.md. Stop when every Tests and Done-when line of the \
+card holds, or write BLOCKED as the rules say. If the card has judge reasons from a rejected attempt, fix \
+exactly those."
+    ;;
+  reviewer)
+    model="${NEMOTRON_MODEL:?NEMOTRON_MODEL not set}"
+    prompt="You are the REVIEWER of kiko-kernel. First read docs/RULES.md (rules 20-23 are yours), then the task \
+card ${card} and include/kiko_kernel.h. Look at the coder's work with: git log --oneline -15 and the git diff \
+of the step. Run: ${gate}. Write ONLY the file ${review}: each Tests and Done-when line as OK / MISSING / WRONG \
+with one reason, any rule break you see (unsafe without SAFETY comment, missing catch_unwind on an exported \
+function, unbounded read, secret in a message, missing beginner comment), and as last line NEMOTRON: PASS or \
+NEMOTRON: FAIL. Do not edit or commit anything else."
+    ;;
+  *) echo "usage: convict-step coder|reviewer STEP ATTEMPT" >&2; exit 2 ;;
+esac
+
+mkdir -p run/transcripts run/reviews
+echo "== $(date '+%F %T') $role $step a$n model=$model" > "$out"
+opencode run --model "$model" "$prompt" >> "$out" 2>&1

@@ -1,0 +1,42 @@
+[
+ {
+  "event": "message_start",
+  "data": "{\"type\":\"message_start\"}",
+  "bytes": "event: message_start\ndata: {\"type\":\"message_start\"}\n\n"
+ },
+ {
+  "event": "",
+  "data": "plain",
+  "bytes": "data: plain\n\n"
+ },
+ {
+  "event": "ping",
+  "data": "{\"type\":\"ping\"}",
+  "bytes": "event: ping\ndata: {\"type\":\"ping\"}\n\n"
+ },
+ {
+  "event": "two\nlines",
+  "data": "a\nb",
+  "bytes": "event: two lines\ndata: a\ndata: b\n\n"
+ },
+ {
+  "event": "",
+  "data": "crlf\r\nand\rcr",
+  "bytes": "data: crlf\ndata: and\ndata: cr\n\n"
+ },
+ {
+  "event": "",
+  "data": "",
+  "bytes": "data: \n\n"
+ },
+ {
+  "event": "x",
+  "data": "unicode: жé 😀",
+  "bytes": "event: x\ndata: unicode: жé 😀\n\n"
+ },
+ {
+  "event": "",
+  "data": "trailing newline\n",
+  "bytes": "data: trailing newline\ndata: \n\n"
+ }
+]
