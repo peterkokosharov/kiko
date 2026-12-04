@@ -1,0 +1,80 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Peter Kokosharov (see LICENSE)
+ *
+ * Minimal test harness for libkiko.
+ */
+
+#include <stdio.h>
+#include <string.h>
+
+#include "kiko/buf.h"
+#include "kiko/str.h"
+
+static int g_fail = 0;
+
+#define T(name) static void name(void)
+#define RUN(name) do { int before = g_fail; name(); \
+    printf("%s %s\n", (g_fail == before) ? "OK" : "FAIL", #name); } while(0)
+#define ASSERT(x) do { if (!(x)) { \
+    fprintf(stderr, "  assert failed: %s (%s:%d)\n", #x, __FILE__, __LINE__); \
+    g_fail++; return; } } while(0)
+#define ASSERT_EQ_INT(a,b) do { long long _a=(long long)(a), _b=(long long)(b); if (_a!=_b) { \
+    fprintf(stderr, "  assert eq: %s=%lld %s=%lld (%s:%d)\n", #a,_a,#b,_b,__FILE__,__LINE__); \
+    g_fail++; return; } } while(0)
+
+T(test_buf_basic) {
+    kiko_buf b;
+    kiko_buf_init(&b, 16);
+    ASSERT_EQ_INT(kiko_buf_append_str(&b, "hi"), 0);
+    ASSERT_EQ_INT(b.len, 2);
+    ASSERT(strcmp(b.data, "hi") == 0);
+    ASSERT_EQ_INT(kiko_buf_append_str(&b, "!"), 0);
+    ASSERT(strcmp(b.data, "hi!") == 0);
+    kiko_buf_free(&b);
+    ASSERT(b.data == NULL);
+}
+
+T(test_buf_cap) {
+    kiko_buf b;
+    kiko_buf_init(&b, 4);
+    ASSERT_EQ_INT(kiko_buf_append_str(&b, "abcd"), 0);
+    ASSERT_EQ_INT(kiko_buf_append_str(&b, "e"), -1); /* over cap */
+    ASSERT(strcmp(b.data, "abcd") == 0); /* unchanged */
+    kiko_buf_free(&b);
+}
+
+T(test_buf_reset) {
+    kiko_buf b;
+    kiko_buf_init(&b, 16);
+    ASSERT_EQ_INT(kiko_buf_append_str(&b, "hello"), 0);
+    kiko_buf_reset(&b);
+    ASSERT_EQ_INT(b.len, 0);
+    ASSERT_EQ_INT(kiko_buf_append_str(&b, "yo"), 0);
+    ASSERT(strcmp(b.data, "yo") == 0);
+    kiko_buf_free(&b);
+}
+
+T(test_str_basic) {
+    kiko_str a = kiko_str_c("hello");
+    kiko_str b = kiko_str_c("hello");
+    kiko_str c = kiko_str_c("hell");
+    ASSERT_EQ_INT(a.len, 5);
+    ASSERT(kiko_str_eq(a, b));
+    ASSERT(!kiko_str_eq(a, c));
+    ASSERT(kiko_str_startswith(a, c));
+    ASSERT(!kiko_str_startswith(c, a));
+}
+
+int main(void)
+{
+    RUN(test_buf_basic);
+    RUN(test_buf_cap);
+    RUN(test_buf_reset);
+    RUN(test_str_basic);
+    if (g_fail) {
+        fprintf(stderr, "%d test(s) failed\n", g_fail);
+        return 1;
+    }
+    printf("all ok\n");
+    return 0;
+}
