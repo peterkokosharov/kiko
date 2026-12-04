@@ -15,6 +15,7 @@
 #include "kiko/posix.h"
 #include "kiko/keystore.h"
 #include "kiko/retry.h"
+#include "kiko/log.h"
 #include <stdlib.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -257,6 +258,14 @@ T(test_retry_should_retry) {
     ASSERT_EQ_INT(kiko_retry_should_retry_status(200), 0);
 }
 
+T(test_log_level) {
+    kiko_log_level old = kiko_log_get_level();
+    kiko_log_set_level(KIKO_LOG_DEBUG);
+    ASSERT_EQ_INT(kiko_log_get_level(), KIKO_LOG_DEBUG);
+    kiko_log_set_level(old);
+}
+
+
 
 
 
@@ -285,6 +294,7 @@ int main(void)
     RUN(test_retry_parse_after);
     RUN(test_retry_delay);
     RUN(test_retry_should_retry);
+    RUN(test_log_level);
     if (g_fail) {
         fprintf(stderr, "%d test(s) failed\n", g_fail);
         return 1;
