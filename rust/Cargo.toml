@@ -20,6 +20,7 @@ name = "kiko_kernel"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+httparse = "1.9"
 
 [dev-dependencies]
 

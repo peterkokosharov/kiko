@@ -12,6 +12,8 @@
 /// Event/log queue used by the kernel and polled by Python.
 pub mod events;
 pub mod ffi;
+/// HTTP server used by the gateway.
+pub mod server;
 
 /// The crate version; also returned by `kk_version()` and sent upstream as `User-Agent: kiko-kernel/<VERSION>`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
