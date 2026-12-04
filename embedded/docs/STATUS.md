@@ -7,15 +7,18 @@ Branch pushed: `main` (`09e539a..69b5691` range for this batch; see git log)
 
 Phase 0 is **NOT done** (owner/lead task). Code work started only on portable pieces that do not need OpenWRT libs.
 
+Latest pushed portable commits (after bootstrap log): `c7e0444`, `d000c54`, `0ddab74`, `75a2e6d`, `a5646ab`, `6e0d049`, `f4b7b5f`.
+
 ### Done (partial, local-verified, pushed)
 - **L1 (partial, started):** `embedded/libkiko/` skeleton (`CMakeLists.txt`, presets debug/asan/release, `scripts/check.sh`, `.gitignore`, README), `buf` + `str` + tests.
 - **L2 (partial, started):** `embedded/libkiko/tests/mock_upstream.py` (Python stdlib mock upstream; OpenAI chat stream/non-stream, 429/500/slow scenarios, basic Gemini endpoint).
 - **L3 (partial):** `posix` (`rss_bytes`, `make_private`, `write_private`, signal handlers) and `keystore` (env lookup, 0600 file read, env+dir lookup, set_secret_file). Tests cover 0600/symlink rejection and dir/env precedence.
 - **L4 (partial):** JSON helpers over `json-c` (`loads/dumps/getters/array/object`, rough token estimate). Compiles only when `json-c` is found (`KIKO_HAVE_JSONC`); tests guarded.
-- **L5 (partial):** SSE encode + ping + minimal parser (multiline data/comment/basic event). Tests.
-- **L6 (partial):** retry helpers (parse Retry-After seconds, delay calc, should_retry_status, budget_exceeded). Tests.
+- **L5 (partial):** SSE encode + ping + minimal parser (multiline data/comment/basic event) + raw-buffer `parse_next` (CRLF/LF). Tests.
+- **L6 (partial):** retry helpers (parse Retry-After seconds, delay calc, should_retry_status, budget_exceeded, next_delay decision). Tests.
 - **L12 (partial):** `tokens_estimate_text` + JSON token estimate helper. Tests.
-- **Extra portable helper:** tiny `log` module and `http1` status/header parser. Tests.
+- **Extra portable helper:** tiny `log` module and `http1` status/header/request-line/URL/content-length parser. Tests.
+- **S6 placeholder:** `embedded/service/` procd init + config skeleton (not final).
 
 ### Not done / blocked
 - **P0 (owner):** `embedded/docs/phase0-findings.md`, sanitized fixtures under `tests/fixtures/`, resolve `[P0]` items in `embedded/docs/SPEC.md`.
