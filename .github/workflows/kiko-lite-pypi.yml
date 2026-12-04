@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: MIT
+# Publish kiko-lite to PyPI with Trusted Publishing (OIDC): no token is stored anywhere.
+# Trigger: push of a tag kiko-lite-vX.Y.Z whose X.Y.Z equals kiko_runtime_lib.__version__ (gateway/kiko_runtime_lib/__init__.py).
+# One-time setup on pypi.org and the per-release step: docs/PUBLISHING-KIKO-LITE.md.
+# Only official actions, each pinned to a full commit SHA (the tag name is in the comment); build tools pinned too.
+# The tag check and build run locally in gateway/tests/kiko/test_lib_kiko_e2e.py (same commands).
+name: kiko-lite-pypi
+
+on:
+  push:
+    tags:
+      - "kiko-lite-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build + check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Tag must equal kiko_runtime_lib.__version__
+        shell: bash
+        run: |
+          want="${GITHUB_REF_NAME#kiko-lite-v}"
+          have="$(python -I -c 'import sys; sys.path.insert(0, "gateway"); import kiko_runtime_lib; print(kiko_runtime_lib.__version__)')"
+          echo "tag=$want package=$have"
+          test "$want" = "$have"
+
+      - name: Build sdist + wheel (stage the packages, hatchling build-time only)
+        run: |
+          python -m pip install build==1.6.1 twine==7.0.0 hatchling==1.33.0
+          python -I gateway/tools/kiko_lite_dist.py build --out dist
+
+      - name: twine check
+        run: python -m twine check --strict dist/*
+
+      - name: Smoke test the wheel in a clean venv (kikolib comes from PyPI)
+        shell: bash
+        run: |
+          python -m venv /tmp/smoke
+          /tmp/smoke/bin/python -m pip install dist/*.whl
+          cd /tmp && /tmp/smoke/bin/python -I -c "import kiko_runtime_lib as k; from kiko_runtime_lib import Config, Server, run; print(k.__version__)"
+          /tmp/smoke/bin/python -I -m kiko_lite --help > /dev/null
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kiko-lite-dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: publish to PyPI
+    needs: [build]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/kiko-lite/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kiko-lite-dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
