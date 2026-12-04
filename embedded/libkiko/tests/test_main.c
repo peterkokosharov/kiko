@@ -152,6 +152,26 @@ T(test_sse_parser_multiline_comment) {
     kiko_sse_parser_free(&p);
 }
 
+T(test_sse_parse_next_crlf) {
+    const char *s = "event: msg\r\ndata: hi\r\n\r\ndata: next\n\n";
+    kiko_sse_event ev;
+    size_t used = 0;
+    int r = kiko_sse_parse_next(s, strlen(s), &ev, &used);
+    ASSERT_EQ_INT(r, 1);
+    ASSERT(ev.event && strcmp(ev.event, "msg") == 0);
+    ASSERT(ev.data && strcmp(ev.data, "hi") == 0);
+    kiko_sse_event_free(&ev);
+    {
+        kiko_sse_event ev2;
+        size_t used2 = 0;
+        r = kiko_sse_parse_next(s + used, strlen(s) - used, &ev2, &used2);
+        ASSERT_EQ_INT(r, 1);
+        ASSERT(ev2.data && strcmp(ev2.data, "next") == 0);
+        kiko_sse_event_free(&ev2);
+    }
+}
+
+
 
 
 T(test_tokens_estimate) {
@@ -360,6 +380,7 @@ int main(void)
     RUN(test_sse_encode_multiline);
     RUN(test_sse_parser_basic);
     RUN(test_sse_parser_multiline_comment);
+    RUN(test_sse_parse_next_crlf);
     RUN(test_tokens_estimate);
     RUN(test_posix_rss);
     RUN(test_posix_private_write);

@@ -40,4 +40,10 @@ void kiko_sse_parser_free(kiko_sse_parser *p);
  * 0 if no event yet, -1 on error. ev is owned by caller and must be freed with kiko_sse_event_free. */
 int kiko_sse_parser_feed(kiko_sse_parser *p, const char *line, kiko_sse_event *ev);
 
+/* Parse next SSE event from raw buffer [buf, len).
+ * Returns: 1 = event parsed into ev and *consumed set to bytes consumed,
+ *          0 = need more data, -1 = parse error.
+ * Handles LF and CRLF line endings. */
+int kiko_sse_parse_next(const char *buf, size_t len, kiko_sse_event *ev, size_t *consumed);
+
 #endif

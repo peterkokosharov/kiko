@@ -174,3 +174,54 @@ int kiko_sse_parser_feed(kiko_sse_parser *p, const char *line, kiko_sse_event *e
     /* retry and unknown fields ignored */
     return 0;
 }
+
+static int parse_next_line(const char *buf, size_t len, size_t *line_len, size_t *next)
+{
+    size_t i;
+    for (i = 0; i < len; i++) {
+        if (buf[i] == '\n') {
+            *line_len = i;
+            *next = i + 1;
+            if (*line_len > 0 && buf[*line_len - 1] == '\r') (*line_len)--;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int kiko_sse_parse_next(const char *buf, size_t len, kiko_sse_event *ev, size_t *consumed)
+{
+    kiko_sse_parser p;
+    size_t off = 0;
+    int r;
+
+    if (!buf || !ev || !consumed) return -1;
+    *consumed = 0;
+    memset(ev, 0, sizeof(*ev));
+    kiko_sse_parser_init(&p);
+
+    while (off < len) {
+        size_t line_len = 0, next = 0;
+        char tmp[4096];
+        if (!parse_next_line(buf + off, len - off, &line_len, &next)) {
+            kiko_sse_parser_free(&p);
+            return 0; /* need more */
+        }
+        if (line_len >= sizeof(tmp)) { kiko_sse_parser_free(&p); return -1; }
+        memcpy(tmp, buf + off, line_len);
+        tmp[line_len] = '\0';
+        r = kiko_sse_parser_feed(&p, tmp, ev);
+        off += next;
+        if (r == 1) {
+            *consumed = off;
+            kiko_sse_parser_free(&p);
+            return 1;
+        }
+        if (r < 0) {
+            kiko_sse_parser_free(&p);
+            return -1;
+        }
+    }
+    kiko_sse_parser_free(&p);
+    return 0;
+}
