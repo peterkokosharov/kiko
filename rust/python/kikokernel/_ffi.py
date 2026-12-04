@@ -180,6 +180,10 @@ class Kernel:
         lib.kk_server_free.restype = None
         lib.kk_server_stats_get.argtypes = [ctypes.c_void_p, ctypes.POINTER(_KkServerStats)]
         lib.kk_server_stats_get.restype = ctypes.c_int
+        lib.kk_tokens_estimate_text.argtypes = [_KkStr]
+        lib.kk_tokens_estimate_text.restype = ctypes.c_uint64
+        lib.kk_tokens_estimate_messages.argtypes = [_KkStr, ctypes.POINTER(ctypes.c_uint64)]
+        lib.kk_tokens_estimate_messages.restype = ctypes.c_int
 
         lib.kk_req_info_get.argtypes = [ctypes.c_void_p, ctypes.POINTER(_KkReqInfo)]
         lib.kk_req_info_get.restype = ctypes.c_int
@@ -296,6 +300,26 @@ class Kernel:
     def client(self, **kwargs):
         from ._client import make_client
         return make_client(self._lib, **kwargs)
+
+    def tokens_estimate_text(self, text: str) -> int:
+        b = text.encode("utf-8")
+        s = _KkStr(ctypes.cast(ctypes.c_char_p(b), ctypes.c_void_p), len(b))
+        return int(self._lib.kk_tokens_estimate_text(s))
+
+    def tokens_estimate_messages(self, body) -> int:
+        if isinstance(body, (dict, list)):
+            import json
+            b = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        elif isinstance(body, str):
+            b = body.encode("utf-8")
+        else:
+            b = bytes(body)
+        s = _KkStr(ctypes.cast(ctypes.c_char_p(b), ctypes.c_void_p), len(b))
+        out = ctypes.c_uint64(0)
+        rc = int(self._lib.kk_tokens_estimate_messages(s, ctypes.byref(out)))
+        if rc != KK_OK:
+            self._raise(rc)
+        return int(out.value)
 
     def server(self, host: str = "127.0.0.1", port: int = 0, **kwargs):
         from ._server import Server
