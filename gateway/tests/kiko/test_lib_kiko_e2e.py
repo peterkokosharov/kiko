@@ -307,3 +307,54 @@ def test_stage_has_only_the_two_packages_and_the_declared_dependency(tmp_path):
     toml = (tmp_path / "s" / "pyproject.toml").read_text(encoding="utf-8")
     assert 'dependencies = ["kikolib>=0.3.2,<0.4"]' in toml and 'name = "kiko-lite"' in toml
     assert not (ROOT / "gateway" / "pyproject.toml").exists()  # the stale litellm-fork file is gone
+
+
+def load_tool(name):
+    sys.path.insert(0, str(ROOT / "gateway" / "tools"))
+    try:
+        return __import__(name)
+    finally:
+        sys.path.pop(0)
+
+
+def test_stage_packs_only_git_tracked_files(tmp_path):
+    kiko_lite_dist = load_tool("kiko_lite_dist")
+    stray = ROOT / "gateway" / "kiko_runtime_lib" / "stray_local_notes.py"
+    stray.write_text("print('never packed')\n", encoding="utf-8")
+    try:
+        kiko_lite_dist.stage(tmp_path / "s")
+    finally:
+        stray.unlink()
+    assert (tmp_path / "s" / "kiko_runtime_lib" / "__init__.py").exists()
+    assert not list((tmp_path / "s").rglob("stray_local_notes.py"))
+
+
+def test_built_wheel_runs_the_readme_examples_in_a_clean_venv(tmp_path):
+    """Build sdist + wheel, check SHA256SUMS, install the wheel alone in a fresh venv and run both README examples."""
+    import importlib.util
+    import hashlib
+    import venv
+    if not (importlib.util.find_spec("build") and importlib.util.find_spec("hatchling")):
+        pytest.skip("dev tools missing: pip install build hatchling in the test venv")
+    kiko_lite_dist = load_tool("kiko_lite_dist")
+    out = tmp_path / "dist"
+    built = kiko_lite_dist.build(out)
+    wheel = next(p for p in built if p.suffix == ".whl")
+    assert any(p.name.endswith(".tar.gz") for p in built)
+    sums = dict(reversed(ln.split("  ")) for ln in (out / "SHA256SUMS").read_text(encoding="ascii").splitlines())
+    assert sorted(sums) == sorted(p.name for p in built if p.name != "SHA256SUMS")
+    for name, digest in sums.items():
+        assert hashlib.sha256((out / name).read_bytes()).hexdigest() == digest.strip() or digest.strip() == name
+    env = tmp_path / "venv"
+    venv.EnvBuilder(with_pip=True, clear=True).create(env)
+    py = str(env / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
+    # --no-deps keeps the test offline; the declared dependency kikolib (stdlib only) is copied from the repo.
+    subprocess.run([py, "-m", "pip", "install", "--no-deps", "--quiet", str(wheel)], check=True, timeout=300)
+    site = subprocess.run([py, "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"], check=True,
+                          capture_output=True, text=True).stdout.strip()
+    shutil.copytree(ROOT / "gateway" / "kikolib", Path(site) / "kikolib",
+                    ignore=shutil.ignore_patterns("__pycache__", "tests"))
+    r = subprocess.run([sys.executable, "-I", str(ROOT / "gateway" / "tools" / "kiko_lite_smoke.py"), "--python", py,
+                        "--readme", str(README)], capture_output=True, text=True, timeout=240)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.count("ok: example") == 2

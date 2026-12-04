@@ -7,14 +7,17 @@
     python gateway/tools/kiko_lite_dist.py stage DIR            # copy the build tree into an empty DIR
     python gateway/tools/kiko_lite_dist.py build [--out DIR]    # stage in a temp folder, python -m build there
 
-The packages stay where they are (gateway/kiko_lite, gateway/kiko_runtime_lib); the stage copies them with the
-files of gateway/kiko-lite-dist/ so the wheel holds exactly those two packages (no tests, no __pycache__).
+The packages stay where they are (gateway/kiko_lite, gateway/kiko_runtime_lib); the stage copies their
+git-tracked files only (git ls-files, so stray local files are never packed) with the files of
+gateway/kiko-lite-dist/ so the wheel holds exactly those two packages. ``build`` also writes SHA256SUMS
+(sha256sum format) next to the sdist and wheel.
 ``build`` needs the dev tools ``build`` and ``hatchling`` in the interpreter (``pip install build hatchling``);
 the tool itself is stdlib only. Default --out is <repo>/dist.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import shutil
 import subprocess
 import sys
@@ -27,13 +30,26 @@ PACKAGES = ("kiko_lite", "kiko_runtime_lib")
 FILES = ("pyproject.toml", "README-PYPI.md", "LICENSE", "CHANGES.md")
 
 
+def tracked(package: str) -> list[str]:
+    """Files of ``package`` known to git, relative to the package; stray local files are never packed."""
+    r = subprocess.run(["git", "-C", str(GW), "ls-files", "-z", "--", package], capture_output=True, text=True)
+    if r.returncode:
+        raise SystemExit(f"git ls-files failed: {r.stderr.strip()}")
+    files = [f[len(package) + 1:] for f in r.stdout.split("\0") if f]
+    if not files:
+        raise SystemExit(f"no git-tracked files in {package}")
+    return files
+
+
 def stage(dest: Path) -> None:
     """Copy the packages and the packaging files into ``dest`` (must not exist or be empty)."""
     if dest.exists() and any(dest.iterdir()):
         raise SystemExit(f"{dest} is not empty")
     dest.mkdir(parents=True, exist_ok=True)
     for name in PACKAGES:
-        shutil.copytree(GW / name, dest / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        for rel in tracked(name):
+            (dest / name / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(GW / name / rel, dest / name / rel)
     for name in FILES:
         shutil.copy2(DIST / name, dest / name)
 
@@ -46,7 +62,11 @@ def build(out: Path) -> list[Path]:
         r = subprocess.run([sys.executable, "-m", "build", "--no-isolation", str(src), "--outdir", str(out)])
         if r.returncode:
             raise SystemExit("python -m build failed (pip install build hatchling)")
-    return sorted(out.glob("kiko_lite-*"))
+    built = sorted(out.glob("kiko_lite-*"))
+    sums = out / "SHA256SUMS"  # sha256sum format: "<hex>  <name>"
+    sums.write_text("".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in built),
+                    encoding="ascii", newline="\n")
+    return [*built, sums]
 
 
 def main(argv: list[str] | None = None) -> int:

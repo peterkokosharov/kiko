@@ -43,7 +43,9 @@ jobs:
           python -I gateway/tools/kiko_lite_dist.py build --out dist
 
       - name: twine check
-        run: python -m twine check --strict dist/*
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          python -m twine check --strict dist/*.whl dist/*.tar.gz
 
       - name: Smoke test the wheel in a clean venv (kikolib comes from PyPI)
         shell: bash
@@ -52,11 +54,21 @@ jobs:
           /tmp/smoke/bin/python -m pip install dist/*.whl
           cd /tmp && /tmp/smoke/bin/python -I -c "import kiko_runtime_lib as k; from kiko_runtime_lib import Config, Server, run; print(k.__version__)"
           /tmp/smoke/bin/python -I -m kiko_lite --help > /dev/null
+          # the README 10-line and 3-line examples, run as written from the installed wheel (free port, then Ctrl+C)
+          cd "$GITHUB_WORKSPACE" && python -I gateway/tools/kiko_lite_smoke.py --python /tmp/smoke/bin/python
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kiko-lite-dist
-          path: dist/
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kiko-lite-sha256sums
+          path: dist/SHA256SUMS
           if-no-files-found: error
 
   publish:
