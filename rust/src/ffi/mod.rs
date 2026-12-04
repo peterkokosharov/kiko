@@ -16,10 +16,13 @@ use crate::events;
 
 // Status codes from kiko_kernel.h. They are plain integers so Python/ctypes can compare them.
 const KK_OK: i32 = 0;
-const KK_MORE: i32 = 2;
+const KK_TIMEOUT: i32 = 1;
+const KK_EOF: i32 = 2;
+const KK_MORE: i32 = 3;
 const KK_EINVAL: i32 = -1;
-const KK_TIMEOUT: i32 = -4;
+const KK_EIO: i32 = -2;
 const KK_ESMALL: i32 = -8;
+const KK_ESTATE: i32 = -9;
 const KK_EPANIC: i32 = -99;
 const KK_ABI_VERSION: u32 = 1;
 

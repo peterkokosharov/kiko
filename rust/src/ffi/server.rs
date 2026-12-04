@@ -96,7 +96,7 @@ pub unsafe extern "C" fn kk_server_start(
             }
             Err(e) => {
                 set_last_error(format!("server_start: {e}"));
-                -6
+                KK_EIO
             }
         }
     })
@@ -139,7 +139,7 @@ pub unsafe extern "C" fn kk_server_accept(
                 KK_OK
             }
             crate::server::Pop::Timeout => KK_TIMEOUT,
-            crate::server::Pop::Closed => -7,
+            crate::server::Pop::Closed => KK_EOF,
         }
     })
 }
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn kk_req_respond(
         let r = &mut (*req).inner;
         let Some((stream, done, keep_alive)) = r.take_for_response() else {
             set_last_error("req_respond: already answered");
-            return -3;
+            return KK_ESTATE;
         };
         let mut hdrs: Vec<(String, String)> = Vec::new();
         if !headers.is_null() && n_headers > 0 {

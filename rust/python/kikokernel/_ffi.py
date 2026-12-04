@@ -17,10 +17,19 @@ import threading
 from pathlib import Path
 
 KK_OK = 0
-KK_MORE = 2
+KK_TIMEOUT = 1
+KK_EOF = 2
+KK_MORE = 3
 KK_EINVAL = -1
-KK_TIMEOUT = -4
+KK_EIO = -2
+KK_ECONNECT = -3
+KK_ETLS = -4
+KK_ETIMEDOUT = -5
+KK_ELOST = -6
+KK_ETOOBIG = -7
 KK_ESMALL = -8
+KK_ESTATE = -9
+KK_ECLOSED = -10
 KK_EPANIC = -99
 
 KK_LOG_ERROR = 1
@@ -368,7 +377,7 @@ class Server:
     def accept(self, timeout_ms: int = 1000) -> Request | None:
         out = ctypes.c_void_p()
         rc = int(self._lib.kk_server_accept(self._h, int(timeout_ms), ctypes.byref(out)))
-        if rc == KK_TIMEOUT or rc == -7:  # TIMEOUT or EOF
+        if rc == KK_TIMEOUT or rc == KK_EOF:
             return None
         if rc != KK_OK:
             needed = ctypes.c_size_t(0)
