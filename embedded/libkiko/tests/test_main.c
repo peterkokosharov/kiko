@@ -109,6 +109,15 @@ T(test_sse_ping) {
     kiko_buf_free(&b);
 }
 
+T(test_sse_encode_multiline) {
+    kiko_buf b;
+    kiko_buf_init(&b, 256);
+    ASSERT_EQ_INT(kiko_sse_encode(&b, NULL, "a\nb", NULL), 0);
+    ASSERT(strcmp(b.data, "data: a\ndata: b\n\n") == 0);
+    kiko_buf_free(&b);
+}
+
+
 T(test_sse_parser_basic) {
     kiko_sse_parser p;
     kiko_sse_event ev;
@@ -264,6 +273,7 @@ int main(void)
     RUN(test_buf_printf_cap);
     RUN(test_sse_encode_basic);
     RUN(test_sse_ping);
+    RUN(test_sse_encode_multiline);
     RUN(test_sse_parser_basic);
     RUN(test_sse_parser_multiline_comment);
     RUN(test_tokens_estimate);
