@@ -1,5 +1,7 @@
 # kiko
 
+**Install, start, stop, uninstall: [`docs/INSTALL.md`](docs/INSTALL.md)** (one step-by-step procedure, Windows first).
+
 Personal AI gateway and system tray front-end.
 
 ## Install
@@ -23,7 +25,7 @@ Windows portable install (no admin, everything in `%USERPROFILE%\apps`):
 private venv `apps\kiko\venv` (offline: a `kikolib-*.whl` next to `install.py` or `--kikolib-wheel`). Details:
 [`docs/WINDOWS-PORTABLE-INSTALL.md`](docs/WINDOWS-PORTABLE-INSTALL.md).
 
-See [`docs/INSTALL.md`](docs/INSTALL.md) for keys, Claude Code, the GTK3 build prerequisites and uninstall.
+See [`docs/INSTALL.md`](docs/INSTALL.md) for the full procedure and [`docs/INSTALL-LINUX-DETAILS.md`](docs/INSTALL-LINUX-DETAILS.md) for keys, Claude Code, the .deb and GTK3 build.
 See [`docs/KIKO-AND-CLI.md`](docs/KIKO-AND-CLI.md) (and `.bg.md`) for Claude Code, aider, goose, rex, OpenCode, Codex and Gemini through the gateway.
 See [`docs/clients/CODEX.md`](docs/clients/CODEX.md) for Codex CLI through kiko on Windows (config.toml, sandbox, PowerShell).
 See [`docs/clients/README.md`](docs/clients/README.md) for the index of tested CLI clients (Claude Code, Codex, Aider, Goose, Gemini CLI).

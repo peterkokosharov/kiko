@@ -9,6 +9,10 @@ Release tags so far exist only for the libraries (`kikolib-v0.2.1`, `pkgkit-v0.1
 
 ## Unreleased (next version, planned 0.4.0)
 
+### Added: one install procedure; test ports
+
+`docs/INSTALL.md` is now one numbered procedure (Windows, then Linux); the old Linux text is `docs/INSTALL-LINUX-DETAILS.md`. `kiko_chain.py` reads `KIKO_PORT` / `KIKO_GW_PORT` (default 4000 / 4100) so a test copy can run beside the real one.
+
 ### Fixed: no console windows at Windows logon
 The chain's children (gateway, kiko-lite) and helper calls start with `CREATE_NO_WINDOW`. `install.py tray
 --autostart` now writes `kiko autostart.lnk` (pythonw, `kiko_chain.py --detach --then kiko-tray.exe`): chain plus

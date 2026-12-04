@@ -603,6 +603,19 @@ class ChainVenvAndAuth(unittest.TestCase):
         self.assertEqual(kiko_chain.serve_args()[:5], ["serve", "--host", "127.0.0.1", "--port", "4000"])
 
 
+class ChainPortEnv(unittest.TestCase):
+    def test_ports_from_env(self):
+        import importlib
+        try:
+            with mock.patch.dict(os.environ, {"KIKO_PORT": "4555", "KIKO_GW_PORT": "4556"}):
+                importlib.reload(kiko_chain)
+                self.assertEqual((kiko_chain.KIKO_PORT, kiko_chain.GW_PORT), (4555, 4556))
+                self.assertIn("4556", kiko_chain.GW_BASE)
+        finally:
+            importlib.reload(kiko_chain)
+        self.assertEqual((kiko_chain.KIKO_PORT, kiko_chain.GW_PORT), (4000, 4100))
+
+
 class Confinement(unittest.TestCase):
     """Record entries are not trusted: nothing outside the app folder (or the Start Menu) is touched."""
 
