@@ -8,7 +8,8 @@
 //! connections, parses requests, and hands them to Python through the C ABI. Python responds
 //! through the ABI; unanswered requests get a 500.
 
-mod http;
+mod conn;
+pub(crate) mod http;
 
 use std::collections::VecDeque;
 use std::io::Write;
@@ -33,14 +34,14 @@ struct QueueState {
     closed: bool,
 }
 
-struct Queue {
+pub(crate) struct Queue {
     state: Mutex<QueueState>,
     cv: Condvar,
     max: usize,
 }
 
 impl Queue {
-    fn new(max: usize) -> Self {
+    pub(crate) fn new(max: usize) -> Self {
         Self {
             state: Mutex::new(QueueState {
                 items: VecDeque::new(),
@@ -51,7 +52,7 @@ impl Queue {
         }
     }
 
-    fn push(&self, req: Box<Request>) -> Result<(), Box<Request>> {
+    pub(crate) fn push(&self, req: Box<Request>) -> Result<(), Box<Request>> {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if st.closed || st.items.len() >= self.max {
             return Err(req);
@@ -61,7 +62,7 @@ impl Queue {
         Ok(())
     }
 
-    fn pop(&self, timeout: Duration) -> Pop {
+    pub(crate) fn pop(&self, timeout: Duration) -> Pop {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let deadline = std::time::Instant::now() + timeout;
         loop {
@@ -84,7 +85,7 @@ impl Queue {
         }
     }
 
-    fn close(&self) {
+    pub(crate) fn close(&self) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         st.closed = true;
         self.cv.notify_all();
@@ -98,7 +99,7 @@ pub enum Pop {
 }
 
 #[derive(Clone, Debug)]
-pub struct Stats {
+pub(crate) struct Stats {
     pub active_connections: Arc<AtomicU32>,
     pub active_requests: Arc<AtomicU32>,
     pub total_requests: Arc<AtomicU64>,
@@ -130,10 +131,11 @@ pub struct Request {
     pub client_port: u16,
     pub headers: Vec<(String, String)>,
     pub http_minor: u8,
-    answered: bool,
-    stream: Option<TcpStream>,
-    done: Option<mpsc::Sender<ConnAction>>,
+    pub(crate) answered: bool,
+    pub(crate) stream: Option<TcpStream>,
+    pub(crate) done: Option<mpsc::Sender<ConnAction>>,
     pub keep_alive: bool,
+    pub(crate) streaming: bool,
 }
 
 impl Request {
@@ -150,6 +152,110 @@ impl Request {
 
     pub fn is_answered(&self) -> bool {
         self.answered
+    }
+
+    pub fn is_streaming(&self) -> bool {
+        self.streaming
+    }
+
+    pub fn abort_stream(&mut self) {
+        if self.streaming {
+            self.streaming = false;
+            if let Some(done) = self.done.take() {
+                let _ = done.send(ConnAction::Close);
+            }
+            self.stream.take();
+        }
+    }
+
+    pub fn begin_stream(
+        &mut self,
+        status: u16,
+        headers: &[(String, String)],
+    ) -> std::io::Result<()> {
+        if self.answered {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                "answered",
+            ));
+        }
+        let s = self
+            .stream
+            .as_mut()
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotConnected, "no stream"))?;
+        let reason = http::reason(status);
+        let mut out = Vec::new();
+        let _ = write!(out, "HTTP/1.1 {} {}\r\n", status, reason);
+        let mut has_conn = false;
+        for (k, v) in headers {
+            if k.eq_ignore_ascii_case("connection") {
+                has_conn = true;
+            }
+            let _ = write!(out, "{}: {}\r\n", k, v);
+        }
+        if self.http_minor == 1 {
+            let _ = write!(out, "Transfer-Encoding: chunked\r\n");
+        }
+        if !has_conn {
+            let _ = write!(out, "Connection: close\r\n");
+        }
+        let _ = write!(out, "\r\n");
+        s.write_all(&out)?;
+        s.flush()?;
+        self.answered = true;
+        self.streaming = true;
+        self.keep_alive = false;
+        Ok(())
+    }
+
+    pub fn stream_write(&mut self, data: &[u8]) -> std::io::Result<()> {
+        if !self.streaming {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                "not streaming",
+            ));
+        }
+        let s = self
+            .stream
+            .as_mut()
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotConnected, "no stream"))?;
+        if self.http_minor == 1 {
+            let mut out = Vec::new();
+            let _ = write!(out, "{:X}\r\n", data.len());
+            out.extend_from_slice(data);
+            out.extend_from_slice(b"\r\n");
+            s.write_all(&out)?;
+        } else {
+            s.write_all(data)?;
+        }
+        s.flush()
+    }
+
+    pub fn stream_ping(&mut self) -> std::io::Result<()> {
+        self.stream_write(b"event: ping\ndata: {\"type\":\"ping\"}\n\n")
+    }
+
+    pub fn stream_end(&mut self) -> std::io::Result<()> {
+        if !self.streaming {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                "not streaming",
+            ));
+        }
+        let s = self
+            .stream
+            .as_mut()
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotConnected, "no stream"))?;
+        if self.http_minor == 1 {
+            s.write_all(b"0\r\n\r\n")?;
+            s.flush()?;
+        }
+        self.streaming = false;
+        if let Some(done) = self.done.take() {
+            let _ = done.send(ConnAction::Close);
+        }
+        self.stream.take();
+        Ok(())
     }
 }
 
@@ -202,13 +308,13 @@ impl Server {
         let max_body = opts.max_body as usize;
         let max_conn = opts.max_connections.max(1);
         let idle = Duration::from_millis(opts.idle_timeout_ms.max(1) as u64);
-        let cfg = ConnCfg {
+        let cfg = conn::ConnCfg {
             max_header,
             max_body,
             max_conn,
             idle,
         };
-        let ctx = ConnCtx {
+        let ctx = conn::ConnCtx {
             queue: queue.clone(),
             stop: srv2.stop.clone(),
             stats: stats.clone(),
@@ -216,7 +322,7 @@ impl Server {
         };
         let handle = thread::Builder::new()
             .name("kk-accept".to_string())
-            .spawn(move || accept_loop(srv2, ctx))
+            .spawn(move || conn::accept_loop(srv2, ctx))
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
         *srv.accept_thread.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
         Ok(srv)
@@ -230,7 +336,7 @@ impl Server {
         self.queue.pop(timeout)
     }
 
-    pub fn stop(&self, _drain: Duration) {
+    pub fn stop(&self, drain: Duration) -> bool {
         self.stop.store(true, Ordering::SeqCst);
         let _ = self
             .listener
@@ -245,6 +351,18 @@ impl Server {
             .take()
         {
             let _ = h.join();
+        }
+        let deadline = std::time::Instant::now() + drain;
+        loop {
+            let active = self.stats.active_requests.load(Ordering::SeqCst);
+            let conns = self.stats.active_connections.load(Ordering::SeqCst);
+            if active == 0 && conns == 0 {
+                return true;
+            }
+            if std::time::Instant::now() >= deadline {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(10));
         }
     }
 
@@ -270,227 +388,8 @@ impl Drop for Server {
     }
 }
 
-#[derive(Clone, Copy)]
-struct ConnCfg {
-    max_header: usize,
-    max_body: usize,
-    max_conn: u32,
-    idle: Duration,
-}
-
-struct ConnCtx {
-    queue: Arc<Queue>,
-    stop: Arc<AtomicBool>,
-    stats: Arc<Stats>,
-    cfg: ConnCfg,
-}
-
-fn accept_loop(srv: Arc<Server>, ctx: ConnCtx) {
-    loop {
-        if srv.stop.load(Ordering::SeqCst) {
-            break;
-        }
-        let listener = srv.listener.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(ls) = listener.as_ref() else { break };
-        match ls.accept() {
-            Ok((stream, addr)) => {
-                drop(listener);
-                let active = ctx.stats.active_connections.load(Ordering::SeqCst);
-                if active >= ctx.cfg.max_conn {
-                    ctx.stats.rejected.fetch_add(1, Ordering::SeqCst);
-                    let _ = stream.set_nonblocking(false);
-                    respond_simple(stream, 503, "server busy", false);
-                    continue;
-                }
-                let c = ConnCtx {
-                    queue: ctx.queue.clone(),
-                    stop: ctx.stop.clone(),
-                    stats: ctx.stats.clone(),
-                    cfg: ctx.cfg,
-                };
-                let _ = thread::Builder::new()
-                    .name("kk-conn".to_string())
-                    .stack_size(256 * 1024)
-                    .spawn(move || handle_conn(stream, addr, c));
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                drop(listener);
-                thread::sleep(Duration::from_millis(10));
-            }
-            Err(_) => {
-                drop(listener);
-                if srv.stop.load(Ordering::SeqCst) {
-                    break;
-                }
-                thread::sleep(Duration::from_millis(10));
-            }
-        }
-    }
-}
-
-fn handle_conn(mut stream: TcpStream, addr: std::net::SocketAddr, ctx: ConnCtx) {
-    ctx.stats.active_connections.fetch_add(1, Ordering::SeqCst);
-    let _ = stream.set_nonblocking(false);
-    let _ = stream.set_nodelay(true);
-    let _ = stream.set_read_timeout(Some(ctx.cfg.idle.min(Duration::from_secs(30))));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(60)));
-    loop {
-        if ctx.stop.load(Ordering::SeqCst) {
-            break;
-        }
-        let parsed = match http::read_request(&mut stream, ctx.cfg.max_header, ctx.cfg.max_body) {
-            Ok(r) => r,
-            Err(resp) => {
-                ctx.stats.rejected.fetch_add(1, Ordering::SeqCst);
-                let _ = stream.write_all(resp.as_bytes());
-                let _ = stream.flush();
-                break;
-            }
-        };
-        match handle_one(stream, &addr, &ctx, parsed) {
-            Some(s) => stream = s,
-            None => break,
-        }
-    }
-    ctx.stats.active_connections.fetch_sub(1, Ordering::SeqCst);
-}
-
-fn handle_one(
-    stream: TcpStream,
-    addr: &std::net::SocketAddr,
-    ctx: &ConnCtx,
-    parsed: http::Parsed,
-) -> Option<TcpStream> {
-    let keep_alive = match parsed.http_minor {
-        0 => header_eq(&parsed.headers, "connection", "keep-alive"),
-        _ => !header_eq(&parsed.headers, "connection", "close"),
-    };
-    let (tx, rx) = mpsc::channel::<ConnAction>();
-    let req = Box::new(Request {
-        method: parsed.method,
-        path: parsed.path,
-        query: parsed.query,
-        body: parsed.body,
-        client_ip: addr.ip().to_string(),
-        client_port: addr.port(),
-        headers: parsed.headers,
-        http_minor: parsed.http_minor,
-        answered: false,
-        stream: Some(stream),
-        done: Some(tx),
-        keep_alive,
-    });
-    ctx.stats.total_requests.fetch_add(1, Ordering::SeqCst);
-    ctx.stats.active_requests.fetch_add(1, Ordering::SeqCst);
-    if let Err(mut r) = ctx.queue.push(req) {
-        ctx.stats.rejected.fetch_add(1, Ordering::SeqCst);
-        if let Some((s, done, _k)) = r.take_for_response() {
-            respond_with_action(s, 503, &[], b"{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"server busy\"}}", false, done);
-        }
-        ctx.stats.active_requests.fetch_sub(1, Ordering::SeqCst);
-        return None;
-    }
-    match rx.recv_timeout(Duration::from_secs(300)) {
-        Ok(ConnAction::KeepAlive(s)) => {
-            ctx.stats.active_requests.fetch_sub(1, Ordering::SeqCst);
-            let _ = s.set_read_timeout(Some(ctx.cfg.idle));
-            Some(s)
-        }
-        Ok(ConnAction::Close) | Err(_) => {
-            ctx.stats.active_requests.fetch_sub(1, Ordering::SeqCst);
-            None
-        }
-    }
-}
-
-fn header_eq(headers: &[(String, String)], name: &str, value: &str) -> bool {
+pub(crate) fn header_eq(headers: &[(String, String)], name: &str, value: &str) -> bool {
     headers
         .iter()
         .any(|(k, v)| k.eq_ignore_ascii_case(name) && v.eq_ignore_ascii_case(value))
-}
-
-pub fn respond_with_action(
-    mut stream: TcpStream,
-    status: u16,
-    headers: &[(String, String)],
-    body: &[u8],
-    keep_alive: bool,
-    done: mpsc::Sender<ConnAction>,
-) {
-    let reason = http::reason(status);
-    let mut out = Vec::with_capacity(128 + body.len());
-    let _ = write!(out, "HTTP/1.1 {} {}\r\n", status, reason);
-    let mut has_content_length = false;
-    let mut has_connection = false;
-    for (k, v) in headers {
-        if k.eq_ignore_ascii_case("content-length") {
-            has_content_length = true;
-        }
-        if k.eq_ignore_ascii_case("connection") {
-            has_connection = true;
-        }
-        let _ = write!(out, "{}: {}\r\n", k, v);
-    }
-    if !has_content_length {
-        let _ = write!(out, "Content-Length: {}\r\n", body.len());
-    }
-    if !has_connection {
-        let conn = if keep_alive { "keep-alive" } else { "close" };
-        let _ = write!(out, "Connection: {}\r\n", conn);
-    }
-    let _ = write!(out, "\r\n");
-    out.extend_from_slice(body);
-    let write_ok = stream.write_all(&out).and_then(|_| stream.flush()).is_ok();
-    if keep_alive && write_ok {
-        let _ = done.send(ConnAction::KeepAlive(stream));
-    } else {
-        let _ = done.send(ConnAction::Close);
-    }
-}
-
-pub fn respond_500(stream: TcpStream, done: mpsc::Sender<ConnAction>) {
-    let body = b"{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"internal server error\"}}";
-    respond_with_action(stream, 500, &[], body, false, done);
-}
-
-fn respond_on_raw(
-    mut stream: TcpStream,
-    status: u16,
-    headers: &[(String, String)],
-    body: &[u8],
-    keep_alive: bool,
-) {
-    let reason = http::reason(status);
-    let mut out = Vec::with_capacity(128 + body.len());
-    let _ = write!(out, "HTTP/1.1 {} {}\r\n", status, reason);
-    let mut has_content_length = false;
-    let mut has_connection = false;
-    for (k, v) in headers {
-        if k.eq_ignore_ascii_case("content-length") {
-            has_content_length = true;
-        }
-        if k.eq_ignore_ascii_case("connection") {
-            has_connection = true;
-        }
-        let _ = write!(out, "{}: {}\r\n", k, v);
-    }
-    if !has_content_length {
-        let _ = write!(out, "Content-Length: {}\r\n", body.len());
-    }
-    if !has_connection {
-        let conn = if keep_alive { "keep-alive" } else { "close" };
-        let _ = write!(out, "Connection: {}\r\n", conn);
-    }
-    let _ = write!(out, "\r\n");
-    out.extend_from_slice(body);
-    let _ = stream.write_all(&out);
-    let _ = stream.flush();
-}
-
-fn respond_simple(stream: TcpStream, status: u16, msg: &str, keep_alive: bool) {
-    let body = format!(
-        "{{\"type\":\"error\",\"error\":{{\"type\":\"api_error\",\"message\":\"{}\"}}}}",
-        msg
-    );
-    respond_on_raw(stream, status, &[], body.as_bytes(), keep_alive);
 }

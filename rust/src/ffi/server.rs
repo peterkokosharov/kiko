@@ -154,10 +154,10 @@ pub unsafe extern "C" fn kk_server_stop(srv: *mut KkServerHandle, drain_ms: u32)
             set_last_error("server_stop: null");
             return KK_EINVAL;
         }
-        (*srv)
+        let ok = (*srv)
             .inner
             .stop(std::time::Duration::from_millis(drain_ms as u64));
-        KK_OK
+        if ok { KK_OK } else { KK_TIMEOUT }
     })
 }
 
@@ -295,7 +295,7 @@ pub unsafe extern "C" fn kk_req_respond(
         } else {
             std::slice::from_raw_parts(body, body_len)
         };
-        crate::server::respond_with_action(stream, status, &hdrs, body_slice, keep_alive, done);
+        crate::server::http::respond_with_action(stream, status, &hdrs, body_slice, keep_alive, done);
         KK_OK
     })
 }
@@ -310,11 +310,110 @@ pub unsafe extern "C" fn kk_req_free(req: *mut KkReqHandle) {
     // SAFETY: raw pointers are checked for null; access follows the C ABI contract.
     let _ = guard(|| unsafe {
         let mut b = Box::from_raw(req);
-        if !b.inner.is_answered() {
+        if b.inner.is_streaming() {
+            b.inner.abort_stream();
+        } else if !b.inner.is_answered() {
             if let Some((stream, done, _keep_alive)) = b.inner.take_for_response() {
-                crate::server::respond_500(stream, done);
+                crate::server::http::respond_500(stream, done);
             }
         }
         KK_OK
     });
+}
+
+/// # Safety
+/// Pointers must be valid for the given lengths.
+#[no_mangle]
+pub unsafe extern "C" fn kk_req_stream_begin(
+    req: *mut KkReqHandle,
+    status: u16,
+    headers: *const KkHeader,
+    n_headers: usize,
+) -> i32 {
+    // SAFETY: raw pointers are checked for null; access follows the C ABI contract.
+    guard(|| unsafe {
+        if req.is_null() {
+            set_last_error("req_stream_begin: null req");
+            return KK_EINVAL;
+        }
+        let r = &mut (*req).inner;
+        let mut hdrs: Vec<(String, String)> = Vec::new();
+        if !headers.is_null() && n_headers > 0 {
+            let hs = std::slice::from_raw_parts(headers, n_headers);
+            for h in hs {
+                let n = kkstr_to_string(h.name);
+                let v = kkstr_to_string(h.value);
+                if n.bytes().any(|b| b == b'\r' || b == b'\n') || v.bytes().any(|b| b == b'\r' || b == b'\n') {
+                    set_last_error("req_stream_begin: header contains CR/LF");
+                    return KK_EINVAL;
+                }
+                hdrs.push((n, v));
+            }
+        }
+        match r.begin_stream(status, &hdrs) {
+            Ok(()) => KK_OK,
+            Err(e) => {
+                set_last_error(format!("req_stream_begin: {e}"));
+                KK_ESTATE
+            }
+        }
+    })
+}
+
+/// # Safety
+/// `req` must be valid. `data` must point to `len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn kk_req_stream_write(req: *mut KkReqHandle, data: *const u8, len: usize) -> i32 {
+    // SAFETY: raw pointers are checked for null; access follows the C ABI contract.
+    guard(|| unsafe {
+        if req.is_null() {
+            set_last_error("req_stream_write: null req");
+            return KK_EINVAL;
+        }
+        let r = &mut (*req).inner;
+        let slice = if data.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(data, len) };
+        match r.stream_write(slice) {
+            Ok(()) => KK_OK,
+            Err(_) => {
+                set_last_error("req_stream_write: client gone");
+                KK_ECLOSED
+            }
+        }
+    })
+}
+
+/// # Safety
+/// `req` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn kk_req_stream_ping(req: *mut KkReqHandle) -> i32 {
+    // SAFETY: raw pointers are checked for null; access follows the C ABI contract.
+    guard(|| unsafe {
+        if req.is_null() { return KK_EINVAL; }
+        let r = &mut (*req).inner;
+        match r.stream_ping() {
+            Ok(()) => KK_OK,
+            Err(_) => {
+                set_last_error("req_stream_ping: client gone");
+                KK_ECLOSED
+            }
+        }
+    })
+}
+
+/// # Safety
+/// `req` must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn kk_req_stream_end(req: *mut KkReqHandle) -> i32 {
+    // SAFETY: raw pointers are checked for null; access follows the C ABI contract.
+    guard(|| unsafe {
+        if req.is_null() { return KK_EINVAL; }
+        let r = &mut (*req).inner;
+        match r.stream_end() {
+            Ok(()) => KK_OK,
+            Err(e) => {
+                set_last_error(format!("req_stream_end: {e}"));
+                KK_ESTATE
+            }
+        }
+    })
 }

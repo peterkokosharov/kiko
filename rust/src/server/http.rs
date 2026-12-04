@@ -4,8 +4,11 @@
 
 //! Tiny HTTP/1.1 request parsing helpers for S03.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::sync::mpsc;
+
+use super::ConnAction;
 
 #[derive(Debug)]
 pub struct Parsed {
@@ -157,6 +160,92 @@ fn split_path_query(raw: &str) -> (String, String) {
     } else {
         (raw.to_string(), String::new())
     }
+}
+
+pub fn respond_with_action(
+    mut stream: TcpStream,
+    status: u16,
+    headers: &[(String, String)],
+    body: &[u8],
+    keep_alive: bool,
+    done: mpsc::Sender<ConnAction>,
+) {
+    let reason = reason(status);
+    let mut out = Vec::with_capacity(128 + body.len());
+    let _ = write!(out, "HTTP/1.1 {} {}\r\n", status, reason);
+    let mut has_content_length = false;
+    let mut has_connection = false;
+    for (k, v) in headers {
+        if k.eq_ignore_ascii_case("content-length") {
+            has_content_length = true;
+        }
+        if k.eq_ignore_ascii_case("connection") {
+            has_connection = true;
+        }
+        let _ = write!(out, "{}: {}\r\n", k, v);
+    }
+    if !has_content_length {
+        let _ = write!(out, "Content-Length: {}\r\n", body.len());
+    }
+    if !has_connection {
+        let conn = if keep_alive { "keep-alive" } else { "close" };
+        let _ = write!(out, "Connection: {}\r\n", conn);
+    }
+    let _ = write!(out, "\r\n");
+    out.extend_from_slice(body);
+    let write_ok = stream.write_all(&out).and_then(|_| stream.flush()).is_ok();
+    if keep_alive && write_ok {
+        let _ = done.send(ConnAction::KeepAlive(stream));
+    } else {
+        let _ = done.send(ConnAction::Close);
+    }
+}
+
+pub fn respond_500(stream: TcpStream, done: mpsc::Sender<ConnAction>) {
+    let body = b"{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"internal server error\"}}";
+    respond_with_action(stream, 500, &[], body, false, done);
+}
+
+pub fn respond_on_raw(
+    mut stream: TcpStream,
+    status: u16,
+    headers: &[(String, String)],
+    body: &[u8],
+    keep_alive: bool,
+) {
+    let reason = reason(status);
+    let mut out = Vec::with_capacity(128 + body.len());
+    let _ = write!(out, "HTTP/1.1 {} {}\r\n", status, reason);
+    let mut has_content_length = false;
+    let mut has_connection = false;
+    for (k, v) in headers {
+        if k.eq_ignore_ascii_case("content-length") {
+            has_content_length = true;
+        }
+        if k.eq_ignore_ascii_case("connection") {
+            has_connection = true;
+        }
+        let _ = write!(out, "{}: {}\r\n", k, v);
+    }
+    if !has_content_length {
+        let _ = write!(out, "Content-Length: {}\r\n", body.len());
+    }
+    if !has_connection {
+        let conn = if keep_alive { "keep-alive" } else { "close" };
+        let _ = write!(out, "Connection: {}\r\n", conn);
+    }
+    let _ = write!(out, "\r\n");
+    out.extend_from_slice(body);
+    let _ = stream.write_all(&out);
+    let _ = stream.flush();
+}
+
+pub fn respond_simple(stream: TcpStream, status: u16, msg: &str, keep_alive: bool) {
+    let body = format!(
+        "{{\"type\":\"error\",\"error\":{{\"type\":\"api_error\",\"message\":\"{}\"}}}}",
+        msg
+    );
+    respond_on_raw(stream, status, &[], body.as_bytes(), keep_alive);
 }
 
 #[cfg(test)]

@@ -8,6 +8,6 @@ This package loads the shared library with ctypes and exposes a small Python API
 check and error mapping in one place so the rest of the app does not touch raw C types.
 """
 
-from ._ffi import KernelError, load
+from ._ffi import ClientGone, KernelError, ServerStopped, load
 
-__all__ = ["KernelError", "load"]
+__all__ = ["ClientGone", "KernelError", "ServerStopped", "load"]

@@ -23,6 +23,7 @@ const KK_EINVAL: i32 = -1;
 const KK_EIO: i32 = -2;
 const KK_ESMALL: i32 = -8;
 const KK_ESTATE: i32 = -9;
+const KK_ECLOSED: i32 = -10;
 const KK_EPANIC: i32 = -99;
 const KK_ABI_VERSION: u32 = 1;
 
