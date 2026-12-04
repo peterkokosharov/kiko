@@ -154,6 +154,17 @@ T(test_posix_rss) {
     ASSERT(rss > 0);
 }
 
+T(test_posix_private_write) {
+    const char *path = "/tmp/kiko_private_test";
+    struct stat st;
+    const char msg[] = "secret";
+    ASSERT_EQ_INT(kiko_posix_write_private(path, msg, sizeof(msg)-1), 0);
+    ASSERT(stat(path, &st) == 0);
+    ASSERT((st.st_mode & 077) == 0);
+    unlink(path);
+}
+
+
 T(test_keystore_env) {
     char *v;
     setenv("KIKO_TEST_SECRET", "abc123", 1);
@@ -248,6 +259,7 @@ int main(void)
     RUN(test_sse_parser_multiline_comment);
     RUN(test_tokens_estimate);
     RUN(test_posix_rss);
+    RUN(test_posix_private_write);
     RUN(test_keystore_env);
     RUN(test_keystore_file_mode);
     RUN(test_keystore_dir_lookup_and_set);
