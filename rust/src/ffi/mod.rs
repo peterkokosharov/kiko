@@ -12,9 +12,13 @@
 use std::cell::RefCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
+use crate::events;
+
 // Status codes from kiko_kernel.h. They are plain integers so Python/ctypes can compare them.
 const KK_OK: i32 = 0;
+const KK_MORE: i32 = 2;
 const KK_EINVAL: i32 = -1;
+const KK_TIMEOUT: i32 = -4;
 const KK_ESMALL: i32 = -8;
 const KK_EPANIC: i32 = -99;
 const KK_ABI_VERSION: u32 = 1;
@@ -22,7 +26,7 @@ const KK_ABI_VERSION: u32 = 1;
 thread_local! {
     // Thread-local: each calling thread gets its own last error message.
     // RefCell allows mutable access to the String inside this thread without a Mutex.
-    static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
+    static LAST_ERROR: RefCell<String> = RefCell::new(String::new());
 }
 
 fn set_last_error(msg: impl Into<String>) {
@@ -110,7 +114,93 @@ pub unsafe extern "C" fn kk_last_error(buf: *mut u8, cap: usize, needed: *mut us
     })
 }
 
-/// Test hook used by S01 acceptance tests.
+/// C string view (UTF-8 bytes + length), not NUL-terminated.
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct KkStr {
+    pub ptr: *const u8,
+    pub len: usize,
+}
+
+/// Event returned by kk_events_next.
+#[repr(C)]
+pub struct KkEvent {
+    pub level: i32,
+    pub ts_ms: u64,
+    pub target: KkStr,
+    pub msg: KkStr,
+    pub dropped: u64,
+}
+
+thread_local! {
+    // Buffers backing the kk_str pointers returned by kk_events_next on this thread.
+    static LAST_EVENT_TARGET: RefCell<String> = RefCell::new(String::new());
+    static LAST_EVENT_MSG: RefCell<String> = RefCell::new(String::new());
+}
+
+fn make_kk_str(s: &str) -> KkStr {
+    KkStr {
+        ptr: s.as_ptr(),
+        len: s.len(),
+    }
+}
+
+/// Set the global kernel log level (1=error .. 4=debug).
+#[no_mangle]
+pub extern "C" fn kk_set_log_level(level: i32) -> i32 {
+    guard(|| match events::set_level(level) {
+        Ok(()) => {
+            clear_last_error();
+            KK_OK
+        }
+        Err(msg) => {
+            set_last_error(msg);
+            KK_EINVAL
+        }
+    })
+}
+
+/// Wait for next kernel event. KK_MORE on success, KK_TIMEOUT when no event arrives in time.
+///
+/// # Safety
+/// `ev` must be a valid writable pointer to a `KkEvent` (or null, which returns KK_EINVAL).
+#[no_mangle]
+pub unsafe extern "C" fn kk_events_next(timeout_ms: i32, ev: *mut KkEvent) -> i32 {
+    guard(|| {
+        let Some(next) = events::next(timeout_ms) else {
+            return KK_TIMEOUT;
+        };
+        if ev.is_null() {
+            set_last_error("events_next: null out pointer");
+            return KK_EINVAL;
+        }
+        // Store strings in thread-locals so returned kk_str pointers remain valid until next call.
+        LAST_EVENT_TARGET.with(|cell| *cell.borrow_mut() = next.record.target);
+        LAST_EVENT_MSG.with(|cell| *cell.borrow_mut() = next.record.msg);
+
+        let target = LAST_EVENT_TARGET.with(|cell| {
+            let b = cell.borrow();
+            make_kk_str(b.as_str())
+        });
+        let msg = LAST_EVENT_MSG.with(|cell| {
+            let b = cell.borrow();
+            make_kk_str(b.as_str())
+        });
+        // SAFETY: caller provided a valid writable pointer to KkEvent.
+        unsafe {
+            *ev = KkEvent {
+                level: next.record.level,
+                ts_ms: next.record.ts_ms,
+                target,
+                msg,
+                dropped: next.dropped,
+            };
+        }
+        KK_MORE
+    })
+}
+
+/// Test hook used by S01/S02 acceptance tests.
 ///
 /// mode 0 -> KK_OK; 1 -> KK_EINVAL; 2 -> panic (must be caught by guard); other -> KK_EINVAL.
 #[no_mangle]
@@ -122,6 +212,7 @@ pub extern "C" fn kk_selftest(mode: i32) -> i32 {
         }
         1 => {
             set_last_error("selftest: invalid");
+            events::emit(events::KK_LOG_WARN, "selftest", "selftest: invalid");
             KK_EINVAL
         }
         2 => {
