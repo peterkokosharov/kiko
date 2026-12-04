@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Peter Kokosharov (see LICENSE)
  *
- * retry.h - retry policy/backoff/Retry-After. Stub header (L6).
+ * retry.h - retry policy/backoff/Retry-After (kikolib.retry sibling).
  */
 #ifndef KIKO_RETRY_H
 #define KIKO_RETRY_H
@@ -9,11 +9,17 @@
 #include <stdint.h>
 
 typedef struct {
-    uint32_t attempts;
-    uint32_t base_delay_ms;
-    uint32_t max_delay_ms;
-    uint32_t budget_ms;
-    int jitter; /* 1=full jitter */
+    uint32_t attempts;       /* total tries including first; 0 = default 5 */
+    uint32_t base_delay_ms;  /* 0 = 1000 */
+    uint32_t max_delay_ms;   /* 0 = 20000 */
+    uint32_t budget_ms;      /* 0 = 90000 */
+    int jitter;              /* 1 = full jitter */
 } kiko_retry_policy;
+
+/* Parse Retry-After value (delta-seconds). Returns seconds >=0, or -1 if invalid. */
+double kiko_retry_parse_after_seconds(const char *value);
+
+/* Compute backoff delay in ms for attempt_index (0-based wait after first failure). */
+uint32_t kiko_retry_delay_ms(const kiko_retry_policy *p, uint32_t attempt_index);
 
 #endif

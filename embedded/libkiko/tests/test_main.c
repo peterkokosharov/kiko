@@ -14,6 +14,7 @@
 #include "kiko/tokens.h"
 #include "kiko/posix.h"
 #include "kiko/keystore.h"
+#include "kiko/retry.h"
 #include <stdlib.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -125,6 +126,21 @@ T(test_sse_parser_basic) {
     kiko_sse_parser_free(&p);
 }
 
+T(test_sse_parser_multiline_comment) {
+    kiko_sse_parser p;
+    kiko_sse_event ev;
+    int r;
+    kiko_sse_parser_init(&p);
+    r = kiko_sse_parser_feed(&p, ": keepalive", &ev); ASSERT_EQ_INT(r, 0);
+    r = kiko_sse_parser_feed(&p, "data: line1", &ev); ASSERT_EQ_INT(r, 0);
+    r = kiko_sse_parser_feed(&p, "data: line2", &ev); ASSERT_EQ_INT(r, 0);
+    r = kiko_sse_parser_feed(&p, "", &ev); ASSERT_EQ_INT(r, 1);
+    ASSERT(ev.data && strcmp(ev.data, "line1\nline2") == 0);
+    kiko_sse_event_free(&ev);
+    kiko_sse_parser_free(&p);
+}
+
+
 
 T(test_tokens_estimate) {
     ASSERT_EQ_INT(kiko_tokens_estimate_text("", 0), 0);
@@ -171,6 +187,27 @@ T(test_keystore_file_mode) {
     unlink(path);
 }
 
+T(test_retry_parse_after) {
+    ASSERT(kiko_retry_parse_after_seconds("2") == 2.0);
+    ASSERT(kiko_retry_parse_after_seconds(" 1.5 ") == 1.5);
+    ASSERT(kiko_retry_parse_after_seconds("bad") < 0);
+    ASSERT(kiko_retry_parse_after_seconds("") < 0);
+}
+
+T(test_retry_delay) {
+    kiko_retry_policy p = {0};
+    p.attempts = 5;
+    p.base_delay_ms = 1000;
+    p.max_delay_ms = 20000;
+    p.budget_ms = 90000;
+    p.jitter = 0;
+    ASSERT_EQ_INT(kiko_retry_delay_ms(&p, 0), 1000);
+    ASSERT_EQ_INT(kiko_retry_delay_ms(&p, 1), 2000);
+    ASSERT_EQ_INT(kiko_retry_delay_ms(&p, 2), 4000);
+    ASSERT_EQ_INT(kiko_retry_delay_ms(&p, 10), 20000);
+}
+
+
 
 
 
@@ -186,10 +223,13 @@ int main(void)
     RUN(test_sse_encode_basic);
     RUN(test_sse_ping);
     RUN(test_sse_parser_basic);
+    RUN(test_sse_parser_multiline_comment);
     RUN(test_tokens_estimate);
     RUN(test_posix_rss);
     RUN(test_keystore_env);
     RUN(test_keystore_file_mode);
+    RUN(test_retry_parse_after);
+    RUN(test_retry_delay);
     if (g_fail) {
         fprintf(stderr, "%d test(s) failed\n", g_fail);
         return 1;

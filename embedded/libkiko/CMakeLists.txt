@@ -18,6 +18,7 @@ add_library(kiko
   src/tokens.c
   src/posix.c
   src/keystore.c
+  src/retry.c
 )
 
 target_include_directories(kiko PUBLIC
