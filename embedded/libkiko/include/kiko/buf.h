@@ -31,6 +31,10 @@ int kiko_buf_append(kiko_buf *b, const void *data, size_t len);
 /* Append a NUL-terminated C string. Returns 0 on success, -1 on cap/oom. */
 int kiko_buf_append_str(kiko_buf *b, const char *s);
 
+/* Append printf-formatted text. Returns 0 on success, -1 on cap/oom/format error.
+ * On failure the buffer keeps its previous valid content. */
+int kiko_buf_printf(kiko_buf *b, const char *fmt, ...);
+
 /* Reset length to 0 (keeps allocation). */
 void kiko_buf_reset(kiko_buf *b);
 

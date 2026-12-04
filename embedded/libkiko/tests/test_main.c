@@ -65,12 +65,32 @@ T(test_str_basic) {
     ASSERT(!kiko_str_startswith(c, a));
 }
 
+T(test_buf_printf) {
+    kiko_buf b;
+    kiko_buf_init(&b, 32);
+    ASSERT_EQ_INT(kiko_buf_printf(&b, "hi %s #%d", "kiko", 2), 0);
+    ASSERT(strcmp(b.data, "hi kiko #2") == 0);
+    ASSERT_EQ_INT(b.len, 10);
+    kiko_buf_free(&b);
+}
+
+T(test_buf_printf_cap) {
+    kiko_buf b;
+    kiko_buf_init(&b, 5);
+    ASSERT_EQ_INT(kiko_buf_printf(&b, "%s", "12345"), 0);
+    ASSERT_EQ_INT(kiko_buf_printf(&b, "%s", "6"), -1);
+    ASSERT(strcmp(b.data, "12345") == 0);
+    kiko_buf_free(&b);
+}
+
 int main(void)
 {
     RUN(test_buf_basic);
     RUN(test_buf_cap);
     RUN(test_buf_reset);
     RUN(test_str_basic);
+    RUN(test_buf_printf);
+    RUN(test_buf_printf_cap);
     if (g_fail) {
         fprintf(stderr, "%d test(s) failed\n", g_fail);
         return 1;
