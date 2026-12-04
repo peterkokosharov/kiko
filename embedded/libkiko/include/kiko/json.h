@@ -32,6 +32,10 @@ int kiko_json_is_array(const kiko_json *v);
 /* Rough token estimate by walking strings in JSON and summing bytes/4. */
 unsigned long long kiko_json_estimate_tokens(const kiko_json *v);
 
+/* Return copied string for OpenAI delta content (choices[0].delta.content), or NULL.
+ * Caller frees returned string. */
+char *kiko_json_openai_delta_content(const kiko_json *root);
+
 void kiko_json_free(kiko_json *v);
 
 #endif
