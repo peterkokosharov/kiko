@@ -7,6 +7,7 @@
 #define KIKO_HTTP1_H
 
 #include <stddef.h>
+#include "kiko/buf.h"
 
 /* Parse status line like "HTTP/1.1 200 OK". Returns status code or -1. */
 int kiko_http1_parse_status_code(const char *line);
@@ -30,5 +31,9 @@ int kiko_http1_parse_request_line(const char *line, char *method, size_t method_
 int kiko_http1_parse_url(const char *url, char *scheme, size_t scheme_cap,
                          char *host, size_t host_cap, int *port,
                          char *path, size_t path_cap);
+
+/* Format a minimal HTTP/1.1 response into out (body is raw bytes). */
+int kiko_http1_format_response(kiko_buf *out, int status, const char *reason,
+                               const char *content_type, const void *body, size_t body_len);
 
 #endif

@@ -135,3 +135,15 @@ int kiko_http1_parse_url(const char *url, char *scheme, size_t scheme_cap,
     }
     return 0;
 }
+
+int kiko_http1_format_response(kiko_buf *out, int status, const char *reason,
+                               const char *content_type, const void *body, size_t body_len)
+{
+    if (!out || !reason || !content_type) return -1;
+    if (kiko_buf_printf(out, "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
+                        status, reason, content_type, body_len) != 0) return -1;
+    if (body_len > 0 && body) {
+        if (kiko_buf_append(out, body, body_len) != 0) return -1;
+    }
+    return 0;
+}
