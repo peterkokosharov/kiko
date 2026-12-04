@@ -208,3 +208,25 @@ char *kiko_json_openai_delta_content(const kiko_json *root)
     memcpy(out, s, n + 1);
     return out;
 }
+
+char *kiko_json_openai_message_content(const kiko_json *root)
+{
+    struct json_object *choices, *c0, *msg, *content;
+    const char *s;
+    size_t n;
+    char *out;
+    if (!root || !root->obj || !json_object_is_type(root->obj, json_type_object)) return NULL;
+    if (!json_object_object_get_ex(root->obj, "choices", &choices)) return NULL;
+    if (!json_object_is_type(choices, json_type_array) || json_object_array_length(choices) < 1) return NULL;
+    c0 = json_object_array_get_idx(choices, 0);
+    if (!c0 || !json_object_object_get_ex(c0, "message", &msg)) return NULL;
+    if (!json_object_object_get_ex(msg, "content", &content)) return NULL;
+    if (!json_object_is_type(content, json_type_string)) return NULL;
+    s = json_object_get_string(content);
+    if (!s) return NULL;
+    n = strlen(s);
+    out = (char *)malloc(n + 1);
+    if (!out) return NULL;
+    memcpy(out, s, n + 1);
+    return out;
+}

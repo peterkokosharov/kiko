@@ -430,6 +430,18 @@ T(test_json_openai_delta_content) {
     free(s);
     kiko_json_free(v);
 }
+
+T(test_json_openai_message_content) {
+    const char *js = "{\"choices\":[{\"message\":{\"content\":\"Hi\"}}]}";
+    kiko_json *v = kiko_json_loads(js, strlen(js), 4096, 16);
+    char *s;
+    ASSERT(v != NULL);
+    s = kiko_json_openai_message_content(v);
+    ASSERT(s != NULL);
+    ASSERT(strcmp(s, "Hi") == 0);
+    free(s);
+    kiko_json_free(v);
+}
 #endif
 
 
@@ -474,6 +486,7 @@ int main(void)
     RUN(test_json_getters);
     RUN(test_json_estimate_tokens);
     RUN(test_json_openai_delta_content);
+    RUN(test_json_openai_message_content);
 #endif
     if (g_fail) {
         fprintf(stderr, "%d test(s) failed\n", g_fail);

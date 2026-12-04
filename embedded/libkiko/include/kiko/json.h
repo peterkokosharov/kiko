@@ -36,6 +36,10 @@ unsigned long long kiko_json_estimate_tokens(const kiko_json *v);
  * Caller frees returned string. */
 char *kiko_json_openai_delta_content(const kiko_json *root);
 
+/* Return copied string for OpenAI message content (choices[0].message.content), or NULL.
+ * Caller frees returned string. */
+char *kiko_json_openai_message_content(const kiko_json *root);
+
 void kiko_json_free(kiko_json *v);
 
 #endif
