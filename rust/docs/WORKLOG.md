@@ -8,3 +8,4 @@ step | what | why | gate result
 --- | --- | --- | ---
 kit | plan, rules, container kit, skeleton for the OpenWrt binary | first product idea | not run
 kit | rework: shared-library kernel + Python ctypes, ABI header, mock upstream, golden files, service files | owner changed the product (PLAN section 15) | not run (no Rust on the kit machine); mock + golden + curl lib tested with Python 3.14 and curl on Windows
+S01 | added ffi ABI (kk_abi_version/version/last_error/selftest panic guard), ctypes wrapper, S01 curl check | first ABI slice so Python can load libkiko_kernel and get safe errors | convict-gate S01: GREEN
