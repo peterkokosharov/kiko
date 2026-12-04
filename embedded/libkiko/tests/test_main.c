@@ -102,6 +102,24 @@ T(test_sse_ping) {
     kiko_buf_free(&b);
 }
 
+T(test_sse_parser_basic) {
+    kiko_sse_parser p;
+    kiko_sse_event ev;
+    int r;
+    kiko_sse_parser_init(&p);
+    r = kiko_sse_parser_feed(&p, "event: message", &ev);
+    ASSERT_EQ_INT(r, 0);
+    r = kiko_sse_parser_feed(&p, "data: hello", &ev);
+    ASSERT_EQ_INT(r, 0);
+    r = kiko_sse_parser_feed(&p, "", &ev);
+    ASSERT_EQ_INT(r, 1);
+    ASSERT(ev.event && strcmp(ev.event, "message") == 0);
+    ASSERT(ev.data && strcmp(ev.data, "hello") == 0);
+    kiko_sse_event_free(&ev);
+    kiko_sse_parser_free(&p);
+}
+
+
 T(test_tokens_estimate) {
     ASSERT_EQ_INT(kiko_tokens_estimate_text("", 0), 0);
     ASSERT_EQ_INT(kiko_tokens_estimate_text("a", 1), 1);
@@ -127,6 +145,7 @@ int main(void)
     RUN(test_buf_printf_cap);
     RUN(test_sse_encode_basic);
     RUN(test_sse_ping);
+    RUN(test_sse_parser_basic);
     RUN(test_tokens_estimate);
     RUN(test_posix_rss);
     if (g_fail) {

@@ -68,3 +68,109 @@ int kiko_sse_ping(kiko_buf *out)
     if (!out) return -1;
     return kiko_buf_append_str(out, ": ping\n\n");
 }
+
+static char *xstrdup(const char *s)
+{
+    size_t n;
+    char *p;
+    if (!s) return NULL;
+    n = strlen(s);
+    p = (char *)malloc(n + 1);
+    if (!p) return NULL;
+    memcpy(p, s, n + 1);
+    return p;
+}
+
+void kiko_sse_parser_init(kiko_sse_parser *p)
+{
+    if (!p) return;
+    memset(p, 0, sizeof(*p));
+}
+
+static void parser_clear(kiko_sse_parser *p)
+{
+    free(p->event); p->event = NULL;
+    free(p->data); p->data = NULL; p->data_len = 0; p->data_cap = 0;
+    free(p->id); p->id = NULL;
+    p->has_event = 0; p->has_data = 0; p->has_id = 0;
+}
+
+void kiko_sse_parser_free(kiko_sse_parser *p)
+{
+    if (!p) return;
+    parser_clear(p);
+}
+
+static int data_append(kiko_sse_parser *p, const char *s, size_t len)
+{
+    size_t need = p->data_len + len + 1;
+    char *n;
+    if (need > p->data_cap) {
+        size_t cap = p->data_cap ? p->data_cap * 2 : 64;
+        if (cap < need) cap = need;
+        n = (char *)realloc(p->data, cap);
+        if (!n) return -1;
+        p->data = n;
+        p->data_cap = cap;
+    }
+    memcpy(p->data + p->data_len, s, len);
+    p->data_len += len;
+    p->data[p->data_len] = '\0';
+    return 0;
+}
+
+static int emit_event(kiko_sse_parser *p, kiko_sse_event *ev)
+{
+    if (!p->has_data && !p->has_event && !p->has_id) return 0;
+    memset(ev, 0, sizeof(*ev));
+    if (p->has_event) ev->event = xstrdup(p->event ? p->event : "");
+    if (p->has_id) ev->id = xstrdup(p->id ? p->id : "");
+    if (p->has_data) {
+        ev->data = xstrdup(p->data ? p->data : "");
+    } else {
+        ev->data = xstrdup("");
+    }
+    parser_clear(p);
+    if (!ev->data) { kiko_sse_event_free(ev); return -1; }
+    return 1;
+}
+
+int kiko_sse_parser_feed(kiko_sse_parser *p, const char *line, kiko_sse_event *ev)
+{
+    const char *field = line;
+    const char *value = "";
+    const char *colon;
+    size_t flen;
+
+    if (!p || !line || !ev) return -1;
+    if (line[0] == '\0') {
+        return emit_event(p, ev);
+    }
+    if (line[0] == ':') return 0; /* comment */
+
+    colon = strchr(line, ':');
+    if (colon) {
+        flen = (size_t)(colon - line);
+        value = colon + 1;
+        if (*value == ' ') value++;
+    } else {
+        flen = strlen(line);
+        value = "";
+    }
+
+    if (flen == 5 && strncmp(field, "event", 5) == 0) {
+        free(p->event); p->event = xstrdup(value); p->has_event = 1; return p->event ? 0 : -1;
+    }
+    if (flen == 4 && strncmp(field, "data", 4) == 0) {
+        if (p->has_data) { if (data_append(p, "\n", 1) != 0) return -1; }
+        if (data_append(p, value, strlen(value)) != 0) return -1;
+        p->has_data = 1;
+        return 0;
+    }
+    if (flen == 2 && strncmp(field, "id", 2) == 0) {
+        /* ignore id with NUL (not possible in C string) */
+        free(p->id); p->id = xstrdup(value); p->has_id = 1; return p->id ? 0 : -1;
+    }
+    /* retry and unknown fields ignored */
+    return 0;
+}

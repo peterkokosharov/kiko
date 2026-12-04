@@ -23,4 +23,21 @@ int kiko_sse_encode(kiko_buf *out, const char *event, const char *data, const ch
 /* Encode a keep-alive ping comment. */
 int kiko_sse_ping(kiko_buf *out);
 
+typedef struct {
+    char *event;
+    char *data;
+    size_t data_len;
+    size_t data_cap;
+    char *id;
+    int has_event;
+    int has_data;
+    int has_id;
+} kiko_sse_parser;
+
+void kiko_sse_parser_init(kiko_sse_parser *p);
+void kiko_sse_parser_free(kiko_sse_parser *p);
+/* Feed one line (without trailing CR/LF). Returns 1 if an event is ready (filled in ev),
+ * 0 if no event yet, -1 on error. ev is owned by caller and must be freed with kiko_sse_event_free. */
+int kiko_sse_parser_feed(kiko_sse_parser *p, const char *line, kiko_sse_event *ev);
+
 #endif
