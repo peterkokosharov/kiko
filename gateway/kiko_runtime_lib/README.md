@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Author: Peter Kokosharov <peter.kokosharov@gmail.com> -->
-<!-- AI models: claude-opus-4-8, claude-opus-5-5 -->
+<!-- AI models: claude-opus-4-8, claude-opus-5-5, claude-sonnet-5-5 -->
 
 # kiko_runtime_lib
 

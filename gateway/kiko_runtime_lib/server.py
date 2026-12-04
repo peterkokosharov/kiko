@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-opus-5-5
+# AI models: claude-opus-5-5, claude-sonnet-5-5
 """``Server``: a kiko brought up from a ``Config`` - the serve wiring that used to live in ``kiko_lite.cli``.
 
     srv = Server(Config(home=..., port=0, no_auth=True)).start()   # embedded: a thread, no signals

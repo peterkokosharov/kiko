@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# LLM: Anthropic Sonnet, Anthropic Opus, claude-opus-5-5
+# LLM: Anthropic Sonnet, Anthropic Opus, claude-opus-5-5, claude-sonnet-5-5
 """
 kiko_build.py — KIKO build tool (Maven-inspired lifecycle)
 

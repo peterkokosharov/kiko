@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-opus-4-8, claude-opus-5-5
+# AI models: claude-opus-4-8, claude-opus-5-5, claude-sonnet-5-5
 """kiko_runtime_lib: the library a kiko is assembled from, plus the in-process chat facade.
 
 Assemble a kiko (a server with the proxy routes, the tray management API and a clean stop) in a few lines:
