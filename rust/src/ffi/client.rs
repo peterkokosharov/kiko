@@ -24,6 +24,10 @@ pub struct KkClient {
 
 pub struct KkResp {
     inner: crate::client::Response,
+    last_line: Vec<u8>,
+    last_event_name: String,
+    last_event_data: String,
+    last_event_id: String,
 }
 
 /// # Safety
@@ -83,7 +87,7 @@ pub unsafe extern "C" fn kk_http_send(
         match (*c).inner.send(request) {
             Ok(resp) => {
                 if !attempts.is_null() { *attempts = 1; }
-                *out = Box::into_raw(Box::new(KkResp { inner: resp }));
+                *out = Box::into_raw(Box::new(KkResp { inner: resp, last_line: Vec::new(), last_event_name: String::new(), last_event_data: String::new(), last_event_id: String::new() }));
                 KK_OK
             }
             Err((msg, code)) => {
@@ -151,4 +155,55 @@ pub unsafe extern "C" fn kk_resp_free(r: *mut KkResp) {
     if r.is_null() { return; }
     // SAFETY: pointer came from Box::into_raw.
     let _ = guard(|| unsafe { drop(Box::from_raw(r)); KK_OK });
+}
+
+
+/// # Safety
+/// pointers must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn kk_resp_next_line(r: *mut KkResp, line: *mut KkStr) -> i32 {
+    // SAFETY: raw pointers are checked for null; access follows the C ABI contract.
+    guard(|| unsafe {
+        if r.is_null() || line.is_null() { return KK_EINVAL; }
+        let resp = &mut *r;
+        match resp.inner.next_line() {
+            Ok(Some(s)) => {
+                resp.last_line = s.into_bytes();
+                *line = KkStr { ptr: resp.last_line.as_ptr(), len: resp.last_line.len() };
+                KK_MORE
+            }
+            Ok(None) => KK_EOF,
+            Err((msg, code)) => { set_last_error(msg); code }
+        }
+    })
+}
+
+/// # Safety
+/// pointers must be valid.
+#[no_mangle]
+pub unsafe extern "C" fn kk_resp_next_event(r: *mut KkResp, ev: *mut KkSseEvent) -> i32 {
+    // SAFETY: raw pointers are checked for null; access follows the C ABI contract.
+    guard(|| unsafe {
+        if r.is_null() || ev.is_null() { return KK_EINVAL; }
+        let resp = &mut *r;
+        match resp.inner.next_event() {
+            Ok(Some(event)) => {
+                let has_event = event.event.is_some();
+                let has_id = event.id.is_some();
+                resp.last_event_name = event.event.unwrap_or_default();
+                resp.last_event_data = event.data;
+                resp.last_event_id = event.id.unwrap_or_default();
+                *ev = KkSseEvent {
+                    event: make_kk_str(&resp.last_event_name),
+                    has_event: if has_event { 1 } else { 0 },
+                    data: make_kk_str(&resp.last_event_data),
+                    id: make_kk_str(&resp.last_event_id),
+                    has_id: if has_id { 1 } else { 0 },
+                };
+                KK_MORE
+            }
+            Ok(None) => KK_EOF,
+            Err((msg, code)) => { set_last_error(msg); code }
+        }
+    })
 }

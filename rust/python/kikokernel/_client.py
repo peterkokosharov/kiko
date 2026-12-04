@@ -46,6 +46,9 @@ def _bind(lib: ctypes.CDLL) -> None:
     lib.kk_resp_header.restype = ctypes.c_int
     lib.kk_resp_read.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
     lib.kk_resp_read.restype = ctypes.c_int
+    lib.kk_resp_next_line.argtypes = [ctypes.c_void_p, ctypes.POINTER(_KkStr)]
+    lib.kk_resp_next_line.restype = ctypes.c_int
+    # next_event uses KkSseEvent from sse module; bind lazily in method
     lib.kk_resp_free.argtypes = [ctypes.c_void_p]
     lib.kk_resp_free.restype = None
     lib._client_bound = True

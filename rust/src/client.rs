@@ -46,6 +46,8 @@ pub struct Response {
     body_pos: usize,
     done: bool,
     err: Option<(String, i32)>,
+    line_buf: Vec<u8>,
+    sse: crate::sse::Parser,
 }
 
 impl Client {
@@ -109,6 +111,8 @@ impl Client {
             body_pos: 0,
             done: false,
             err: None,
+            line_buf: Vec::new(),
+            sse: crate::sse::Parser::new(),
         };
         resp.wait_for_head()?;
         Ok(resp)
@@ -309,6 +313,82 @@ impl Response {
     }
     pub fn header(&self, i: usize) -> Option<(&str, &str)> {
         self.headers.get(i).map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
+    fn read_byte_chunk(&mut self) -> Result<Option<Vec<u8>>, (String, i32)> {
+        loop {
+            self.pull();
+            if self.body_pos < self.body_buf.len() {
+                let n = std::cmp::min(self.body_buf.len() - self.body_pos, 65536);
+                let b = self.body_buf[self.body_pos..self.body_pos + n].to_vec();
+                self.body_pos += n;
+                if self.body_pos > 65536 && self.body_pos > self.body_buf.len() / 2 {
+                    self.body_buf.drain(..self.body_pos);
+                    self.body_pos = 0;
+                }
+                return Ok(Some(b));
+            }
+            if let Some((m, c)) = self.err.clone() {
+                return Err((m, c));
+            }
+            if self.done {
+                return Ok(None);
+            }
+            let (lock, cv) = &*self.state;
+            let g = lock.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = cv
+                .wait_timeout(g, Duration::from_millis(100))
+                .unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    pub fn next_line(&mut self) -> Result<Option<String>, (String, i32)> {
+        const MAX: usize = 16 * 1024 * 1024;
+        loop {
+            if let Some(pos) = self.line_buf.iter().position(|&b| b == b'\n') {
+                let mut line = self.line_buf.drain(..=pos).collect::<Vec<u8>>();
+                if line.ends_with(b"\n") {
+                    line.pop();
+                }
+                if line.ends_with(b"\r") {
+                    line.pop();
+                }
+                return Ok(Some(String::from_utf8_lossy(&line).into_owned()));
+            }
+            match self.read_byte_chunk()? {
+                Some(b) => {
+                    if self.line_buf.len() + b.len() > MAX {
+                        return Err(("sse line too large".to_string(), -7));
+                    }
+                    self.line_buf.extend_from_slice(&b);
+                }
+                None => {
+                    if self.line_buf.is_empty() {
+                        return Ok(None);
+                    }
+                    let line = std::mem::take(&mut self.line_buf);
+                    let mut line = line;
+                    if line.ends_with(b"\r") {
+                        line.pop();
+                    }
+                    return Ok(Some(String::from_utf8_lossy(&line).into_owned()));
+                }
+            }
+        }
+    }
+
+    pub fn next_event(&mut self) -> Result<Option<crate::sse::Event>, (String, i32)> {
+        loop {
+            let line = match self.next_line()? {
+                Some(l) => l,
+                None => {
+                    return Ok(self.sse.finish());
+                }
+            };
+            if let Some(ev) = self.sse.feed(&line) {
+                return Ok(Some(ev));
+            }
+        }
     }
 
     pub fn read(&mut self, out: &mut [u8]) -> Result<usize, (String, i32, bool)> {
