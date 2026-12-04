@@ -14,6 +14,7 @@ endif()
 add_library(kiko
   src/buf.c
   src/str.c
+  src/sse.c
 )
 
 target_include_directories(kiko PUBLIC

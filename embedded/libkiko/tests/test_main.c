@@ -9,6 +9,7 @@
 
 #include "kiko/buf.h"
 #include "kiko/str.h"
+#include "kiko/sse.h"
 
 static int g_fail = 0;
 
@@ -83,6 +84,23 @@ T(test_buf_printf_cap) {
     kiko_buf_free(&b);
 }
 
+T(test_sse_encode_basic) {
+    kiko_buf b;
+    kiko_buf_init(&b, 256);
+    ASSERT_EQ_INT(kiko_sse_encode(&b, "message", "hello", NULL), 0);
+    ASSERT(strcmp(b.data, "event: message\ndata: hello\n\n") == 0);
+    kiko_buf_free(&b);
+}
+
+T(test_sse_ping) {
+    kiko_buf b;
+    kiko_buf_init(&b, 64);
+    ASSERT_EQ_INT(kiko_sse_ping(&b), 0);
+    ASSERT(strcmp(b.data, ": ping\n\n") == 0);
+    kiko_buf_free(&b);
+}
+
+
 int main(void)
 {
     RUN(test_buf_basic);
@@ -91,6 +109,8 @@ int main(void)
     RUN(test_str_basic);
     RUN(test_buf_printf);
     RUN(test_buf_printf_cap);
+    RUN(test_sse_encode_basic);
+    RUN(test_sse_ping);
     if (g_fail) {
         fprintf(stderr, "%d test(s) failed\n", g_fail);
         return 1;
