@@ -13,8 +13,8 @@
 #   S12.1: `auditwheel show` (dev venv) reports the planned tag for the built wheel
 #   S12.2: fresh venv, `pip install --no-index` the wheel + kikolib: `kikolib.factory.report()` says kernel
 #   S12.3: `install.sh --prefix $TMP` then `uninstall.sh --prefix $TMP` -> empty tree
-#   S12.4: (kit) `grep -rniE 'twine|pypi-publish|PYPI|repository-url' tools-lib ../.github/workflows` finds nothing
-#   S12.5: (kit) `check_ci.py ../.github/workflows/kernel.yml`: no `continue-on-error`, no `|| true` / `|| :`, no
+#   S12.4: (kit) `grep -rniE 'twine|pypi-publish|PYPI|repository-url' tools-lib ci/kernel.yml` finds nothing
+#   S12.5: (kit) `check_ci.py ci/kernel.yml`: no `continue-on-error`, no `|| true` / `|| :`, no
 #       `if:` except `if: always()` / `if: failure()` (report and upload steps), no `--skip`/`--exclude`/`-k`
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)/rust"

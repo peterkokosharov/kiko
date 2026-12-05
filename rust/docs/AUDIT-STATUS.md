@@ -7,7 +7,8 @@
 Pre-filled by the reviewer (kit commit, 2026-12-05) from the two audits, the git history and `lib-kit/STEPS.md`.
 Checked by `lib-kit/tools/check_audit.py` (gate ids S01.6, S03.5). The implementer flips `open` rows to `fixed`:
 a `fixed` row names a commit of this branch that touches the named test file, and the test must exist. A commit
-cannot name its own sha: leave the row `open | SNN` in the fixing commit and flip it in the next commit of the step.
+cannot name its own sha: in the code commit, flip the row to `fixed | <sha of the SNN: tests commit> | <test>` (the
+tests commit added the test; `tests/gates/gNN.sh::SNN.k` works too).
 `kit` = covered by the kit (rules, gates, CI); `owner` = an owner decision outside the steps (not "open").
 From S03 on no high/medium row (C*, M*, F1-F8) may be `open`.
 

@@ -123,7 +123,8 @@ Moved: rexlib phase: see rex/rust/ (`rex/rust/PLAN.md` section 1).
   serves every Python >= 3.11).
 * **Distributions.** `kiko-kernel` (binary wheel, new) · `kikolib` (pure, extra `kikolib[kernel]`) · `rexlib-py`
   (pure, extra `rexlib-py[kernel]`) · `lib-runtime-rex` (pure, extra). Windows users get the pure packages only.
-* **CI matrix** (`.github/workflows/kernel.yml` at the repo root, written in S12, run by the owner's push; the Linux
+* **CI matrix** (`.github/workflows/kernel.yml` at the repo root, proposed in S12 as `rust/ci/kernel.yml` and installed
+  by the reviewer at the S12 ACCEPT, run by the owner's push; the Linux
   gate evidence per step is the kit workflow `.github/workflows/kernel-gates.yml`): linux-glibc x86_64 and
   aarch64, alpine musl, macos-14 (arm64), macos-13 (x86_64), FreeBSD 14 VM, OpenBSD 7 VM. Each row: build, cargo
   test, Python tests (both impls), curl gates that need only loopback. Budgets run on Linux only (`/proc`).

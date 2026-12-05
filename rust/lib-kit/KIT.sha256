@@ -4,7 +4,7 @@
 # Kit files and their sha256, paths relative to the kiko repo root (CRLF read as LF; rust/Cargo.toml = only its
 # [lints*]/[profile.release] part). Every file under a kit path must be listed here (check_kit.py); this list is
 # changed only by the reviewer in a "KIT:" commit (check_kit.py --update), which then becomes the new KIT_BASE.
-d94040ab407ca0e97eb6e1591399fc7d59b742fb0b3200eb087a5fa51246b6e3  .github/workflows/kernel-gates.yml
+d31efd350c6946393581d60f4a8c3a671f437ff6daf25b911425b7108d272aaf  .github/workflows/kernel-gates.yml
 c69a5d06d96f3329aaf13da7f592e34065ef1ba29c6d667c0be6e5766c1c9fd1  .github/workflows/kiko-lite-pypi.yml
 a34851d797de20bf9565e2904090ba97ae169127bb26fae5bb9bbe6506360f1d  .github/workflows/kikolib-pypi.yml
 e8f91a686b969eb92c7f57c9da3dc5f2947600f7f4887f8c9688cd56ca246f6e  .github/workflows/tests.yml
@@ -23,21 +23,21 @@ c475346318ee55a48162922518bb9b4a4384194f1567627f7a2775cfbd4b77e3  rust/container
 9f1b25191f8c636f1f64f9ba9ed6857f527ce85ed6e0cf9f56e73072e8726f3c  rust/container/stop.sh
 fed2fda85b75d7fad0584eada594c54255e340e2905234cdfde4222a6fcbd592  rust/container/team.env
 ac9404a07495bc1d36e1f434759dc9d2f15afd0a19b0aa320bcbb6e025809552  rust/docs/HOME-RUN.md
-d81eef7fb13d5fc69695b0a3bcef3b7f62bd9b578c45160f69e993a8c33231f1  rust/docs/PLAN-LIB.md
+165b93f5926d7d3e1a89d2e616113fcaece0c5770a560eae82501f08e4e156b4  rust/docs/PLAN-LIB.md
 db33daae2da7fefff81c88c5e910710b7b97c7b77c9f6f6850d690af61718ee6  rust/docs/PLAN.md
 757d0a1c44ddba248536f015522a428d76c88a4d16a80323000bd79b1ac9f157  rust/docs/READING-GUIDE.md
 adffc45c68e16a6ee90b96a036f51e2c38f6cbda993a880ebd0270a1a4772fe7  rust/docs/RULES.md
 a1f3013ef25ac00f55f98c0d808a136b2d952d4ad06f8c3e6924fccd59f687b5  rust/include/kiko_kernel.h
-c47ca42b16fd072d1ec0da10219397d8fb3b5b10980e76eab15404e235a17e38  rust/lib-kit/HANDOFF.md
-f57c624d7bbc6a70656823085e5bcdb27c19bb62c361f6635dccd3cdad027800  rust/lib-kit/RULES-N.md
-354583f930a8685ad0447b87beded03b8e91da0324e8bca94889093cf9d64e39  rust/lib-kit/STEPS.md
+a9685cca3ac4be7200dd02b77ac0037f6a5b0911222f39f4ed32f0269d427f6f  rust/lib-kit/HANDOFF.md
+e6f0dab5a45a689362b4f435cf06b1bc52375fbe888ad2827f4d156e654f28ae  rust/lib-kit/RULES-N.md
+ebfb80d7c5da6b5162830ba8ec3312e64730771e79d53aa0399251d93a90b960  rust/lib-kit/STEPS.md
 3970b2679f7a86a2f9b361d6d8735b9c36178e1407cbd85f30c934a939da192e  rust/lib-kit/budgets.toml
 82613dec0cde764eb7f7f6d825a5dbe5c5c44c5465797ca7b1d2f6ae98d548da  rust/lib-kit/reviews/README.md
-49eaad01fda72e2f5abf1e1f78d532c2aab041da73198052151864902fa27e8a  rust/lib-kit/tools/check_audit.py
+06eb84e410bdfc80d4ff5716218bdcaaa59fb0bbbe447ce2ec02e9bf20796cff  rust/lib-kit/tools/check_audit.py
 bf6b9a7e8c29eef54907238ccb2a92e8197f4052738ce5b87ebb581bdad35b80  rust/lib-kit/tools/check_ci.py
-24f6853430fe03568ee4dbd5eadce0c69b1d6db446894484f422b26f6982536f  rust/lib-kit/tools/check_kit.py
-544927586a3e805d618938499e86072033df4669f4e7f93e177fe27781e23399  rust/lib-kit/tools/check_rules.py
-b46b8a337075986c74402671a5a984785459afe6e5d8779d879b0082dbc2eb1f  rust/lib-kit/tools/gate.sh
+5a0a422787ace8f0b043507c2dadc6741333fca88798a1645790503adf2ea5d3  rust/lib-kit/tools/check_kit.py
+b75163502d88dbc4cec540fed881a76a1c376e2cf67aa4a07e9340598fda2315  rust/lib-kit/tools/check_rules.py
+740e248d3e888ccda9934121e4dc85434f91be31bbb10118838b36fbd19bd969  rust/lib-kit/tools/gate.sh
 d7ce096189b99b47f38902893984eed4dd5888a682379ec4850b59d22a220e46  rust/service/kernel.toml
 5b96f362466b1d2ad192a874fe4c964cf88308b36b0dcf4f80d104130f1511ac  rust/service/kiko-kernel.service
 dc20bc7381eb3b68667e55a51feb8afafca9129dda73003e3a8a5b04edeeb2b7  rust/service/kiko_kernel

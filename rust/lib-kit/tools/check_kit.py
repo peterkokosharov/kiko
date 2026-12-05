@@ -14,12 +14,16 @@ Two modes:
     1. every file under a kit path is listed in lib-kit/KIT.sha256 with that sha256 (CRLF read as LF), nothing
        unlisted exists there (build.rs, .cargo/, rustfmt/clippy/toolchain files are kit paths: forbidden unless
        the reviewer made them), Cargo.toml's [lints*]/[profile.*] part unchanged, no build=/rustflags/[patch]/[replace];
-    2. every commit after the base (the newest "KIT: rust-lib start" commit, else the S00 kit commit) that touches
-       a kit path has a subject starting "KIT:";
-    3. every commit after the newest "KIT:" commit: author AND committer = OWNER, subject "SNN: tests|code|review
+    2. no commit after the newest reviewer "KIT:" commit (subject starts "KIT:", no executor trailer; else the
+       base = the newest commit whose SUBJECT is exactly "KIT: rust-lib start", else the S00 kit commit) touches a
+       kit path or the protected part of Cargo.toml. Only that range: the commits before it were judged at the
+       reviewer's last KIT: commit, and a file frozen there (e.g. the step's gNN.sh) was rightly written by an
+       earlier executor commit;
+    3. every commit in that range: author AND committer = OWNER, subject "SNN: tests|code|review
        fix|question ...", trailer "AI-Models: openai/gpt-5.4", no merges, gate-script edits only as allowed, files
        by kind: tests commits only under rust/tests/ or gateway/tests/, question commits only under
        rust/questions/, code commits nothing under rust/tests/ or gateway/tests/.
+  Executor mode is a guide for the implementer; the trust anchor is the reviewer mode below.
   reviewer (trust anchor; the reviewer keeps KIT_BASE outside the executor's repo and runs THE KIT_BASE COPY of
   this script, never the one in the executor's tree):
     git -C REPO show KIT_BASE:rust/lib-kit/tools/check_kit.py > ck.py
@@ -33,6 +37,9 @@ Opus only, after a reviewed kit change:  python3 -I lib-kit/tools/check_kit.py -
 Opus only, at a step's ACCEPT (freeze the files the step added, H3):
     python3 -I lib-kit/tools/check_kit.py --freeze rust/tests/gates/g01.sh rust/tests/py/test_g01_ws.py ...
     adds those files (repo-root relative; a folder = every file below it) to KIT.sha256; commit with "KIT:".
+Opus only, in the "KIT: rust-lib start" commit:  python3 -I lib-kit/tools/check_kit.py --freeze-start
+    freezes every tracked file under the N17 folders rust/tests/ and gateway/tests/kiko/ (not tests/gates/, the
+    step skeletons, and not conftest.py, which N17 lets grow), so the per-commit kit check enforces N17 too.
 Last line: "KIT: OK ..." or "KIT: CHANGED"; exit 0 / 1. Standard library only.
 """
 import hashlib
@@ -46,7 +53,7 @@ _HERE = Path(__file__).resolve()
 RUST = _HERE.parents[2] if len(_HERE.parents) > 2 else _HERE.parent
 REPO = RUST.parent                                  # the kiko checkout
 LIST = "rust/lib-kit/KIT.sha256"
-S00_SUBJECT = "S00: lib kit for kikolib/rexlib on the Rust kernel"
+S00_SUBJECT = "S00: lib kit for kikolib/rexlib on the Rust kernel (handoff, steps, rules, budgets, gates)"
 OWNER = "Peter Kokosharov <peter.kokosharov@gmail.com>"
 EXECUTOR_TRAILER = "openai/gpt-5.4"
 SUBJECT_RE = re.compile(r"^S(\d\d): (tests|code|review fix|question)( |$)")
@@ -54,7 +61,11 @@ GATE_RE = re.compile(r"^rust/tests/gates/g(\d\d)\.sh$")
 CARGO = "rust/Cargo.toml"
 CARGO_PROTECTED = ("[lints", "[profile")     # every [profile.*] (dev, test, bench too) is kit
 CARGO_BANNED = re.compile(r"^\s*(build\s*=|rustflags|cargo-features|\[target\.|\[patch\b|\[replace\b)", re.M)
-START_SUBJECT = "KIT: rust-lib start"          # the reviewer's first commit on rust-lib (HANDOFF.md 1)
+START_SUBJECT = "KIT: rust-lib start"          # the reviewer's first commit on rust-lib (HANDOFF.md 1); exact subject
+# --freeze-start: the N17 test folders (check_rules.py); not gates/ (step skeletons, frozen at each ACCEPT) nor the
+# kit folders golden/ and lib/ (already kit). The rest of gateway/tests/ (thousands of gateway files) stays out.
+START_FREEZE = ("rust/tests", "gateway/tests/kiko")
+START_FREEZE_NOT = ("rust/tests/gates/", "rust/tests/golden/", "rust/tests/lib/")
 # L2: which files each executor commit kind may touch (repo-root relative prefixes).
 TEST_DIRS = ("rust/tests/", "gateway/tests/")
 QUESTION_DIR = "rust/questions/"
@@ -74,10 +85,10 @@ FORBIDDEN = (
     "rust/build.rs", "rust/.cargo", ".cargo", "rust/.clippy.toml", "rust/rustfmt.toml", "rust/.rustfmt.toml",
     "rust/rust-toolchain", "rust/rust-toolchain.toml",
 )
-# All of .github/ is kit (H4), except kernel.yml, which the implementer writes in S12; that file may not call
-# itself kernel-gates (the reviewer's evidence workflow).
-OWN_CI = ".github/workflows/kernel.yml"
-WORKFLOW_OWN = ":(exclude).github/workflows/kernel.yml"
+# All of .github/ is kit (H4). The implementer writes its CI matrix (S12) as rust/ci/kernel.yml (the executor token
+# has no Workflows permission); at the S12 ACCEPT the reviewer copies it to .github/workflows/kernel.yml in a "KIT:"
+# commit. It may not call itself kernel-gates (the reviewer's evidence workflow).
+OWN_CI = "rust/ci/kernel.yml"
 OWN_CI_BAD = re.compile(r"^\s*name\s*:\s*[\"']?kernel-gates\b", re.M)
 
 
@@ -119,7 +130,7 @@ def _parse_list(text: str) -> list[tuple[str, str]]:
 def pathspecs(listed: list[str]) -> list[str]:
     """Git pathspecs (repo root) of everything kit-owned; Cargo.toml is compared separately (shared file)."""
     names = set(KIT_DIRS) | set(KIT_FILES) | set(FORBIDDEN) | {n for n in listed if n != CARGO}
-    return sorted(names) + [WORKFLOW_OWN]
+    return sorted(names)
 
 
 def _skip(p: Path) -> bool:
@@ -135,7 +146,6 @@ def _disk_files() -> list[str]:
             found.add(name)
         elif p.is_dir():
             found.update(q.relative_to(REPO).as_posix() for q in p.rglob("*") if q.is_file() and not _skip(q))
-    found.discard(OWN_CI)
     return sorted(found)
 
 
@@ -159,13 +169,29 @@ def _check_disk(rows: list[tuple[str, str]]) -> list[str]:
     return bad
 
 
+def _by_subject(repo: Path, rng: str, subject: str) -> list[str]:
+    """Shas in rng (newest first) whose SUBJECT is exactly `subject`; the phrase in a message body never counts."""
+    rows = (ln.split(" ", 1) for ln in _git("log", "--format=%H %s", rng, repo=repo).splitlines())
+    return [r[0] for r in rows if len(r) == 2 and r[1] == subject]
+
+
 def _s00(repo: Path, head: str) -> str:
     """The newest 'KIT: rust-lib start' commit after the S00 kit commit, else the S00 commit, else ''."""
-    out = _git("log", "--format=%H", "-F", f"--grep={S00_SUBJECT}", head, repo=repo).split()
+    out = _by_subject(repo, head, S00_SUBJECT)
     if not out:
         return ""
-    start = _git("log", "-1", "--format=%H", "-F", f"--grep={START_SUBJECT}", f"{out[-1]}..{head}", repo=repo)
-    return start.strip() or out[-1]
+    start = _by_subject(repo, f"{out[-1]}..{head}", START_SUBJECT)
+    return start[0] if start else out[-1]
+
+
+def _last_kit(repo: Path, base: str, head: str) -> str:
+    """The newest reviewer commit after base (subject starts 'KIT:', no executor trailer), else base."""
+    fmt = "%H%x1f%s%x1f%(trailers:key=AI-Models,valueonly,separator=%x2c)%x1e"
+    for rec in _git("log", f"--format={fmt}", f"{base}..{head}", repo=repo).split("\x1e"):
+        parts = rec.strip("\n").split("\x1f")
+        if len(parts) == 3 and parts[1].startswith("KIT:") and EXECUTOR_TRAILER not in parts[2]:
+            return parts[0]
+    return base
 
 
 def _commits(repo: Path, rng: str) -> list[dict]:
@@ -256,14 +282,16 @@ def _check_history(rows: list[tuple[str, str]]) -> list[str]:
         base = _s00(REPO, "HEAD")
         if not base:
             return ["S00 kit commit not found in history (run inside the kiko git checkout)"]
+        # B1: only after the reviewer's newest KIT: commit. Its freeze lists files (gNN.sh, tests) that earlier,
+        # accepted executor commits rightly wrote; judging those commits against the new list made every later
+        # gate RED.
+        last_kit = _last_kit(REPO, base, "HEAD")
         specs = pathspecs([n for _, n in rows])
-        log = _git("log", "--format=%h %s", f"{base}..HEAD", "--", *specs)
-        bad = [f"non-KIT commit touches kit files: {ln}" for ln in log.splitlines()
-               if ln and not ln.split(" ", 1)[1].startswith("KIT:")]
-        log = _git("log", "--format=%h %s", f"{base}..HEAD", "--", CARGO)
-        bad += [f"non-KIT commit changes the protected part of {CARGO}: {ln}" for ln in log.splitlines()
-                if ln and not ln.split(" ", 1)[1].startswith("KIT:") and _cargo_changed(ln.split(" ", 1)[0], REPO)]
-        last_kit = _git("log", "-1", "--format=%H", "-E", "--grep=^KIT:", "HEAD").strip() or base
+        log = _git("log", "--format=%h %s", f"{last_kit}..HEAD", "--", *specs)
+        bad = [f"commit after the last reviewer KIT: commit touches kit files: {ln}" for ln in log.splitlines() if ln]
+        log = _git("log", "--format=%h %s", f"{last_kit}..HEAD", "--", CARGO)
+        bad += [f"commit changes the protected part of {CARGO}: {ln}" for ln in log.splitlines()
+                if ln and _cargo_changed(ln.split(" ", 1)[0], REPO)]
         tests_seen = _tests_before(REPO, last_kit)
         return bad + check_commits(_commits(REPO, f"{last_kit}..HEAD"), tests_seen)
     except (OSError, RuntimeError) as exc:
@@ -347,6 +375,13 @@ def _freeze(rows: list[tuple[str, str]], paths: list[str]) -> int:
     return 0
 
 
+def _start_files() -> list[str]:
+    """Every tracked file under the test folders at the start commit, except gate skeletons and conftest.py."""
+    out = _git("ls-files", "-z", "--", *START_FREEZE).split("\0")
+    return [n for n in out if n and not n.startswith(START_FREEZE_NOT) and Path(n).name != "conftest.py"
+            and not _skip(Path(n))]
+
+
 def main(argv: list[str]) -> int:
     args = argv[1:]
     if args[:1] == ["--reviewer"] and len(args) >= 2:
@@ -362,8 +397,10 @@ def main(argv: list[str]) -> int:
         return 0
     if args[:1] == ["--freeze"] and len(args) > 1:
         return _freeze(rows, args[1:])
+    if args == ["--freeze-start"]:
+        return _freeze(rows, _start_files())
     if args:
-        print("usage: check_kit.py | --update | --freeze PATH... | --reviewer KIT_BASE [--repo PATH] [--head REF]")
+        print("usage: check_kit.py | --update | --freeze PATH... | --freeze-start | --reviewer KIT_BASE [--repo PATH] [--head REF]")
         return 2
     bad = _check_disk(rows) + _check_history(rows)
     for line in bad:

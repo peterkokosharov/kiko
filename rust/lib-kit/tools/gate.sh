@@ -21,7 +21,8 @@
 # The evidence the reviewer trusts is the CI run of .github/workflows/kernel-gates.yml, not run/ logs.
 # Full log: run/gate-SNN.log. Last line: "GATE: GREEN" or "GATE: RED".
 # The script is functions plus one last line, all parsed before main runs, so editing this file during a run
-# changes nothing in that run.
+# changes nothing in that run. PATH is frozen first thing (freeze_path): system dirs first, the Rust toolchain last,
+# so a python3/git/sha256sum dropped into a writable dir that came early in PATH is never run.
 
 red() { echo "RED: $*" | tee -a "$LOG"; rc=1; }
 section() { echo "== $*" | tee -a "$LOG"; }
@@ -49,6 +50,13 @@ finish() {
 
 token() { printf '%s' "$NONCE:$1" | sha256sum | cut -c1-16; }
 
+# freeze_path: system dirs (root-owned) first, the rustup toolchain dir last; nothing from the caller's PATH.
+freeze_path() {
+  PATH="/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:$HOME/.cargo/bin"
+  export PATH
+  hash -r
+}
+
 # kit_check ID: the checks gate.sh runs itself (STEPS.md "(kit)"); exit 0 only when they pass.
 kit_check() {
   local id="$1" ok=1
@@ -60,12 +68,13 @@ kit_check() {
              python3 -I lib-kit/tools/check_rules.py --step S04 > /dev/null; } || ok=0 ;;
     S12.4)
       local paths=() p
-      # only what this plan writes: tools-lib/ and kiko kernel*.yml (the rexlib phase has its own kit in rex/rust/)
-      for p in tools-lib ../.github/workflows/kernel*.yml; do
+      # only what this plan writes: tools-lib/ and the proposed CI matrix ci/kernel.yml (the rexlib phase has its
+      # own kit in rex/rust/; .github/ is kit, the reviewer installs ci/kernel.yml there at the S12 ACCEPT)
+      for p in tools-lib ci/kernel.yml; do
         [ -e "$p" ] && paths+=("$p")
       done
       if [ "${#paths[@]}" -gt 0 ] && grep -rniE 'twine|pypi-publish|PYPI|repository-url' "${paths[@]}"; then ok=0; fi ;;
-    S12.5) python3 -I lib-kit/tools/check_ci.py ../.github/workflows/kernel.yml || ok=0 ;;
+    S12.5) python3 -I lib-kit/tools/check_ci.py ci/kernel.yml || ok=0 ;;
     *) echo "gate.sh has no kit check for $id"; ok=0 ;;
   esac
   [ "$ok" = 1 ]
@@ -114,6 +123,7 @@ check_skips() {
 }
 
 main() {
+  freeze_path
   set -uo pipefail
   local step="${1:-}" all="${2:-}" n steps s i branch name
   [[ "$step" =~ ^S[0-9][0-9]$ ]] || { echo "usage: gate.sh SNN [--all]"; return 2; }

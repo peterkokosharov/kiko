@@ -38,7 +38,9 @@ Also checked from S04: RULES 12 file header on every `src/*.rs` and `python/**/*
 ## Kit paths (never edit, never add files; `check_kit.py`, `lib-kit/KIT.sha256`)
 Folders (everything below them): `lib-kit/` (incl. `reviews/`, the reviewer writes there), `tests/golden/`
 (incl. `baseline-counts.json`), `tests/lib/`, `container/`, `service/`, `tools/`, and ALL of the repo's `.github/`
-except `.github/workflows/kernel.yml` (yours from S12; it may not be named `kernel-gates`). Files: `docs/PLAN.md`,
+(your S12 CI matrix is `ci/kernel.yml`, which may not be named `kernel-gates`; the reviewer installs it). Also every
+pre-existing test file below `tests/` and `../gateway/tests/kiko/` (frozen in the `KIT: rust-lib start` commit;
+not `tests/gates/`, not `conftest.py`). Files: `docs/PLAN.md`,
 `docs/PLAN-LIB.md`, `docs/RULES.md`, `docs/HOME-RUN.md`, `docs/READING-GUIDE.md`, `include/kiko_kernel.h`,
 `tests/mock_upstream.py`, `tests/curl/lib.sh`, `tests/py/kktest.py`, `tests/py/test_s01_abi.py`, `LICENSE`,
 `clippy.toml`, the `[lints*]` and every `[profile.*]` part of `Cargo.toml` (and no `build =`, `rustflags`,

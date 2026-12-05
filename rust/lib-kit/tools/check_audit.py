@@ -13,8 +13,9 @@ Row format (one per finding; header and |---| rows are ignored):
     | L3 | open  | S03 | <why, which step> |
     | M11 | kit   | - | <why: the kit (rules, gates, CI) covers it> |
     | M7 | owner | - | <why: an owner decision, outside the steps> |
-A commit cannot name its own sha: mark the row `open | SNN | ...` in the fixing commit, then flip it to
-`fixed | <that sha> | ...` in the next commit of the step (code or review fix).
+A commit cannot name its own sha, so cite the step's TESTS commit: the code commit flips `open | SNN | ...` to
+`fixed | <sha of the SNN: tests commit> | <test file>::<test name>` (or `tests/gates/gNN.sh::SNN.k`); the tests
+commit is already in the history and touches the test file.
 <test file> is relative to rust/ or to the repo root; <test name> must be defined there (Rust `fn name`,
 Python `def name`, shell `name()`), or be a check id `SNN.k` that the file runs with `check SNN.k --`.
 Usage (from anywhere): python3 -I lib-kit/tools/check_audit.py --step SNN
@@ -71,7 +72,8 @@ def _row_errors(fid: str, status: str, ref: str, detail: str, step: int) -> list
     elif not _defined(path, name):
         out.append(f"{fid}: test '{name}' is not defined in {file_}")
     elif not out and path.resolve().relative_to(REPO.resolve()).as_posix() not in _touched(ref):
-        out.append(f"{fid}: commit {ref} does not touch {file_} (the fixing commit must carry its test)")
+        out.append(f"{fid}: commit {ref} does not touch {file_} (cite the step's 'SNN: tests' commit that added "
+                   f"the test, or tests/gates/gNN.sh::SNN.k with the commit that wrote that check line)")
     return out
 
 

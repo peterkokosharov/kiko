@@ -36,6 +36,12 @@ jobs:
           python3 --version
           cargo --version
 
+      - name: Drop passwordless sudo (last setup step; the gate and executor code run without root)
+        run: |
+          sudo rm -f /etc/sudoers.d/runner
+          if sudo -n true 2> /dev/null; then echo "sudo still works: the gate would run with root"; exit 1; fi
+          echo "sudo: removed"
+
       - name: Gate of the step in the newest commit subject
         working-directory: rust
         run: |

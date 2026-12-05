@@ -23,8 +23,8 @@ from pathlib import Path
 
 RUST = Path(__file__).resolve().parents[2]
 REPO = RUST.parent
-S00_SUBJECT = "S00: lib kit for kikolib/rexlib on the Rust kernel"
-START_SUBJECT = "KIT: rust-lib start"   # the reviewer's first commit on rust-lib; diffs start there when it exists
+S00_SUBJECT = "S00: lib kit for kikolib/rexlib on the Rust kernel (handoff, steps, rules, budgets, gates)"
+START_SUBJECT = "KIT: rust-lib start"   # the reviewer's first commit on rust-lib (exact subject); diffs start there
 ACTIVE_FROM = {"N1": 3, "N2": 1, "N3": 4, "N4": 99, "N5": 4, "N6": 4, "N11": 4, "N13": 4, "N14": 4,
                "N16": 7, "N17": 1, "N18": 1, "R12": 4, "G1": 1}
 # N4 = 99: never active in this kit (S01-S12, no ABI 1.1 section); kept with its selftest. rexlib phase: rex/rust/.
@@ -38,7 +38,7 @@ N17_KIT = ("gateway/tests/kiko/test_kikolib_stdlib_only.py", "rust/tests/py/kkte
            "rust/tests/curl/lib.sh")   # kit files: changed only in reviewed "KIT:" commits, hash-checked
 # Kit paths are hash-protected by check_kit.py; their text (rules, docs, this file) must not trip N18.
 N18_EXCLUDE = ("rust/lib-kit/", "rust/tests/golden/", "rust/tests/lib/", "rust/docs/", ".github/")
-N18_OWN_CI = ".github/workflows/kernel.yml"   # the one .github file that is the executor's (S12): scanned
+N18_OWN_CI = "rust/ci/kernel.yml"   # the executor's CI matrix (S12; the reviewer installs it in .github/): scanned
 BASELINE = "tests/golden/baseline-counts.json"   # kit: minimum passed tests per base-gate suite (rust/ relative)
 
 PATTERNS = {
@@ -460,13 +460,19 @@ def _added_lines(diff: str) -> dict[str, list[str]]:
     return out
 
 
+def _by_subject(rng: str, subject: str) -> list[str]:
+    """Shas in rng (newest first) whose SUBJECT is exactly `subject`; the phrase in a message body never counts."""
+    rows = (ln.split(" ", 1) for ln in _git("log", "--format=%H %s", rng).splitlines())
+    return [r[0] for r in rows if len(r) == 2 and r[1] == subject]
+
+
 def _base() -> str:
     """The newest 'KIT: rust-lib start' commit after the S00 kit commit, else the S00 commit, else ''."""
-    s00 = (_git("log", "--format=%H", "-F", f"--grep={S00_SUBJECT}", "HEAD").split() or [""])[-1]
+    s00 = (_by_subject("HEAD", S00_SUBJECT) or [""])[-1]
     if not s00:
         return ""
-    start = _git("log", "-1", "--format=%H", "-F", f"--grep={START_SUBJECT}", f"{s00}..HEAD").strip()
-    return start or s00
+    start = _by_subject(f"{s00}..HEAD", START_SUBJECT)
+    return start[0] if start else s00
 
 
 def gather() -> dict:
@@ -604,7 +610,7 @@ SAMPLES = [  # (rule, bad tree, good tree)
      _tree(added={"rust/tests/py/test_g09.py": ["def test_loads(self):"]})),
     ("N18", _tree(added={"gateway/setup.cfg": ["python_files = nothing_*.py"]}),
      _tree(added={"gateway/setup.cfg": ["name = kikolib"]})),
-    ("N18", _tree(added={".github/workflows/kernel.yml": ["      - run: cargo test --skip slow"]}),
+    ("N18", _tree(added={"rust/ci/kernel.yml": ["      - run: cargo test --skip slow"]}),
      _tree(added={".github/workflows/kernel-gates.yml": ["      - run: cargo test --skip slow"]})),
     ("R12", _tree(headed={"src/x.rs": "//! no header\n"}),
      _tree(headed={"src/x.rs": "// SPDX-License-Identifier: MIT\n// Copyright\n// AI models: x\n"})),

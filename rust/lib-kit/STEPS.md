@@ -55,8 +55,8 @@ Build:
 - `docs/AUDIT-STATUS.md` is pre-filled by the reviewer (one row per finding of `bug-pickle.md` C1-C10, M1-M12,
   L1-L12 and `deev-seek-v4.1.md` F1-F14: `fixed`, `open | SNN`, `kit` or `owner`). You flip the `open` rows of your
   step to `| ID | fixed | <commit> | <test file>::<test name> |`: the commit must be of this branch AND touch that
-  test file, and the test must exist. A commit cannot name its own sha: keep the row `open | SNN` in the fixing
-  commit and flip it in the next commit of the step (code or review fix). `kit`/`owner` rows are not yours to
+  test file, and the test must exist. A commit cannot name its own sha: cite your `SNN: tests` commit (it added
+  the test) and flip the row in the code commit (or `tests/gates/gNN.sh::SNN.k`). `kit`/`owner` rows are not yours to
   change (question file if you disagree). From S03 on no high/medium (C*, M*, F1-F8) may be `open`.
 - WS: unmasked client frame -> close 1002; control frame > 125 bytes or fragmented -> 1002. HTTP: request with
   both `Transfer-Encoding` and `Content-Length` -> 400. `kk_events_next` checks the out-pointer before it pops.
@@ -210,8 +210,9 @@ Checks (`g11.sh`):
 Network: `pypi.org`, `files.pythonhosted.org` for DOWNLOADS into the dev venv only (`auditwheel`); never an upload.
 Build: `tools-lib/build_wheel.py` (stdlib `zipfile`; `WHEEL`, `METADATA`, `RECORD` sha256); wheels
 manylinux/musllinux via `bundled-curl`; tar.gz + `install.sh`/`uninstall.sh` (system libcurl); FreeBSD/OpenBSD
-build script in `tools-lib/`; CI matrix `.github/workflows/kernel.yml` (repo root = `../.github/workflows/` from
-`rust/`; that file is yours, `kernel-gates.yml` next to it is kit); `kikolib[kernel]` extra. NEVER upload to PyPI
+build script in `tools-lib/`; CI matrix proposed as `ci/kernel.yml` (yours; all of `../.github/` is kit and your
+token cannot push workflow files: the reviewer installs it as `.github/workflows/kernel.yml` in the S12 ACCEPT
+`KIT:` commit); `kikolib[kernel]` extra. NEVER upload to PyPI
 or any index (owner has not decided); no `twine`, no token, no publish action.
 `docs/WORKLOG.md`: the BSD/macOS row says exactly `BSD/macOS UNVERIFIED (CI pending)` until the reviewer writes the
 CI run URLs into `lib-kit/reviews/S12-ACCEPT.md`.
@@ -219,7 +220,7 @@ Checks (`g12.sh`):
 - [S12.1] `auditwheel show` (dev venv) reports the planned tag for the built wheel
 - [S12.2] fresh venv, `pip install --no-index` the wheel + kikolib: `kikolib.factory.report()` says kernel
 - [S12.3] `install.sh --prefix $TMP` then `uninstall.sh --prefix $TMP` -> empty tree
-- [S12.4] (kit) `grep -rniE 'twine|pypi-publish|PYPI|repository-url' tools-lib ../.github/workflows` finds nothing
-- [S12.5] (kit) `check_ci.py ../.github/workflows/kernel.yml`: no `continue-on-error`, no `|| true` / `|| :`, no
+- [S12.4] (kit) `grep -rniE 'twine|pypi-publish|PYPI|repository-url' tools-lib ci/kernel.yml` finds nothing
+- [S12.5] (kit) `check_ci.py ci/kernel.yml`: no `continue-on-error`, no `|| true` / `|| :`, no
   `if:` except `if: always()` / `if: failure()` (report and upload steps), no `--skip`/`--exclude`/`-k`
 Review 5 (phase B release audit) after S12; BSD/macOS rows = CI after the owner's push.
