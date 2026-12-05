@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Peter Kokosharov (see LICENSE)
+# AI models: claude-opus-5-5
+#
+# Mutation gate targets (lib-kit/tools/check_mutants.py). KIT-OWNED: only the reviewer edits this file, in a "KIT:"
+# commit (the implementer asks with a question file, HANDOFF.md section 3).
+# After a Python check (unittest or pytest shape) passed on the real product, the kit runs it again against null
+# mutants (none / empty / raise) of every product function the check covers; every mutant must turn it RED.
+# The covered functions = the targets below for that check id PLUS what its test files name (check_mutants.py:
+# product-module functions and Class.methods, kernel C symbols of include/kiko_kernel.h). A target is
+#   "module:func"  or  "module:Class.method"   a Python product module below rust/python or gateway (not tests/)
+#   "c:kk_symbol"                               a kernel C function, reached through ctypes
+# A Python check that covers no target at all is RED unless [exempt] names it with the reason.
+
+[targets]
+# "S01.4" = ["c:kk_events_next"]
+
+[exempt]
+# "S01.1" = "raw-socket WS test of the Rust server process: no Python product function, no C symbol called"

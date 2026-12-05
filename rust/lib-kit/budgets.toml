@@ -25,6 +25,8 @@ overhead_ms = { target = 5, red = 10, better = "lower", how = "curl -w %{time_to
 
 [runs]
 check_timeout_s = 1200     # one check (a test file run, cargo test, a nested gate) at most; then killed, RED
+mutant_timeout_min_s = 60  # one mutant run of a check (check_mutants.py) at least this long...
+mutant_timeout_factor = 3  # ...or this many times the real run's seconds; a mutant run that times out is killed
 flake_repeats = 3          # the final gate (S11) runs every curl/gate script this many times (N13)
 soak_requests = 1000
 concurrent_streams = 20

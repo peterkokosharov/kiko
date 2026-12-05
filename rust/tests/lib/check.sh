@@ -33,6 +33,8 @@
 #     Both runs are killed after [runs] check_timeout_s of lib-kit/budgets.toml (cargo too, via `timeout`, where the
 #     system has it; a nested gate is limited by its own checks); a test that leaves a process holding the
 #     runner's pipes is RED.
+#     Round 4 (mutation gate): a Python check that passed is run again by lib-kit/tools/check_mutants.py against
+#     kit-made null mutants (None / zero value / raise) of every product function it covers; any survivor = RED.
 #     Both Python shapes need, in the XML (lib-kit/tools/check_junit.py): written by this run (not older than a stamp
 #     made before it), real test names, >= 1 passed test case, no failure, error or skip; and exit 0.
 #   cargo test [ARGS] --test gNN_NAME [...]   ARGS only from: --release --locked --offline -q --quiet; at least one
@@ -123,7 +125,7 @@ _check_judge() {
 
 # _check_run KIND ID OUT CMD...: run an allowed command the kit's way; exit 0 only if it passed. Sets _check_kind.
 _check_run() {
-  local kind="$1" id="$2" out="$3" bin junit stamp rc sha f
+  local kind="$1" id="$2" out="$3" bin junit stamp rc sha f t0
   local files=()
   shift 3
   mkdir -p run
@@ -140,6 +142,7 @@ _check_run() {
         mode=(--pytest)
       fi
       for f in "$@"; do files+=(--file "${f%%::*}"); done
+      t0=$SECONDS
       ( "$bin" -X dev -W error -I "$_check_kit/lib-kit/tools/run_unittest.py" --junitxml "$junit" \
           ${mode[@]+"${mode[@]}"} "$@" ) < /dev/null > "$out" 2>&1
       rc=$?
@@ -149,7 +152,12 @@ _check_run() {
         >> "$out"; sha=none; [ "$rc" != 0 ] || rc=1; }
       _check_judge "$out" python3 -I "$_check_kit/lib-kit/tools/check_junit.py" "$junit" --min-passed 1 \
         --kind unittest "${files[@]}" --sha256 "$sha" --fresh "$stamp" || { [ "$rc" != 0 ] || rc=1; }
-      [ "$sha" != none ] || _check_kind=other ;;
+      [ "$sha" != none ] || _check_kind=other
+      # GREEN on the real product: every kit-made null mutant of what the check covers must now turn it RED
+      if [ "$rc" = 0 ]; then
+        _check_judge "$out" python3 -I "$_check_kit/lib-kit/tools/check_mutants.py" --py "$bin" --id "$id" \
+          --real-s "$((SECONDS - t0))" ${mode[@]+"${mode[@]}"} "$@" || { rc=1; _check_kind=other; }
+      fi ;;
     cargo)
       bin="$(_check_real cargo)" || { echo "cargo not found" > "$out"; return 1; }
       case "${bin##*/}" in cargo|rustup|cargo.exe|rustup.exe) ;; *) echo "cargo resolves to $bin" > "$out"; return 1 ;; esac

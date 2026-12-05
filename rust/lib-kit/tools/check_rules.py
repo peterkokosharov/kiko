@@ -784,7 +784,9 @@ def g5_asserts(files: dict[str, tuple[str | None, str | None]]) -> list[str]:
 G4_PINNED = {"rust/tests/py/kktest.py", "rust/tests/mock_upstream.py", "rust/python/kikokernel/__init__.py"}
 G4_NAMES = set(sys.stdlib_module_names) | {"pytest", "_pytest", "pluggy", "py", "iniconfig", "packaging", "kktest",
                                            "kikokernel", "mock_upstream", "run_unittest", "check_junit", "check_rules",
-                                           "check_kit", "check_audit", "check_ci", "selftest_kit", "kiko_kernel"}
+                                           "check_kit", "check_audit", "check_ci", "selftest_kit", "kiko_kernel",
+                                           "check_mutants", "kit_mutate", "kit_proc", "kit_records",
+                                           "selftest_redteam"}
 G4_EXT = (".py", ".pyc", ".pyd", ".so", ".pth")
 
 
