@@ -55,5 +55,5 @@ See `embedded/docs/log/2026-12-05-x86_64-sdk-milestone.md`.
 Use an OpenWRT SDK/rootfs image matching target arch (x86_64 first), install/build deps in-container, mount repo, run CMake/build/tests there. Exact image/tag should match the target router/OpenWRT version you care about.
 
 ## Latest milestone (2026-12-05, x86_64 SDK)
-- `kiko_wrtd` (uloop/ustream server) routes `/health`, `/v1/models`, and proxies `POST /v1/chat/completions` to `KIKO_UPSTREAM=http://...` (non-stream, dev HTTP client).
-- Verified end-to-end in OpenWrt SDK container against local mock upstream: request forwarded and JSON completion returned through `kiko_wrtd`.
+- `kiko_wrtd` (uloop/ustream server) routes `/health`, `/v1/models`, and proxies `POST /v1/chat/completions` to `KIKO_UPSTREAM=http://...` (non-stream + SSE stream, dev plain-HTTP client).
+- Verified end-to-end in OpenWrt SDK container against local mock upstream: non-stream JSON completion proxied; SSE `data:` chunks + `[DONE]` proxied.
