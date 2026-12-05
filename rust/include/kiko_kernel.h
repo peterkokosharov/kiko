@@ -184,7 +184,10 @@ typedef struct {
     uint32_t        base_delay_ms;     /* 0 = 1000 */
     uint32_t        max_delay_ms;      /* 0 = 20000 */
     uint32_t        budget_ms;         /* soft total time limit; 0 = 90000 */
-    const uint16_t *retry_statuses;    /* NULL = {408,409,425,429,500,502,503,504,529} */
+    const uint16_t *retry_statuses;    /* NULL = {408,409,425,429,500,502,503,504,529} for idempotent methods.
+                                        * POST/PATCH (not idempotent) retry only 429/503/529 and a connect that
+                                        * failed before the first byte; 502/504 only when listed here. Never
+                                        * after a timeout, a lost connection or a delivered head. */
     size_t          n_statuses;
     uint8_t         jitter;            /* 1 = full jitter uniform(0, backoff), 0 = none (tests) */
     uint32_t        ping_interval_ms;  /* 0 = 10000; waits are cut into slices of at most this */
@@ -201,7 +204,8 @@ int  kk_http_send(kk_client *c, const kk_http_req *req, const kk_retry *retry, k
 int  kk_resp_status(const kk_resp *r);            /* HTTP status (100..599), or KK_EINVAL for NULL */
 uint32_t kk_resp_header_count(const kk_resp *r);  /* no status */
 int  kk_resp_header(const kk_resp *r, uint32_t index, kk_str *name, kk_str *value);
-/* Read raw body bytes. KK_OK (*got > 0), KK_EOF (*got == 0), KK_ETIMEDOUT, KK_ELOST. */
+/* Read raw body bytes. KK_OK (*got > 0), KK_EOF (*got == 0), KK_ETIMEDOUT, KK_ELOST.
+ * buf == NULL or cap == 0 -> KK_EINVAL (*got = 0); never KK_EOF, the body is not consumed. */
 int  kk_resp_read(kk_resp *r, uint8_t *buf, size_t cap, size_t *got);
 /* Next body line without its CR/LF. KK_MORE, KK_EOF, KK_ETOOBIG (> 16 MiB), KK_ETIMEDOUT, KK_ELOST.
  * Do not mix kk_resp_read with line/event reads on one response. */

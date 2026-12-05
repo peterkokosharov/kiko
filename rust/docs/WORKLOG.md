@@ -21,3 +21,4 @@ S09 | client pool (keep-alive, max_idle, idle_ttl) + connect/timeout plumbing + 
 S10 | retry policy/backoff/Retry-After + kk_http_send retry/attempts + python retry opts + tests | reliable upstream retries for gateway | convict-gate S10: GREEN
 S12 | websocket accept/recv/send/close (sha1+base64, frames, ping/pong) + ffi/python + tests | server-side WS for gateway clients | convict-gate S12: GREEN
 S13 | python gateway app (config/key precedence, /health, /v1/models proxy, chat stream/non-stream, retry, SIGTERM/notify) + curl test | working kernel-based gateway | convict-gate S13: GREEN
+S00 | lib kit: lib-kit/ (handoff, steps, RULES-N, budgets, check_kit, check_rules, gate), gate skeletons, PLAN-LIB, header comments (POST retry, kk_resp_read cap 0), kikolib stdlib-only exception | plan rexlib-kikolib-rust 2026-12-05 | check_kit OK; g01 RED (not implemented)

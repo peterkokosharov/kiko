@@ -6,3 +6,7 @@ gateway/kikolib/** text eol=lf
 tray/tools/kiko text eol=lf
 # pkgkit is copied unmodified into other projects: LF so SHA256SUMS holds on every OS.
 packaging/pkgkit/** text eol=lf
+# rust lib kit (S00): hashed by rust/lib-kit/tools/check_kit.py, so LF on every OS.
+rust/lib-kit/** text eol=lf
+rust/docs/PLAN-LIB.md text eol=lf
+rust/tests/gates/** text eol=lf
