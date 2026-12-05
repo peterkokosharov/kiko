@@ -7,6 +7,10 @@
 # Red gate = automatic REJECT, Opus is not asked. Last line: "GATE: GREEN" or "GATE: RED".
 # Usage: convict-gate <STEP>   (e.g. S05: the ABI functions of every header section up to S05 must exist)
 # Runs in the crate folder (the container's working directory). Budgets: docs/PLAN.md section 9.
+# Kit helpers (lib-kit/tools/run_unittest.py, check_junit.py) come from $KIKO_KIT_DIR (rust/ of the trusted kit copy;
+# lib-kit/tools/gate.sh sets it), else from the crate folder. The Python tests are judged from the JUnit XML that
+# run_unittest.py writes to run/base-junit.xml (gate.sh counts the passes from the same file), never from printed
+# lines; a pipeline is never a verdict (a command's output is captured first, then tested).
 set -uo pipefail
 step="${1:?usage: convict-gate SNN}"; stepno=$((10#${step#S}))
 rc=0
@@ -14,6 +18,7 @@ red() { echo "RED: $*"; rc=1; }
 LIB=target/release/libkiko_kernel.so
 MAX_LIB_BYTES=1500000
 ALLOWED_CRATES="curl httparse serde_json sha1_smol"
+KITRS="${KIKO_KIT_DIR:-$PWD}"
 ALLOWED_NEEDED='^(libcurl\.so\.4|libc\.so\.6|libm\.so\.6|libgcc_s\.so\.1|libpthread\.so\.0|libdl\.so\.2|librt\.so\.1|ld-linux.*)$'
 
 echo "== cargo fmt --check";  cargo fmt --check || red "fmt"
@@ -30,7 +35,8 @@ if [ -f "$LIB" ]; then
     echo "needs $n"; [[ "$n" =~ $ALLOWED_NEEDED ]] || red "links $n (not allowed; curl must be the SYSTEM libcurl)"
   done
   if grep -q '^curl' Cargo.toml; then
-    readelf -d "$LIB" | grep -q 'libcurl\.so' || red "curl crate used but libcurl not linked dynamically (bundled?)"
+    dyn="$(readelf -d "$LIB" 2>&1)"
+    [[ "$dyn" == *libcurl.so* ]] || red "curl crate used but libcurl not linked dynamically (bundled?)"
   fi
   nm -D --defined-only "$LIB" | awk '{print $3}' | grep '^kk_' | sort > /tmp/exported.txt
   grep -oE '\bkk_[a-z0-9_]+\(' include/kiko_kernel.h | tr -d '(' | sort -u > /tmp/declared.txt
@@ -53,9 +59,11 @@ for c in $(cargo tree --depth 1 -e normal --prefix none 2>/dev/null | awk 'NR>1{
   case " $ALLOWED_CRATES " in *" $c "*) ;; *) red "crate $c not allowed (docs/PLAN.md section 5)";; esac
 done
 
-echo "== python tests (ctypes, stdlib unittest)"
-KIKO_KERNEL_LIB="$PWD/$LIB" PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/py -t tests/py 2>&1 \
-  || red "python tests"
+echo "== python tests (ctypes, stdlib unittest, JUnit XML run/base-junit.xml)"
+mkdir -p run; rm -f run/base-junit.xml
+KIKO_KERNEL_LIB="$PWD/$LIB" PYTHONDONTWRITEBYTECODE=1 python3 -I "$KITRS/lib-kit/tools/run_unittest.py" \
+  --junitxml run/base-junit.xml --discover tests/py 2>&1 || red "python tests"
+python3 -I "$KITRS/lib-kit/tools/check_junit.py" run/base-junit.xml --min-passed 1 || red "python tests (JUnit XML)"
 
 echo "== curl checks"
 for f in tests/curl/s[0-9][0-9]*.sh; do
@@ -64,7 +72,7 @@ for f in tests/curl/s[0-9][0-9]*.sh; do
 done
 
 echo "== python: standard library only"
-python3 - <<'EOF' || red "python imports"
+python3 -I - <<'EOF' || red "python imports"
 import ast, pathlib, sys
 ok = set(sys.stdlib_module_names) | {"kikokernel", "kikolib", "kktest"}
 bad = []
@@ -84,10 +92,11 @@ done
 echo "== no ignored/skipped tests, no lint allows; unsafe only in src/ffi/"
 if grep -rnE '#\[ignore|allow\((clippy::|warnings|dead_code|unused)' src tests 2>/dev/null; then red "allow/ignore"; fi
 if grep -rnE 'unittest\.skip|skipTest|expectedFailure' tests/py 2>/dev/null; then red "skipped python test"; fi
-if grep -rn 'allow(unsafe_code)' src | grep -v '^src/ffi/mod.rs:'; then red "allow(unsafe_code) outside src/ffi/mod.rs"; fi
-if grep -rnw 'unsafe' src --include='*.rs' | grep -v '^src/ffi/' | grep -vE '^[^:]+:[0-9]+:\s*//'; then
-  red "unsafe outside src/ffi/"
-fi
+hits="$(grep -rn 'allow(unsafe_code)' src 2>&1)"; hits="$(printf '%s\n' "$hits" | grep -v '^src/ffi/mod.rs:' || true)"
+if [ -n "$hits" ]; then printf '%s\n' "$hits"; red "allow(unsafe_code) outside src/ffi/mod.rs"; fi
+hits="$(grep -rnw 'unsafe' src --include='*.rs' 2>&1)"
+hits="$(printf '%s\n' "$hits" | grep -v '^src/ffi/' | grep -vE '^[^:]+:[0-9]+:\s*//' || true)"
+if [ -n "$hits" ]; then printf '%s\n' "$hits"; red "unsafe outside src/ffi/"; fi
 
 if [ "$rc" = 0 ]; then echo "GATE: GREEN"; else echo "GATE: RED"; fi
 exit "$rc"

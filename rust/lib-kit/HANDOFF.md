@@ -24,7 +24,8 @@ kikolib only; the rexlib phase has its own kit in the rex repo (rexlib phase: se
    commit anywhere). Never commit to `main` or any other branch; the owner merges after the phase reviews.
    `gate.sh` refuses to run on another branch.
 5. Prove the start state:
-   - `python3 -I lib-kit/tools/check_kit.py` -> last line `KIT: OK (...)`
+   - `python3 -I lib-kit/tools/check_kit.py` -> last line `KIT: OK (executor mode, ...)` (a guide for you, not
+     evidence)
    - `bash lib-kit/tools/gate.sh S01` -> exactly these RED lines, then `GATE: RED` (S01 makes it GREEN):
      ```
      RED: tests/gates/g01.sh failed (see run/g01.out)
@@ -40,24 +41,34 @@ kikolib only; the rexlib phase has its own kit in the rex repo (rexlib phase: se
 
 ## 2. How to work: one step = two commits
 1. `git pull --ff-only origin rust-lib` (reviews and kit changes arrive as commits). If
-   `lib-kit/reviews/SNN-REJECT.md` exists for your last step, fix that first (commit `SNN: review fix - <what>`),
-   push.
+   `lib-kit/reviews/SNN-REJECT.md` exists for your last step, fix that first (commit
+   `SNN: review fix - <finding id> <what>`, e.g. `S03: review fix - F2 close the handle`), push.
 2. Read your step in `STEPS.md`: Network, Build, Checks `[SNN.k]`.
 3. **Commit 1 = tests.** Only files under `tests/` and `gateway/tests/`: Rust integration tests `tests/*.rs`,
    Python tests `tests/py/test_gNN_*.py` (or the kikolib test folder the step names), helpers in `tests/support/`,
    goldens in `tests/data/`, and `tests/gates/gNN.sh`. The gate script is exactly the G1 grammar
    (`lib-kit/RULES-N.md`): keep the shebang and its comment block, keep `set -euo pipefail` and
    `cd "$(git rev-parse --show-toplevel)/rust"`, replace the `NOT IMPLEMENTED` and `exit 1` lines with
-   `source tests/lib/check.sh`, one `check SNN.k -- <command>` per non-"(kit)" id (a test script or test runner
-   with plain arguments), then `check_done`. Nothing else in that file. Never add or remove a line in a test file
-   that existed before (N17): new tests go into new files. Run the gate: it must be RED because the code is
-   missing. Commit `SNN: tests - <what>`, push. CI must show this run RED.
+   `source tests/lib/check.sh`, one `check SNN.k -- <command>` per non-"(kit)" id, then `check_done`. Nothing
+   else in that file. A command is ONLY one of `python3 -X dev -W error FILE.py...` (FILE = `tests/**/test_*.py`,
+   a stdlib unittest file), `python3 -X dev -W error -m pytest -q FILE[::NAME]...` (FILE = `tests/**/test_*.py` or
+   `../gateway/tests/**/test_*.py`, no other option), `cargo test` with arguments from `--release --locked
+   --offline -q --quiet --lib --test NAME`, or `bash <reviewer script listed in lib-kit/KIT.sha256> [args]`
+   (`tests/lib/check.sh`, RULES-N.md G1). The kit runs the tests itself (`-I`, unittest through
+   `lib-kit/tools/run_unittest.py`, pytest with `-c lib-kit/pytest.ini`, JUnit XML in `run/`) and a check is OK only
+   if it passed at least one test and nothing failed, errored or was skipped. Shell and curl checks are therefore
+   Python tests that call your support script (`subprocess`), never `bash tests/support/x.sh`.
+   Never add or remove a line in a test file that existed before (N17): new tests go into new files. Run the gate:
+   it must be RED because the code is missing. Commit `SNN: tests - <what>`, push. The CI run succeeds only if the
+   gate was RED (the workflow asserts it; a GREEN gate on a tests commit fails the run).
 4. **Commit 2 = code.** Code until `bash lib-kit/tools/gate.sh SNN` ends with `GATE: GREEN` (full log
    `run/gate-SNN.log`, for you only). This commit touches nothing under `tests/` or `gateway/tests/`. One line in
    `docs/WORKLOG.md`: `SNN | what | why | local gate: GREEN (evidence: CI run of this commit)`. Commit
-   `SNN: code - <what>`, push. CI must show this run GREEN; if it is RED, fix with `SNN: review fix - <what>` (you
-   may then change your step's test files or `gNN.sh` only if the test itself was wrong, and say so in the commit
-   body). Audit rows (`docs/AUDIT-STATUS.md`): in this code commit flip `open | SNN` to
+   `SNN: code - <what>`, push. CI must show this run successful; if it is not, fix with another
+   `SNN: code - <what>` commit. A test that is itself wrong is a question (section 3), never something you change on
+   your own. `SNN: review fix - <finding id> <what>` answers a reviewer finding only: it names an id (e.g. `F2`)
+   that is written in `lib-kit/reviews/SNN-REJECT.md` (or `-ACCEPT.md`) at that commit; without such a file and id
+   it is RED. Audit rows (`docs/AUDIT-STATUS.md`): in this code commit flip `open | SNN` to
    `fixed | <sha of your SNN: tests commit> | <test file>::<test name>` (or `tests/gates/gNN.sh::SNN.k`): the tests
    commit is already in the history, so its sha is known, and it touches the named test file (check_audit.py
    checks that).
@@ -77,6 +88,7 @@ frozen test fails or would have to change for a reason outside the step; the sam
 attempts.
 
 ## 4. Never
+- Never ask the owner to run commands; owner acts are only push and GitHub settings.
 - Edit, add or delete anything in a kit path (list at the end of `RULES-N.md`, including every file the reviewer
   froze at an ACCEPT; `check_kit.py` and the reviewer catch it, per commit, even if you revert it later), run
   `check_kit.py --update`, `--freeze` or `--freeze-start`, or write a commit subject that starts with `KIT:`.
@@ -86,8 +98,11 @@ attempts.
   `main`, add remotes.
 - Loosen a budget, add a number limit to a script, add `#[allow]`, `#[expect]`, `#[ignore]`, `cfg(any())`,
   `cfg(not(test))`, skip, xfail, `RUSTFLAGS`, `CARGO_PROFILE_*`, `CARGO_HOME`, `[profile.*]`, `[patch]`, test
-  filters, pytest hooks or ini options that change collection, or change/delete a pre-existing test (N14, N17,
-  N18). A difference between impls goes to `docs/COMPAT.md`.
+  filters, or change/delete a pre-existing test (N14, N17, N18). No top-level name starting `pytest_` (hook or
+  `pytest_plugins`, defined or imported) and no star import in any `.py` file you add or change, no
+  `sitecustomize.py`, `usercustomize.py`, `.pth`, `pytest.ini`, no `[pytest]`/`[tool:pytest]`/`[tool.pytest*]`
+  change (G2); no non-ASCII path names below `rust/`, `gateway/tests/` and `tests/`; no path that differs from a kit
+  path only in case. A difference between impls goes to `docs/COMPAT.md`.
 - Print an OK line yourself, or write "verified", "passed", "GREEN" for anything the gate did not print in that
   run. Treat `SKIPPED:` as a pass; work on two steps at once; refactor code outside your step.
 - Publish anything: no PyPI/test-PyPI upload, no `twine`, no tokens, no publish action (owner has not decided).
@@ -95,19 +110,27 @@ attempts.
   `test-key-canary-0001` only. Never log bodies, headers, keys or query strings.
 
 ## 5. How we review (reviewer: Opus; nothing here is for the implementer to edit)
-- **Start.** The reviewer creates `rust-lib` from the kit commit, freezes every pre-existing test file and makes
-  the commit `KIT: rust-lib start` (exactly that subject; owner identity, trailer `AI-Models: claude-opus-5-5`):
-  `git switch -c rust-lib <kit sha> && python3 -I rust/lib-kit/tools/check_kit.py --freeze-start && git add rust/lib-kit/KIT.sha256 && git commit -m "KIT: rust-lib start"`.
-  `--freeze-start` lists every tracked file under `rust/tests/` and `gateway/tests/kiko/` (not `tests/gates/`,
-  not `conftest.py`) in `KIT.sha256`, so the per-commit kit check enforces N17 too. Then the owner: `! git push origin rust-lib`.
-  History checks start there (found by exact subject, never by a phrase in a message body), so owner commits
-  between the kit commit and the branch point are not judged as executor work.
-- **Owner push after every reviewer `KIT:` commit** (start, ACCEPT + freeze, REJECT, baseline, S12 workflow): the
-  reviewer ends its turn with the one line `! git push origin rust-lib` for the owner; the executor sees the commit only after
-  that push.
-- **KIT_BASE.** The reviewer keeps `KIT_BASE` OUTSIDE the implementer's repo (reviewer's own notes): first the
-  `KIT: rust-lib start` commit, later each reviewer `KIT:` commit (reviews, freezes, baseline updates). No file in
-  the repo holds it.
+- **Never ask the owner to run commands; owner acts are only push and GitHub settings.** Everything else (tests,
+  kit checks, self-tests, freezes, tags) the reviewer does itself.
+- **Before hand-off** (reviewer): `python3 -I rust/lib-kit/tools/selftest_kit.py` (all cases) and
+  `python3 -I rust/lib-kit/tools/check_rules.py --selftest` must both end OK.
+- **Start.** The reviewer creates `rust-lib` from the kit commit, pins and freezes, makes the commit
+  `KIT: rust-lib start` (exactly that subject; owner identity, trailer `AI-Models: claude-opus-5-5`) and tags it:
+  `git switch -c rust-lib <kit sha> && python3 -I rust/lib-kit/tools/check_kit.py --freeze-start && git add rust/KIT_START rust/lib-kit/KIT.sha256 && git commit -m "KIT: rust-lib start" && git tag -a kiko-kit-$(git rev-parse --short=12 HEAD) -m KIT_BASE`.
+  `--freeze-start` writes `rust/KIT_START` (the sha the start commit is made on) and lists it plus every tracked
+  file under `rust/tests/` and `gateway/tests/kiko/` (not `tests/gates/`, not `conftest.py`) in `KIT.sha256`, so the
+  per-commit kit check enforces N17 too. History checks start at the child of the `KIT_START` commit with exactly
+  that subject; a commit subject alone never moves the boundary, and a branch without that start commit is RED.
+  Then the owner: `! git push --follow-tags origin rust-lib`.
+- **Tag procedure: every reviewer `KIT:` commit is tagged** `kiko-kit-<sha12>` (annotated:
+  `git tag -a kiko-kit-$(git rev-parse --short=12 HEAD) -m KIT_BASE`) and the reviewer ends its turn with the one line
+  `! git push --follow-tags origin rust-lib` for the owner (start, ACCEPT + freeze, REJECT, baseline, S12 workflow);
+  the executor sees the commit only after that push. The tag ruleset (section 6) lets only the owner push
+  `kiko-kit-*` tags: CI takes its trusted KIT_BASE from the newest such tag on the pushed history, and executor mode
+  takes its base from it too (or from `--base`).
+- **KIT_BASE.** The reviewer keeps `KIT_BASE` in its own notes too, and always runs the KIT_BASE copy of the
+  scripts: first the `KIT: rust-lib start` commit, later each reviewer `KIT:` commit (reviews, freezes, baseline
+  updates). The rex kit has its own KIT_BASE; the two are never mixed.
 - **Check per push** (reviewer, after `git fetch origin rust-lib` in a clean clone; always the KIT_BASE copy of the
   script, never the one in the tree):
   `git show $KIT_BASE:rust/lib-kit/tools/check_kit.py > ck.py && python3 -I ck.py --reviewer $KIT_BASE --repo . --head origin/rust-lib`.
@@ -116,26 +139,31 @@ attempts.
   end-to-end kit diff is empty; the protected Cargo.toml part is unchanged in every commit; no "KIT:" commit and no
   merge since KIT_BASE; every commit has author and committer `Peter Kokosharov <peter.kokosharov@gmail.com>`, a
   subject `SNN: tests|code|review fix|question ...`, the trailer `AI-Models: openai/gpt-5.4` and only the files
-  its kind allows; `gNN.sh` changed only in `SNN: tests` / `SNN: review fix`. It also prints which CI run must be
-  RED (`SNN: tests`) and which GREEN.
+  its kind allows; `gNN.sh` changed only in `SNN: tests` / `SNN: review fix`; a review fix names a finding id of
+  `lib-kit/reviews/SNN-*.md`; no empty tests commit; no non-ASCII or case-variant kit path. It also lists the CI
+  run every commit needs (all must be successful).
 - **Evidence = CI only.**
   `gh run list --workflow kernel-gates.yml --branch rust-lib --limit 100 --json headSha,conclusion,url` lists the
   runs; every executor commit needs its own run (a commit without a run = REJECT: it was pushed together with a
   later one, so its state was never proven). On each run page the reviewer checks the workflow file path
-  `.github/workflows/kernel-gates.yml` and the head sha, then: tests commit RED for missing code (not for a broken
-  kit or a digest change; a base-gate pass-count drop is allowed in a tests commit, because new Rust tests may not
-  compile before their code exists), code commit GREEN (a pass-count drop there is always REJECT). Logs in `run/` and claims in commit bodies or
-  WORKLOG are never evidence.
+  `.github/workflows/kernel-gates.yml`, the head sha and the trusted KIT_BASE in the summary, then: every run
+  successful. For a tests commit that means the trusted gate was RED; the reviewer opens the log artifact and checks
+  the RED lines are the step's missing code (not a broken kit or a digest change; a base-gate pass-count drop is
+  allowed in a tests commit, because new Rust tests may not compile before their code exists); for a code commit the
+  gate was GREEN (a pass-count drop there is always REJECT). Logs in `run/` and claims in commit bodies or WORKLOG
+  are never evidence.
 - Then the reviewer reads the diff (tests first: do they test what STEPS.md says; every `check` command real; no
   support script that just exits 0) and writes `lib-kit/reviews/SNN-ACCEPT.md` with the CI run URL(s) + sha(s), or
-  `SNN-REJECT.md` (reasons, one retry), in a `KIT:` commit; then the owner: `! git push origin rust-lib`. A second REJECT =
+  `SNN-REJECT.md` (findings with ids `F1`, `F2`, ...; one retry), in a `KIT:` commit, tagged; then the owner:
+  `! git push --follow-tags origin rust-lib`. A second REJECT =
   the step is split or done by the reviewer.
 - **Freeze at ACCEPT (H3).** In the same `KIT:` commit as the ACCEPT the reviewer freezes every file the step added
   under `tests/` and `gateway/tests/`:
   `git diff --name-only --diff-filter=A $KIT_BASE origin/rust-lib -- rust/tests gateway/tests | xargs python3 -I rust/lib-kit/tools/check_kit.py --freeze rust/tests/gates/gNN.sh`
   (the gate script is listed explicitly because it existed before as a skeleton), raises
   `tests/golden/baseline-counts.json` to the pass counts of the accepted CI run if the step added base-gate tests,
-  then `check_kit.py` must print `KIT: OK`, and KIT_BASE moves to that commit; then the owner: `! git push origin rust-lib`.
+  then `check_kit.py --update`; commit, tag `kiko-kit-<sha12>`, and KIT_BASE moves to that commit; then the owner:
+  `! git push --follow-tags origin rust-lib`.
   Frozen files are kit: later steps cannot weaken them. At the S12 ACCEPT the same commit copies the executor's
   `rust/ci/kernel.yml` to `.github/workflows/kernel.yml` (the executor token has no Workflows permission) and runs
   `check_kit.py --update`.
@@ -154,9 +182,9 @@ The kit can only prove what the repository lets it prove. Before the executor ge
    updates, Restrict deletions, Block force pushes; bypass list: only the owner.
 2. New branch ruleset "rust-lib": target `rust-lib`; rules: Block force pushes (non-fast-forward), Restrict
    deletions; no bypass for the executor.
-3. New tag ruleset "release tags": target `v*`, `good-*`, `kikolib-v*`, `kiko-lite-v*`, `rexlib-v*` and
-   `lib-rex-v*` (the tags the publish workflows react to); rules: Restrict creations, updates and deletions;
-   bypass list: only the owner.
+3. New tag ruleset "release and kit tags": target `v*`, `good-*`, `kikolib-v*`, `kiko-lite-v*`, `rexlib-v*`,
+   `lib-rex-v*` (the tags the publish workflows react to) and `kiko-kit-*` (the reviewer's KIT_BASE tags CI trusts);
+   rules: Restrict creations, updates and deletions; bypass list: only the owner.
 4. Settings > Environments > New environment `pypi`: Required reviewers = the owner; Deployment branches and tags =
    Selected (`main`, `v*`, `kikolib-v*`, `kiko-lite-v*`, `rexlib-v*`, `lib-rex-v*` only). Every publish job
    (`kikolib-pypi.yml`, `kiko-lite-pypi.yml`) must use `environment: pypi`.
@@ -169,9 +197,28 @@ The kit can only prove what the repository lets it prove. Before the executor ge
 7. For the rex phase (rex repository, later): a fine-grained token `KIKO_READ_TOKEN` with Contents: Read on the
    kiko repository only, stored as a rex secret, and the rex repository variable `KIKO_REPO` = `<owner>/<kiko repo>`
    (rex `rust/HANDOFF.md` section 6).
-8. Push the reviewer's `KIT: rust-lib start` commit: `! git push origin rust-lib` (and the same line after every later
-   reviewer `KIT:` commit, section 5).
+8. Push the reviewer's `KIT: rust-lib start` commit and its tag: `! git push --follow-tags origin rust-lib` (and the
+   same line after every later reviewer `KIT:` commit, section 5).
 
 ## 7. When you stop
 Last `docs/WORKLOG.md` line says where: `SNN | ... | local gate: GREEN ...`, `SNN | review point | waiting`, or
 `SNN | question | questions/SNN-qN.md`. Everything committed and pushed; no background process left running.
+
+## 8. What the checks do NOT guarantee (read before trusting a GREEN)
+- Executor mode (`check_kit.py` without `--reviewer`, the local `gate.sh`) runs code the executor can change: it is
+  a guide, never evidence. CI runs the trusted KIT_BASE copy of the scripts, but in the same job, as the same user,
+  after executor code has run (base gate, checks): that code can still influence the run. The real judge is reviewer
+  mode with the reviewer's own KIT_BASE copy (`--reviewer`) plus reading the diff, every time.
+- Known limits, not tested by the self-test: code inside a pytest or unittest process can rewrite its own JUnit file
+  (e.g. from an `atexit` handler; G2/N18 refuse the obvious spellings, not every one); a test can read the gate nonce
+  from `/proc/<gate pid>/fd` or the environment of a parent process on Linux; executor code can patch the Python
+  installation or the trusted copy in `$RUNNER_TEMP` while the gate runs (the digest catches changes to kit files,
+  not to the interpreter) or leave a background process behind; a `cargo test` binary prints its own
+  "test result:" line, so cargo checks and the cargo base-gate count trust text the tests could print; runtime
+  tampering in general is not exercised by the self-test.
+- Static rules are text/AST scans: dynamic tricks (`globals()[...] = ...`, `importlib`, `exec`) can bind hooks or
+  skip work without matching a pattern. The reviewer reads every added test and support file.
+- The protection of `.github/` and of the `kiko-kit-*` tags depends on the GitHub settings of section 6 (the owner's
+  tag ruleset, no Workflows permission for the executor token); the kit cannot check those settings itself.
+- N17 guards only test files that existed at the start commit (and files frozen at an ACCEPT); a step's own new
+  tests are guarded only after its ACCEPT freeze.

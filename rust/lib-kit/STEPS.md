@@ -11,27 +11,33 @@ steps R01-R09; it uses this kernel only through its C ABI and the `kikokernel` w
 
 ## Rules for every step
 1. **Two commits per step, in this order.** `SNN: tests - <what>`: the Rust/Python tests and `tests/gates/gNN.sh`,
-   no product code; the gate MUST be RED at this commit (the reviewer checks the CI run). Then
-   `SNN: code - <what>`: the code and the `docs/WORKLOG.md` line; gate GREEN. Later fixes:
-   `SNN: review fix - <what>`. Questions: `SNN: question N`. No other subject form; no merge commits; author AND
+   no product code; the gate MUST be RED at this commit (the CI run asserts it and succeeds only then). Then
+   `SNN: code - <what>`: the code and the `docs/WORKLOG.md` line; gate GREEN (more `SNN: code` commits until CI is
+   green). A reviewer finding: `SNN: review fix - <finding id> <what>` (the id must be in
+   `lib-kit/reviews/SNN-*.md`). Questions: `SNN: question N`. No other subject form; no merge commits; author AND
    committer `Peter Kokosharov <peter.kokosharov@gmail.com>`; trailer line `AI-Models: openai/gpt-5.4` in every
    commit message. Files per kind (checked per commit): `SNN: tests` touches only `tests/` and `gateway/tests/`
    (Rust tests as integration tests in `tests/*.rs`, not inline in `src/`); `SNN: question N` only `questions/`;
-   `SNN: code` nothing under `tests/` or `gateway/tests/`; `SNN: review fix` anything that is not kit. Never add or
+   `SNN: code` nothing under `tests/` or `gateway/tests/`; `SNN: review fix` anything that is not kit; an empty
+   tests commit is RED. Never add or
    remove a line in a test file that existed before the step: new tests go into new files (N17). At ACCEPT the
    reviewer freezes every file your step added under `tests/` and `gateway/tests/`.
 2. **`tests/gates/gNN.sh`** is exactly the G1 grammar (`lib-kit/RULES-N.md`): the shebang, its comment block,
    `set -euo pipefail`, `cd "$(git rev-parse --show-toplevel)/rust"`, `source tests/lib/check.sh`, one line
    `check SNN.k -- <command>` per check id `[SNN.k]` below that is not marked "(kit)", then `check_done`; nothing
-   else (no echo, printf, variables, quotes, pipes, functions). A command is a test script or test runner with plain
-   arguments, e.g. `check S01.1 -- python3 -X dev -W error tests/py/test_g01_ws.py`; trivially true commands are
-   refused. Only `check` prints OK lines, signed with a per-run token that only `gate.sh` knows. Ids marked
+   else (no echo, printf, variables, quotes, pipes, functions). A command is only `python3 -X dev -W error FILE.py...`
+   (FILE = `tests/**/test_*.py`, a unittest file), `python3 -X dev -W error -m pytest -q FILE...` (FILE =
+   `tests/**/test_*.py` or `../gateway/tests/**/test_*.py`), `cargo test` with allowed arguments, or `bash` of a
+   reviewer script listed in `lib-kit/KIT.sha256` (RULES-N.md G1), e.g.
+   `check S01.1 -- python3 -X dev -W error tests/py/test_g01_ws.py`; a check that passes no test is RED. Only `check` prints OK lines, signed with a per-run token that only `gate.sh` knows. Ids marked
    "(kit)" are run by `gate.sh` itself. `gNN.sh` is written in `SNN: tests` and changed later only in
    `SNN: review fix` commits (never in `SNN: code`, never in a commit of another step).
 3. **Evidence is CI, not your logs.** Every push to `rust-lib` runs `.github/workflows/kernel-gates.yml` (kit):
-   the gate of the step named in the newest commit subject, on Linux. Your `run/` logs are for you; the reviewer
+   the gate of the step named in the newest commit subject, from the trusted KIT_BASE copy of the kit (the newest
+   `kiko-kit-*` tag), on Linux. Your `run/` logs are for you; the reviewer
    never trusts them. Never write "verified", "passed" or "GREEN" anywhere unless the gate printed it in that run.
-4. Python tests run as `python3 -X dev -W error` (N12). Budgets only from `lib-kit/budgets.toml` (stdlib `tomllib`),
+4. Python tests run as `python3 -X dev -W error` (N12), judged from the JUnit XML the kit writes; no `pytest_*`
+   name, star import, `sitecustomize.py`, `.pth` or pytest config in any file you add or change (G2). Budgets only from `lib-kit/budgets.toml` (stdlib `tomllib`),
    never a number limit in a script (N14). `SKIPPED:` lines only as `budgets.toml [skips]` allows (all empty).
    Any skip/xfail/ignore marker in test output makes the gate RED (N18).
 5. **Your helpers** (mock routes, proxies, golden generators, small scripts) go to `tests/support/`.

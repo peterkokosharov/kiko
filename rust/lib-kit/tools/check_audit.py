@@ -21,13 +21,16 @@ Python `def name`, shell `name()`), or be a check id `SNN.k` that the file runs 
 Usage (from anywhere): python3 -I lib-kit/tools/check_audit.py --step SNN
 From S03 on no high or medium finding may be open (kit and owner rows are not open). Last line "AUDIT: OK" or "AUDIT: RED"; exit 0 / 1. Stdlib only.
 """
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-RUST = Path(__file__).resolve().parents[2]
-REPO = RUST.parent
+# the tree under test: env KIKO_TREE (the repo root; gate.sh sets it when a trusted kit copy checks another
+# checkout), default the checkout holding this file
+REPO = Path(os.environ.get("KIKO_TREE") or Path(__file__).resolve().parents[3]).resolve()
+RUST = REPO / "rust"
 TABLE = RUST / "docs" / "AUDIT-STATUS.md"
 # Finding ids and severity, read from the two audit files on 2026-12-05 (L1-L12 = the "Low / polish" bullets of
 # bug-pickle.md in order; F severities from the summary table of deev-seek-v4.1.md).

@@ -28,6 +28,13 @@ Read on 2026-12-05 (read-only): `kiko-src/rust` (all kit files, git log, `bug-pi
 5. Anti-cheat (kit fix 2026-12-05): kit paths are folders, the reviewer keeps KIT_BASE outside the implementer's
    repo and runs `check_kit.py --reviewer`; evidence = CI runs of `.github/workflows/kernel-gates.yml`; two
    commits per step (tests RED, then code GREEN); OK lines only via `tests/lib/check.sh` (HANDOFF.md 5).
+   Second kit fix (2026-12-05, ported from the rex red-team): checker verdicts by exit code (no pipefail-blind
+   `| grep -q .`), check commands only from a whitelist and judged from kit-written JUnit XML (pytest, unittest via
+   `lib-kit/tools/run_unittest.py`; cargo by its result lines), rule G2 (no pytest hooks/config from the
+   implementer), kit boundary from the pin `rust/KIT_START` and owner-only `kiko-kit-*` tags (never a subject), CI
+   runs the trusted KIT_BASE copy against the pushed tree, Cargo.toml protected part parsed with tomllib,
+   case-insensitive kit paths, non-ASCII paths refused; self-test `lib-kit/tools/selftest_kit.py`; honest limits in
+   HANDOFF.md section 8.
 6. Split (2026-12-05, later): this kit covers kikolib only (S01-S12). rexlib phase: see rex/rust/ (the rex
    repo's own kit: plan, steps R01-R09, rules, budgets, gates). rex uses this kernel only through ABI 1 and the
    `kikokernel` wrapper of a pinned, accepted kiko commit built locally; no ABI 1.1 is planned in this kit.
@@ -151,7 +158,8 @@ skipped, trailers ignored; N9 empty writes are no-ops; N10 POST/PATCH retried on
 and pre-send connect failure (kit table `tests/golden/retry_rules.json`); N11 typed handles with magic; N12 Python
 error paths tested, `-X dev -W error`; N13 no sleep waits in scripts; N14 budgets only in `budgets.toml`; N15 a SKIP
 is never a pass; N16 platform `cfg` only in `src/platform.rs`; N17 pre-existing tests never changed; N18 no
-allow/ignore/skip/xfail/RUSTFLAGS added, no skip marker in test output; G1 OK lines only via `check.sh`.
+allow/ignore/skip/xfail/RUSTFLAGS added, no skip marker in test output; G1 OK lines only via `check.sh`, check
+commands only from its whitelist; G2 no pytest hooks or config from the implementer.
 
 ## 5. Steps with gates
 
@@ -165,7 +173,7 @@ authoritative step text with every check id is `lib-kit/STEPS.md`; the tables be
 
 ### S00 - kit (Opus, before hand-off; not the implementer)
 `rust/lib-kit/` (HANDOFF, STEPS, RULES-N, budgets.toml, KIT.sha256, tools: gate.sh, check_kit.py, check_rules.py,
-check_audit.py, check_ci.py), `tests/lib/check.sh`, kit goldens `tests/golden/retry_rules.json` (written from the
+check_audit.py, check_ci.py, check_junit.py, run_unittest.py, selftest_kit.py; pytest.ini), `tests/lib/check.sh`, kit goldens `tests/golden/retry_rules.json` (written from the
 `kk_retry` header comment) and `tests/golden/tls/` (test CA + server cert, test-only key), gate skeletons
 `tests/gates/g01..g12.sh`, CI gate workflow `.github/workflows/kernel-gates.yml`, this plan, the stdlib-only test
 exception for `kikokernel` (lazy import inside a function of `kernel_impl.py`; module-level imports inside

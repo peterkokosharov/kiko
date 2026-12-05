@@ -6,8 +6,10 @@
 # Gate S01 - server, WebSocket, HTTP + audit table (lib-kit/STEPS.md). Kit skeleton: it FAILS until the implementer writes the checks
 # in the commit "S01: tests - ...". Rules (STEPS.md, rules for every step 2): keep this comment block;
 # source tests/lib/check.sh; one 'check <id> -- <command>' per id below that is not marked (kit) (gate.sh runs
-# those itself); then check_done. Never print an OK line yourself. No sleep waits (tests/curl/lib.sh); Python
-# as "python3 -X dev -W error"; limits only from lib-kit/budgets.toml; helpers in tests/support/.
+# those itself); then check_done. Never print an OK line yourself. Commands only as RULES-N.md G1 allows
+# (python3 -X dev -W error FILES, python3 -X dev -W error -m pytest -q FILES, cargo test, bash KITSCRIPT); a check
+# that passes no test is RED. No sleep waits (tests/curl/lib.sh); limits only from lib-kit/budgets.toml; helpers
+# in tests/support/.
 # After the reviewer's ACCEPT of S01 this file is frozen (listed in lib-kit/KIT.sha256).
 # Checks:
 #   S01.1: raw-socket WS client sends an unmasked text frame -> server answers close frame code 1002
