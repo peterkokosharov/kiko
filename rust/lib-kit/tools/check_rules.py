@@ -22,8 +22,9 @@ from pathlib import Path
 RUST = Path(__file__).resolve().parents[2]
 REPO = RUST.parent
 S00_SUBJECT = "S00: lib kit for kikolib/rexlib on the Rust kernel"
-ACTIVE_FROM = {"N1": 3, "N2": 1, "N3": 4, "N4": 14, "N5": 4, "N6": 4, "N11": 4, "N13": 4, "N14": 4,
+ACTIVE_FROM = {"N1": 3, "N2": 1, "N3": 4, "N4": 99, "N5": 4, "N6": 4, "N11": 4, "N13": 4, "N14": 4,
                "N16": 7, "N17": 1, "N18": 1, "R12": 4, "G1": 1}
+# N4 = 99: never active in this kit (S01-S12, no ABI 1.1 section); kept with its selftest. rexlib phase: rex/rust/.
 N17_TESTS = ("gateway/tests/kiko", "rust/tests/py", "rust/tests/curl")
 N17_KIT = ("gateway/tests/kiko/test_kikolib_stdlib_only.py", "rust/tests/py/kktest.py", "rust/tests/py/test_s01_abi.py",
            "rust/tests/curl/lib.sh")   # kit files: changed only in reviewed "KIT:" commits, hash-checked

@@ -2,7 +2,7 @@
 <!-- Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com> -->
 <!-- AI models: claude-opus-5-5 -->
 
-# PLAN - Rust core + thin Python wrapper for kikolib (B) and rexlib / lib-rex (A)
+# PLAN - Rust core + thin Python wrapper for kikolib (B); rexlib / lib-rex (A) moved to rex/rust/
 
 Date 2026-12-05. Status: plan for review, no code. Implementer: GPT-5.4 via OpenCode on the owner's home Linux box,
 one step at a time, gate green before every hand-back; Opus reviews (section 6). Template: the kiko Rust kit
@@ -15,11 +15,11 @@ Read on 2026-12-05 (read-only): `kiko-src/rust` (all kit files, git log, `bug-pi
 `rex/docs/design/2026-12-04-lib-rex.md`, `2026-11-29-rexlib-1.0.md`, `STATUS.md`, tests `rex/tests/test_rexlib_*.py`.
 
 **Owner decisions 2026-12-05 (override the text below where they differ).**
-1. Order: phase B kikolib first (S01-S12), then phase A rexlib (S13-S22). (Step numbers here follow the kit
-   of 2026-12-05: the old S01 was split into S01-S03, so every later step moved up by two.)
+1. Order: phase B kikolib first (S01-S12), then phase A rexlib. (Step numbers here follow the kit of 2026-12-05:
+   the old S01 was split into S01-S03, so every later step moved up by two.)
 2. rexlib keeps its logic (router, costs, loop, wires, storage) in Python; it takes only transport,
-   streaming/cancel/SSE and file search from the Rust kernel. The "re-check after S13" for the wires is void.
-3. Publishing `kiko-kernel` on PyPI is NOT decided: S12/S21 prepare packaging, no publish or upload step.
+   streaming/cancel/SSE and file search from the Rust kernel. The wires re-check is void.
+3. Publishing `kiko-kernel` on PyPI is NOT decided: S12 (and R08 in rex) prepare packaging, no publish or upload step.
 4. Kit (S00) lives in `rust/lib-kit/`; steps, checks and gate ids: `lib-kit/STEPS.md`; rules with their
    checkers: `lib-kit/RULES-N.md`; gate: `lib-kit/tools/gate.sh`. N10 is tightened there (POST: 429/503/529;
    502/504 only when the caller lists them; 500/408/409/425 never, even when listed; a retried response is
@@ -27,6 +27,10 @@ Read on 2026-12-05 (read-only): `kiko-src/rust` (all kit files, git log, `bug-pi
 5. Anti-cheat (kit fix 2026-12-05): kit paths are folders, the reviewer keeps KIT_BASE outside the implementer's
    repo and runs `check_kit.py --reviewer`; evidence = CI runs of `.github/workflows/kernel-gates.yml`; two
    commits per step (tests RED, then code GREEN); OK lines only via `tests/lib/check.sh` (HANDOFF.md 5).
+6. Split (2026-12-05, later): this kit covers kikolib only (S01-S12). rexlib phase: see rex/rust/ (the rex
+   repo's own kit: plan, steps R01-R09, rules, budgets, gates). rex uses this kernel only through ABI 1 and the
+   `kikokernel` wrapper of a pinned, accepted kiko commit built locally; no ABI 1.1 is planned in this kit.
+   Sections of this plan about rexlib (1.2, phase A steps, rexlib budgets and review points) moved there.
 
 ## 0. The short answer
 
@@ -34,13 +38,11 @@ Read on 2026-12-05 (read-only): `kiko-src/rust` (all kit files, git log, `bug-pi
   the hot half of kikolib: HTTP server, upstream client (system libcurl), SSE, retry, WebSocket, token estimate.
   (B) is therefore integration, hardening and porting work, not a rewrite: plug the kernel into kikolib's factory
   behind the unchanged public API, prove parity, build it on Linux glibc/musl, macOS, FreeBSD, OpenBSD, package it.
-* **rexlib is mostly policy, not hot path.** Messages, wires, router, costs, audit, loop, tools, storage are Python
-  logic over small dicts; moving them to Rust would add FFI marshalling cost and remove the owner's ability to read
-  them. rexlib's Rust core = the same kernel (HTTP transport, streaming, SSE with rexlib limits, cancel) + two new
-  ABI areas (`fs` search: grep/glob, replacing the optional C++ `rex_native`). Every port must beat a measured
-  pure-Python baseline (S13) or it is dropped.
-* **One crate, one `.so`, one ABI** (`kiko-kernel`, ABI 1, additive minor 1.1). No second Rust library.
-* **Order: (B) kikolib first, then (A) rexlib.** 22 implementer steps S01-S22 (+ S00 kit by Opus).
+* **rexlib is mostly policy, not hot path.** It stays Python and uses this kernel (ABI 1) for transport and
+  streaming; its own plan, steps and gates are in the rex repo (rexlib phase: see rex/rust/).
+* **One kernel crate, one ABI** (`kiko-kernel`, ABI 1). No ABI change is planned in this kit.
+* **Order: (B) kikolib first, then (A) rexlib.** 12 implementer steps S01-S12 here (+ S00 kit by Opus); rexlib
+  R01-R09 in rex/rust/.
 
 ## 1. Inventory: Rust core / stay Python / drop
 
@@ -59,20 +61,8 @@ Read on 2026-12-05 (read-only): `kiko-src/rust` (all kit files, git log, `bug-pi
 | `winhttp.py` (537) | STAY, Windows only | Windows keeps the pure-Python path; the kernel is Unix only |
 Every pure-Python module stays in the package as the fallback; nothing is deleted from kikolib.
 
-### 1.2 rexlib (`rex/rexlib/rexlib`, 0.9.0a1) and lib-rex (`rex/lib_runtime_rex`)
-| Module (lines) | Decision | Why |
-|---|---|---|
-| `providers/http.py` (124) stdlib backend | RUST via kernel client (new adapter `providers/kernel_http.py`, S15); stdlib backend stays as fallback | hot path; gains reuse, proxies, idle timeout, cancel, bounded buffers |
-| `wire/sse.py` (85) | RUST via kernel SSE parser with rexlib options (ABI 1.1, S14) | per event; rexlib limits 4 MiB/event, 64 MiB/stream, ignores `id`/`retry`, CR-only lines |
-| `providers/transport.py`, `openai.py`, `anthropic.py`, `errors.py`, `base.py` | STAY | endpoint and key checks, error mapping: logic; adapter maps `KernelError` -> `ProviderError` |
-| `wire/openai_chat.py`, `wire/anthropic_messages.py` | STAY (re-check after S13) | dict <-> dataclass; Python `json` is C already; FFI would copy each chunk twice |
-| `messages.py`, `tools/*`, `loop/*`, `testing.py` | STAY | public types and Python callables (tools run Python code) |
-| `gateway/*` (router, costs, audit, config, prices, stream, attempts, keys, presets) | STAY | policy and per-call bookkeeping; one place for fallback rules (no retry inside the kernel for model POSTs, S17) |
-| `storage/*` | STAY | stdlib `sqlite3` is already C |
-| `container/*` (`rexlib/rexlib/container/probe.py`) | STAY + portability fix in Python (S21) | `/proc` only on Linux; BSD/macOS via `ps -o comm=`; hints only |
-| `cli/*` (paste, repl, permissions...) | STAY | terminal code, `select`/`msvcrt`; app tier |
-| `lib_runtime_rex/*` | STAY | facade; gains the kernel through rexlib |
-| `ai_runtime_rex/core/native` + `rex/native` C++ (`json_escape`, `json_get_string`, SSE `data:` parse, `grep`, `glob`) | grep/glob -> RUST `kk_fs_*` (S18, only if S13 shows >= 3x gain; hand-written matcher, no `regex` crate); SSE -> kernel parser; JSON helpers -> DROP (stdlib `json`); C++ library -> DROP after parity | one native language; pure-Python `_fallback.py` stays |
+### 1.2 rexlib and lib-rex
+Moved: rexlib phase: see rex/rust/ (`rex/rust/PLAN.md` section 1).
 
 ## 2. Architecture
 
@@ -87,14 +77,13 @@ Every pure-Python module stays in the package as the fallback; nothing is delete
          libkiko_kernel.so / .dylib  (Rust, C ABI include/kiko_kernel.h, ABI 1, minor 1.1)
 ```
 * **One crate** `kiko-kernel` in `kiko-src/rust/` (branch `rust-lib`, cut from `main` after `rust-fixes` is merged).
-  Reuse, not rewrite: client, SSE, retry, server, ws, tokens are used as they are. New code = ABI 1.1 additions
-  only: `kk_abi_minor()`, `kk_sse_parser_new2(opts)`, `kk_fs_glob_*`, `kk_fs_grep_*`. Additive: no ABI-1 symbol
-  changes signature or meaning. Wrapper rule: `kk_abi_version() == 1` and `kk_abi_minor() >= needed` (a 1.0 library
-  has no `kk_abi_minor`: ctypes `AttributeError` -> minor 0).
+  Reuse, not rewrite: client, SSE, retry, server, ws, tokens are used as they are. No ABI change in this kit:
+  ABI 1 as in `include/kiko_kernel.h`; wrapper rule `kk_abi_version() == 1`. A later additive minor (1.1) would
+  be its own reviewed kiko step, never done from the rex side.
 * **Python side stays stdlib-only.** `kikokernel` uses only `ctypes`; kikolib and rexlib import it lazily inside a
   loader function, in `try/except (ImportError, OSError, KernelError)`. The stdlib-only rule tests
-  (`test_kikolib_stdlib_only.py`, `test_rexlib_rules.py`) get exactly one allowed optional import: `kikokernel`, only
-  inside the named loader functions (kit change, S00).
+  (`test_kikolib_stdlib_only.py` here; `test_rexlib_rules.py` in rex, see rex/rust/) get exactly one allowed optional
+  import: `kikokernel`, only inside the named loader functions (kit change, S00 here).
 * **Fallback.** Windows: never tries the kernel (one `sys.platform` check). Unix without the `.so`: pure Python,
   one DEBUG log line. ABI mismatch or load error: pure Python + one WARNING naming the reason (never a path with
   user data, never a key). Report: `kikolib.factory.report()` and new `rexlib.backend_info() -> dict` say which
@@ -154,7 +143,7 @@ authoritative table (rule text, bug, checker, step it is active from) is `lib-ki
 `lib-kit/tools/check_audit.py` (audit table), `lib-kit/tools/check_ci.py` (a CI workflow cannot swallow failures),
 `tests/lib/check.sh` (the only way a gate prints `OK: <id>`). In short:
 N1 one `guard` call per `extern` fn body; N2 no `from_utf8_unchecked`/`transmute`/`mem::forget`; N3 saturating
-time/size math, external numbers clamped; N4 `*_idle_ms`/`*_total_ms` names (ABI 1.1); N5 `Duration` constants in
+time/size math, external numbers clamped; N4 `*_idle_ms`/`*_total_ms` names (rexlib phase only); N5 `Duration` constants in
 `src/limits.rs`; N6 no sleep polling; N7 bounded buffers, free cancels < 1 s; N8 head complete, 1xx/CONNECT
 skipped, trailers ignored; N9 empty writes are no-ops; N10 POST/PATCH retried only 429/503/529 (+502/504 if listed)
 and pre-send connect failure (kit table `tests/golden/retry_rules.json`); N11 typed handles with magic; N12 Python
@@ -167,7 +156,7 @@ allow/ignore/skip/xfail/RUSTFLAGS added, no skip marker in test output; G1 OK li
 Gate runner: `bash lib-kit/tools/gate.sh SNN` (kit; branch `rust-lib` only): kit check, `container/convict-gate`
 (fmt, clippy, cargo test, release build, size and NEEDED check, exported symbols == header, Python tests),
 `check_rules.py`, the step's "(kit)" checks, `tests/gates/gNN.sh` (one `check` line per id), skip markers in test
-output, last line `GATE: GREEN|RED`. Header sections for ABI 1.1 are tagged `---- ABI 1.1 / G14:`. Python tests:
+output, last line `GATE: GREEN|RED`. Python tests:
 `tests/py/test_gNN_*.py`; helpers `tests/support/`; generated goldens `tests/data/`. Every step: commit
 `SNN: tests` (gate RED in CI), then `SNN: code` (gate GREEN in CI), stop at a review point (section 6). The
 authoritative step text with every check id is `lib-kit/STEPS.md`; the tables below are the overview.
@@ -176,11 +165,10 @@ authoritative step text with every check id is `lib-kit/STEPS.md`; the tables be
 `rust/lib-kit/` (HANDOFF, STEPS, RULES-N, budgets.toml, KIT.sha256, tools: gate.sh, check_kit.py, check_rules.py,
 check_audit.py, check_ci.py), `tests/lib/check.sh`, kit goldens `tests/golden/retry_rules.json` (written from the
 `kk_retry` header comment) and `tests/golden/tls/` (test CA + server cert, test-only key), gate skeletons
-`tests/gates/g01..g22.sh`, CI gate workflow `.github/workflows/kernel-gates.yml`, this plan, the stdlib-only test
+`tests/gates/g01..g12.sh`, CI gate workflow `.github/workflows/kernel-gates.yml`, this plan, the stdlib-only test
 exception for `kikokernel` (lazy import inside a function of `kernel_impl.py`; module-level imports inside
-`try:`/`if` are caught too). Mock additions and golden files from the REAL Python code (rexlib `wire/sse.py`,
-`_fallback.grep/glob`) are written by the implementer in `tests/support/` and `tests/data/` in their steps and
-frozen by the reviewer at ACCEPT.
+`try:`/`if` are caught too). Mock additions and golden files from the REAL Python code are written by the
+implementer in `tests/support/` and `tests/data/` in their steps and frozen by the reviewer at ACCEPT.
 
 ### Phase B - kikolib on the kernel (S01-S12)
 | Step | Build | Gate `tests/gates/` asserts (ids in STEPS.md) |
@@ -198,19 +186,8 @@ frozen by the reviewer at ACCEPT.
 | S11 budgets B | `budget.sh` for kiko-lite on stdlib vs kernel; `docs/SIZE.md` both columns | every `BUDGET ... OK`; soak; every gate `flake_repeats` times |
 | S12 packaging B | `tools-lib/build_wheel.py`, wheels via `bundled-curl`, tar.gz + install/uninstall, BSD script, `kernel.yml` CI matrix, `kikolib[kernel]` | `auditwheel`; offline venv says kernel; install/uninstall leaves nothing; publish grep (kit); `check_ci.py` on `kernel.yml` (kit); WORKLOG `BSD/macOS UNVERIFIED (CI pending)` until the reviewer confirms |
 
-### Phase A - rexlib / lib-rex on the kernel (S13-S22)
-| Step | Build | Gate asserts |
-|---|---|---|
-| S13 baseline | `rex/rexlib/bench/bench.py`: import ms, Runtime idle RSS, first chunk, CPU per 1000 chunks, soak, grep/glob on 50,000 files | `BENCH` lines twice within spread; `REXLIB-BASELINE.md` with GO/DROP per port |
-| S14 ABI 1.1 SSE | `kk_abi_minor`, `kk_sse_parser_new2(opts)`; CR-only lines | rexlib goldens; kiko goldens unchanged; `max_total+1` -> `KK_ETOOBIG`; wrapper on a 1.0 library built from the S00 commit (`git worktree`) reports minor 0 |
-| S15 rexlib HTTP backend | `providers/kernel_http.py`, `default_http()`, `backend_info()` | parity; canary; plain-http-to-remote refused before any byte |
-| S16 streaming + cancel | `iter_lines`, S14 parser, `*_idle_ms`, Stop closes the response | streaming tests both; stop -> closed < 1 s; 3x-idle trickle passes, 1.5x silence fails |
-| S17 no hidden retries | kernel retry = NULL for model calls | router tests both; mock counts = planned attempts |
-| S18 fs search (if S13 = GO) | `kk_fs_glob_*`, `kk_fs_grep_*` (hand-written literal matcher + fnmatch, no `regex` crate; regex patterns -> `_fallback.grep`) | goldens; speedup; symlink loop; size cap; free < 1 s |
-| S19 lib-rex end to end | lib-rex e2e (a)-(g) and `rex rt` against the mock on both | README example; DB rows equal |
-| S20 budgets A | `budgets.toml` section A vs S13 baseline | every `BUDGET ... OK`; soak; flake runs |
-| S21 packaging + portability A | extras `[kernel]`, `rexlib/rexlib/container/probe.py` BSD/macOS via `ps`, wheel `py3-none-any` | two venvs equal; `backend_info()`; wheel tag; publish grep + CI check (kit) |
-| S22 docs + hand-over | `READING-GUIDE-LIB.md`, user guide "native kernel", `COMPAT.md`, `SIZE.md` | `gate.sh S21 --all` GREEN; doc links |
+### Phase A - rexlib / lib-rex on the kernel
+Moved: rexlib phase: see rex/rust/ (`rex/rust/STEPS.md`, steps R01-R09; old S13-S22 without the ABI 1.1 step).
 
 ### Budgets (`budgets.toml`, kit-owned; target / RED limit)
 | What | Target | RED above | How |
@@ -221,13 +198,9 @@ frozen by the reviewer at ACCEPT.
 | kiko-lite idle RSS on kernel | 35 MB | 40 MB | `/proc/<pid>/status` VmRSS |
 | kernel threads idle (total minus Python threads) | 4 | 6 | `/proc/<pid>/task` minus `threading.active_count()` |
 | 20 concurrent streams | 60 MB | 70 MB | S11 load |
-| soak 1,000 streams: RSS growth req 100 -> 1,000 | 2 MB | 4 MB | S11/S20 |
+| soak 1,000 streams: RSS growth req 100 -> 1,000 | 2 MB | 4 MB | S11 |
 | open fds after soak | = idle | idle + 2 | `/proc/<pid>/fd` |
 | gateway overhead non-stream, loopback | 5 ms | 10 ms (kernel S14 measured 10.22: S11 must fix or report) | `curl -w %{time_total}` median of 200 |
-| `import rexlib` with kernel installed | baseline + 5 ms | baseline + 15 ms | `python3 -X importtime` (kernel loads lazily on first call) |
-| lib-rex `Runtime` idle RSS | baseline + 4 MB | baseline + 6 MB | S13 vs S20 |
-| CPU per 1,000-chunk stream (rexlib) | 50 % of baseline | 80 % (else port DROPPED) | `resource.getrusage` |
-| grep/glob 50,000 files | 3x faster than fallback | 2x (else DROP S18) | bench |
 
 ## 6. Review points (Opus)
 
@@ -241,9 +214,7 @@ conclusions) at:
 4. **after S10** - parity: kikolib public API unchanged, `COMPAT.md` honest.
 5. **after S12** - Phase B release audit (everything since the last tag; owner's rule: no tag without an
    independent Opus audit; Fable optional for the concept) -> tags `kiko-kernel-v0.2.0`, `kikolib-v0.4.0`.
-6. **after S13** - go/no-go per rexlib port from the measured baseline (DROP is a valid, cheap result).
-7. **after S17** - streaming, cancel and retry semantics in rexlib (money: duplicate paid calls).
-8. **after S22** - Phase A release audit -> `rexlib-v0.10.0`, `lib-rex-v0.5.0`.
+rexlib review points (go/no-go, streaming/retry money, phase A release audit): rexlib phase: see rex/rust/.
 
 ## 7. Risks and open questions
 
@@ -256,9 +227,8 @@ Risks (technical; decided here):
   N14/N17/N18/G1, kit paths as folders + sha256, reviewer-held KIT_BASE (`check_kit.py --reviewer`), CI as the
   only evidence.
 * Fork-heavy hosts (multiprocessing `fork`) - S05 makes it an error, not a hang; documented.
-* rexlib gains may be small (network-bound, models are slow): S13 decides per port; the plan accepts "kernel only for
-  transport" as success.
-* Two consumers of one ABI (kiko, rex): additive minor versions only; the wrapper checks the minor it needs.
+* Two consumers of one ABI (kiko, rex): rex pins an accepted kiko commit (`rex/rust/KERNEL.pin`); a kernel change
+  never breaks rex silently, rex moves its pin in a reviewed rex `KIT:` commit.
 
 Questions for the owner (yes/no, one at a time):
 1. Scope: rexlib keeps its logic in Python and gets the Rust kernel only for transport, streaming and file search

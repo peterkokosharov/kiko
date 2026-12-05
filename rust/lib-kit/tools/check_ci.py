@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov (see LICENSE)
 # AI models: claude-opus-5-5
-"""Static check of a CI workflow file (STEPS.md S12.5, S21.4). KIT-OWNED; run by gate.sh.
+"""Static check of a CI workflow file (STEPS.md S12.5). KIT-OWNED; run by gate.sh.
 
 What and why: a CI row that cannot fail proves nothing. A workflow passes this check only if no step can swallow a
 failure or be skipped: no `continue-on-error`, no `|| true` / `|| :` / `|| exit 0`, no `if:` other than

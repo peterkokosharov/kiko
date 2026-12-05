@@ -2,11 +2,12 @@
 <!-- Copyright (c) 2026 Peter Kokosharov (see LICENSE) -->
 <!-- AI models: claude-opus-5-5 -->
 
-# STEPS S01-S22 (KIT-OWNED)
+# STEPS S01-S12 (KIT-OWNED)
 
 Plan: `docs/PLAN-LIB.md`. Paths are relative to `rust/` unless they start with `gateway/` or `.github/` (kiko repo
-root, i.e. `../gateway/`, `../.github/` seen from `rust/`) or `$REX/` (the rex checkout, default `../rex` next to the
-kiko checkout). Gate: `bash lib-kit/tools/gate.sh SNN` (it runs only on branch `rust-lib`).
+root, i.e. `../gateway/`, `../.github/` seen from `rust/`). Gate: `bash lib-kit/tools/gate.sh SNN` (it runs only on
+branch `rust-lib`). This kit covers kikolib only (phase B). rexlib phase: see rex/rust/ (the rex repo's own kit,
+steps R01-R09; it uses this kernel only through its C ABI and the `kikokernel` wrapper of a pinned kiko commit).
 
 ## Rules for every step
 1. **Two commits per step, in this order.** `SNN: tests - <what>`: the Rust/Python tests and `tests/gates/gNN.sh`,
@@ -214,103 +215,3 @@ Checks (`g12.sh`):
 - [S12.5] (kit) `check_ci.py ../.github/workflows/kernel.yml`: no `continue-on-error`, no `|| true` / `|| :`, no
   `if:` except `if: always()` / `if: failure()` (report and upload steps), no `--skip`/`--exclude`/`-k`
 Review 5 (phase B release audit) after S12; BSD/macOS rows = CI after the owner's push.
-
-## S13 rexlib baseline
-Network: no extra host.
-Build: `$REX/rexlib/bench/bench.py` (stdlib): pure-Python rexlib vs mock: `import rexlib` ms, lib-rex `Runtime`
-idle RSS, first-chunk latency, CPU per 1000-chunk stream, soak 1000 turns, grep/glob on a generated
-50,000-file tree (fallback vs C++). Kernel side for the GO/DROP numbers: the existing `kikokernel` SSE parser
-and `kikokernel.Client` on the same mock; for fs the C++ `rex_native` stands in. `docs/rust/REXLIB-BASELINE.md`
-with numbers and GO/DROP only for the three ports (HTTP transport, SSE parser, fs search), by
-`[a] cpu_per_1000_chunks_ratio` and `[a] fs_speedup_x`. rexlib logic (router, costs, loop, wires, storage) stays
-Python: no GO/DROP row for it.
-Checks (`g13.sh`):
-- [S13.1] bench prints `BENCH <name> <value> <unit>` lines; two runs within `[bench] max_spread_pct`
-- [S13.2] `REXLIB-BASELINE.md` has a number for every `[a]` key and one GO/DROP per port
-Review 6 (go/no-go) after S13. The reviewer then adds the `---- ABI 1.1` header sections (KIT commit) and the
-`kikokernel` exception to `$REX/tests/test_rexlib_rules.py`; S14 starts only after that commit exists.
-
-## S14 ABI 1.1 SSE
-Network: no extra host.
-Build: `kk_abi_minor()`, `kk_sse_parser_new2(opts)` as the header says; CR-only lines; N4 names in Rust/Python.
-Checks (`g14.sh`):
-- [S14.1] rexlib SSE golden cases (from real `$REX/rexlib/rexlib/wire/sse.py`, script
-  `tests/support/make_golden_lib.py`, output in `tests/data/`) diff 0
-- [S14.2] kiko SSE goldens (`tests/golden/sse_*.json`) unchanged and green
-- [S14.3] stream of `max_total + 1` bytes -> `KK_ETOOBIG`
-- [S14.4] wrapper on a 1.0 library (no `kk_abi_minor`) reports minor 0 and refuses `new2`. The 1.0 library is
-  BUILT by the test from the S00 kit commit (the commit whose subject starts `S00: lib kit for kikolib/rexlib on
-  the Rust kernel`, found with `git log --grep`): `git worktree add "$TMP/abi10" <that sha>`, `cargo build
-  --release` there, worktree removed afterwards. Never a downloaded or hand-made binary.
-
-## S15 rexlib HTTP backend
-Network: no extra host.
-Build: `$REX/rexlib/rexlib/providers/kernel_http.py`, `default_http()`, `rexlib.backend_info()`,
-`KernelError` -> `ProviderError`; endpoint/credential checks stay in `transport.py`.
-Checks (`g15.sh`):
-- [S15.1] all `$REX/tests/test_rexlib_*` GREEN with both backends, same pass list
-- [S15.2] canary key and query string never in any error message
-- [S15.3] plain http to a non-loopback host refused before any byte (both backends)
-
-## S16 streaming + cancel
-Network: no extra host.
-Build: `iter_lines` over `kk_resp_next_line`, SSE via S14 parser, read timeout -> `*_idle_ms`; loop
-`Stop`/`run_timeout` closes the response.
-Checks (`g16.sh`):
-- [S16.1] `test_rexlib_streaming`, `test_rexlib_loop_streaming`, `test_rexlib_gateway_stream` GREEN both backends
-- [S16.2] stop after 2 chunks -> mock connection closed < 1 s (`/mock/stats`)
-- [S16.3] trickle stream 3x the idle limit with data every 0.2x completes; silence 1.5x fails with timeout
-
-## S17 no hidden retries
-Network: no extra host.
-Build: kernel retry = NULL for model calls; the router keeps the fallback policy.
-Checks (`g17.sh`):
-- [S17.1] router tests GREEN both backends
-- [S17.2] mock request counts after 500 / timeout / drop / 429 scenarios equal the router's planned attempts
-Review 7 (streaming, cancel, retry money) after S17.
-
-## S18 fs search (only if S13 said GO)
-Network: no extra host.
-Build: `kk_fs_glob_*`, `kk_fs_grep_*` per header: iterator handles, max results/depth/file size, deadline
-`*_total_ms`, no symlink loops, cancel on free. No `regex` crate (decision 2026-12-05): the kernel grep is a
-hand-written matcher for literal patterns (no regex metacharacter, i.e. Python `re.escape(p) == p`); every other
-pattern goes to `_fallback.grep` (Python `re`); glob = hand-written `fnmatch` (`*`, `?`, `[...]`). The `core/native`
-loader prefers the kernel, else `_fallback.py`; C++ `rex/native` removed after parity. If S13 said DROP: g18 has
-`check` lines that prove `REXLIB-BASELINE.md` shows DROP and no `kk_fs_` symbol exists.
-Checks (`g18.sh`):
-- [S18.1] fs goldens (from real `_fallback.grep/glob` on a fixture tree; literal and regex patterns) equal
-- [S18.2] speedup >= `[a] fs_speedup_x` red (literal patterns)
-- [S18.3] symlink loop fixture terminates; 1 GB sparse file skipped by the size cap
-- [S18.4] free mid-iteration stops the walk < 1 s
-
-## S19 lib-rex end to end
-Network: no extra host.
-Checks (`g19.sh`):
-- [S19.1] lib-rex e2e (a)-(g) of `$REX/docs/design/2026-12-04-lib-rex.md` GREEN on both
-- [S19.2] README five-line example run literally on both; storage rows equal
-
-## S20 budgets A
-Network: no extra host.
-Checks (`g20.sh`):
-- [S20.1] every `[a]` budget prints `BUDGET ... OK` against `REXLIB-BASELINE.md`
-- [S20.2] soak 1000 turns within budget; every Phase A gate `flake_repeats` times GREEN
-
-## S21 packaging + portability A
-Network: as S12 (downloads into dev venvs only).
-Build: extras `[kernel]`; `$REX/rexlib/rexlib/container/probe.py` (rex checkout, not kit) BSD/macOS via
-`ps -o comm=`; Windows untouched; wheel stays `py3-none-any`; CI rows in `.github/workflows/kernel.yml` add
-rexlib. No publish.
-Checks (`g21.sh`):
-- [S21.1] two fresh venvs (with / without `kiko-kernel` wheel), one prompt against the mock: equal output
-- [S21.2] `rexlib.backend_info()` names the right backend in both
-- [S21.3] built rexlib wheel tag is `py3-none-any`
-- [S21.4] (kit) the S12.4 publish grep (plus `$REX/.github/workflows/*kernel*`) and the S12.5 CI check again
-
-## S22 docs + hand-over
-Network: no extra host.
-Build: `docs/READING-GUIDE.md` is kit -> write `docs/READING-GUIDE-LIB.md`; user-guide section "native kernel"
-(kikolib + rexlib); `docs/COMPAT.md` final; `docs/SIZE.md`.
-Checks (`g22.sh`):
-- [S22.1] `bash lib-kit/tools/gate.sh S21 --all` GREEN (every earlier gate replayed)
-- [S22.2] every doc link in the new docs resolves to a file
-Review 8 (phase A release audit) after S22.

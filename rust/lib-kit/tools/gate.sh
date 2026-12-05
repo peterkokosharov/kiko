@@ -58,15 +58,13 @@ kit_check() {
     S03.5) python3 -I lib-kit/tools/check_audit.py --step S03 || ok=0 ;;
     S04.4) { python3 -I lib-kit/tools/check_rules.py --selftest &&
              python3 -I lib-kit/tools/check_rules.py --step S04 > /dev/null; } || ok=0 ;;
-    S12.4|S21.4)
+    S12.4)
       local paths=() p
-      # only what this plan writes: tools-lib/, kiko kernel*.yml, rex *kernel* workflows (rex's own publish
-      # workflows for rexlib/lib-rex exist since before this plan and are the owner's)
-      for p in tools-lib ../.github/workflows/kernel*.yml "${REX:-../../rex}"/.github/workflows/*kernel*; do
+      # only what this plan writes: tools-lib/ and kiko kernel*.yml (the rexlib phase has its own kit in rex/rust/)
+      for p in tools-lib ../.github/workflows/kernel*.yml; do
         [ -e "$p" ] && paths+=("$p")
       done
-      if [ "${#paths[@]}" -gt 0 ] && grep -rniE 'twine|pypi-publish|PYPI|repository-url' "${paths[@]}"; then ok=0; fi
-      if [ "$id" = S21.4 ]; then python3 -I lib-kit/tools/check_ci.py ../.github/workflows/kernel.yml || ok=0; fi ;;
+      if [ "${#paths[@]}" -gt 0 ] && grep -rniE 'twine|pypi-publish|PYPI|repository-url' "${paths[@]}"; then ok=0; fi ;;
     S12.5) python3 -I lib-kit/tools/check_ci.py ../.github/workflows/kernel.yml || ok=0 ;;
     *) echo "gate.sh has no kit check for $id"; ok=0 ;;
   esac

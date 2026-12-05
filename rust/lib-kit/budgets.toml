@@ -2,14 +2,13 @@
 # Copyright (c) 2026 Peter Kokosharov (see LICENSE)
 # AI models: claude-opus-5-5
 #
-# Budgets for kiko-kernel + kikolib (phase B) and rexlib / lib-rex (phase A). KIT-OWNED (RULES-N N14):
+# Budgets for kiko-kernel + kikolib (phase B). KIT-OWNED (RULES-N N14):
 # the implementer never edits this file; scripts read every limit from here; a script with its own numeric
 # limit is RED. Its sha256 is in lib-kit/KIT.sha256, checked by lib-kit/tools/check_kit.py in every gate.
 #
 # Each entry: target (what we aim for), red (the gate fails beyond it), better = "lower" or "higher",
 # how = how it is measured, step = the gate that enforces it. Units are in the key name.
-# Entries with "base_" are relative to docs/rust/REXLIB-BASELINE.md (S13): value = baseline + delta, or
-# value = baseline * ratio for "_ratio" keys.
+# rexlib / lib-rex budgets (phase A) live in the rex repo: rexlib phase: see rex/rust/ (rex/rust/budgets.toml).
 
 [lib]
 so_system_curl_bytes = { target = 1_000_000, red = 1_500_000, better = "lower", how = "stat -c %s of the stripped release .so, system libcurl, x86_64", step = "S03" }
@@ -24,18 +23,8 @@ soak_rss_growth_kb = { target = 2_048, red = 4_096, better = "lower", how = "VmR
 soak_extra_fds = { target = 0, red = 2, better = "lower", how = "/proc/<pid>/fd count after soak minus idle count", step = "S11" }
 overhead_ms = { target = 5, red = 10, better = "lower", how = "curl -w %{time_total} median of 200 non-stream calls via gateway minus direct to mock, loopback", step = "S11" }
 
-[a]   # rexlib / lib-rex with the kernel installed (phase A)
-import_delta_ms = { target = 5, red = 15, better = "lower", how = "python3 -X importtime -c 'import rexlib' cumulative us / 1000, minus baseline", step = "S20" }
-runtime_idle_rss_delta_kb = { target = 4_096, red = 6_144, better = "lower", how = "lib-rex Runtime idle VmRSS minus baseline", step = "S20" }
-cpu_per_1000_chunks_ratio = { target = 0.5, red = 0.8, better = "lower", how = "resource.getrusage user+sys for a 1000-chunk stream, kernel / baseline; above red the SSE/HTTP port is DROPPED", step = "S13" }
-fs_speedup_x = { target = 3.0, red = 2.0, better = "higher", how = "grep+glob on the generated 50,000-file tree, fallback time / kernel time; below red S18 is DROPPED", step = "S13" }
-soak_rss_growth_kb = { target = 2_048, red = 4_096, better = "lower", how = "1000 streamed turns, VmRSS after 1000 minus after 100", step = "S20" }
-
-[bench]   # stability of measurements (S13, S20)
-max_spread_pct = { target = 10, red = 20, better = "lower", how = "two runs of each BENCH line: |a-b| / min(a,b) * 100", step = "S13" }
-
 [runs]
-flake_repeats = 3          # final gates (S11, S20, S22) run every curl/gate script this many times (N13)
+flake_repeats = 3          # the final gate (S11) runs every curl/gate script this many times (N13)
 soak_requests = 1000
 concurrent_streams = 20
 overhead_samples = 200
@@ -56,13 +45,3 @@ S09 = []
 S10 = []
 S11 = []
 S12 = []
-S13 = []
-S14 = []
-S15 = []
-S16 = []
-S17 = []
-S18 = []
-S19 = []
-S20 = []
-S21 = []
-S22 = []

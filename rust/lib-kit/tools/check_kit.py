@@ -33,7 +33,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-RUST = Path(__file__).resolve().parents[2]          # the rust/ folder
+_HERE = Path(__file__).resolve()
+# the rust/ folder; a reviewer copy (ck.py) may sit anywhere, even in a shallow folder: it then uses --repo only
+RUST = _HERE.parents[2] if len(_HERE.parents) > 2 else _HERE.parent
 REPO = RUST.parent                                  # the kiko checkout
 LIST = "rust/lib-kit/KIT.sha256"
 S00_SUBJECT = "S00: lib kit for kikolib/rexlib on the Rust kernel"

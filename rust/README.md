@@ -16,8 +16,8 @@ Linux box; see:
 - [docs/PLAN.md](docs/PLAN.md) - goal, kikolib inventory (port vs stay), architecture, dependencies, C ABI, Python
   API, tests, budgets, backlog S01-S14, platforms, install layout, run protocol, go/no-go, decisions
 - [include/kiko_kernel.h](include/kiko_kernel.h) - the C ABI contract
-- [lib-kit/HANDOFF.md](lib-kit/HANDOFF.md) - the next work: kikolib and rexlib on the kernel (steps S01-S20,
-  rules N1-N18, budgets, gates; plan [docs/PLAN-LIB.md](docs/PLAN-LIB.md))
+- [lib-kit/HANDOFF.md](lib-kit/HANDOFF.md) - the next work: kikolib on the kernel (steps S01-S12,
+  rules N1-N18, budgets, gates; plan [docs/PLAN-LIB.md](docs/PLAN-LIB.md)); rexlib phase: see rex/rust/ in the rex repo
 - [docs/RULES.md](docs/RULES.md) - the rules every agent reads
 - [docs/HOME-RUN.md](docs/HOME-RUN.md) - the owner's numbered steps (build image, run, watch, stop, collect, merge)
 - [docs/READING-GUIDE.md](docs/READING-GUIDE.md) - the order to read the code in
