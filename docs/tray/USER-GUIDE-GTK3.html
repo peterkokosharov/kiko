@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kiko tray on Linux Mint - GTK3 user guide</title>
+<style>
+:root {
+  --fg: #1d1d1f; --muted: #5b5b66; --bg: #ffffff; --code-bg: #f4f4f6;
+  --rule: #dcdce2; --link: #1f5fbf; --good: #15803d; --bad: #b91c1c; --warn: #b45309;
+  --shot-bg: #f8f8f9;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #e6e6ea; --muted: #a0a0ab; --bg: #16161a; --code-bg: #24242a;
+    --rule: #3a3a42; --link: #7fb0ff; --good: #6ee7a8; --bad: #fca5a5; --warn: #fcd34d;
+    --shot-bg: #101014;
+  }
+}
+html { background: var(--bg); color: var(--fg); }
+body { font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; max-width: 58rem;
+       margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1 { font-size: 2rem; margin: 0 0 .25rem; }
+h2 { margin-top: 2.4rem; border-bottom: 1px solid var(--rule); padding-bottom: .25rem; }
+h3 { margin-top: 1.7rem; }
+a { color: var(--link); }
+code, pre, kbd { font: 13.5px/1.45 ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace; }
+code { background: var(--code-bg); padding: .1em .3em; border-radius: 4px; }
+pre { background: var(--code-bg); padding: .8rem 1rem; border-radius: 6px; overflow-x: auto; }
+pre code { background: none; padding: 0; }
+kbd { background: var(--code-bg); border: 1px solid var(--rule); border-bottom-width: 2px;
+      border-radius: 4px; padding: .05em .35em; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; display: block; overflow-x: auto; }
+th, td { border: 1px solid var(--rule); padding: .38rem .55rem; text-align: left; vertical-align: top; }
+th { background: var(--code-bg); }
+.lead { color: var(--muted); font-size: 1.05rem; }
+.small { color: var(--muted); font-size: 14px; }
+.toc { background: var(--code-bg); border: 1px solid var(--rule); border-radius: 8px; padding: .8rem 1.2rem; }
+.toc ol { margin: .3rem 0 .1rem; padding-left: 1.4rem; }
+.toc li { margin: .15rem 0; }
+figure { margin: 1.2rem 0 1.6rem; text-align: center; }
+figure img { max-width: 100%; height: auto; border: 1px solid var(--rule); border-radius: 6px;
+             background: var(--shot-bg); box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+figcaption { color: var(--muted); font-size: 14px; margin-top: .45rem; }
+.note { border-left: 4px solid var(--link); background: var(--code-bg); padding: .6rem .9rem; margin: 1rem 0;
+        border-radius: 0 6px 6px 0; }
+.warn { border-left: 4px solid var(--warn); background: var(--code-bg); padding: .6rem .9rem; margin: 1rem 0;
+        border-radius: 0 6px 6px 0; }
+.ok { color: var(--good); font-weight: 600; }
+.bad { color: var(--bad); font-weight: 600; }
+.muted { color: var(--muted); }
+.badge { display: inline-block; border: 1px solid var(--rule); border-radius: 999px; padding: .05rem .55rem;
+         font-size: 13px; color: var(--muted); }
+@media print {
+  :root { --fg: #000; --bg: #fff; --code-bg: #f2f2f2; --rule: #bbb; --link: #000; --shot-bg: #fff; }
+  body { max-width: none; padding: 0; font-size: 11pt; }
+  pre { white-space: pre-wrap; break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+  figure, table { break-inside: avoid; }
+  table { display: table; }
+  .toc { break-after: page; }
+}
+</style>
+</head>
+<body>
+
+<h1 id="top">kiko tray on Linux Mint</h1>
+<p class="lead">GTK3 tray user guide &mdash; models, keys, ping, export / import and the doctor report.</p>
+<p class="small">Screenshots show the GTK3 windows on Linux Mint, filled with data from the running gateway.
+The tray talks to the local kiko gateway; it never stores or displays API key values.</p>
+
+<div class="toc">
+<strong>Contents</strong>
+<ol>
+  <li><a href="#what">What the tray does</a></li>
+  <li><a href="#before">Before you start</a></li>
+  <li><a href="#menu">The tray menu</a></li>
+  <li><a href="#edit-models">The Edit models window</a></li>
+  <li><a href="#inline">Changing a model in the table</a></li>
+  <li><a href="#add-model">Add model</a></li>
+  <li><a href="#edit-model">Edit model</a></li>
+  <li><a href="#delete-model">Delete model</a></li>
+  <li><a href="#exchange">Export / Import</a></li>
+  <li><a href="#doctor">Doctor</a></li>
+  <li><a href="#keys">Keys and key references</a></li>
+  <li><a href="#trouble">Troubleshooting</a></li>
+  <li><a href="#limits">Limits and notes</a></li>
+  <li><a href="#files">Files, service and backups</a></li>
+</ol>
+</div>
+
+<h2 id="what">What the tray does</h2>
+<p>The GTK3 tray puts one icon in the panel and gives you a small control panel for the local kiko gateway:</p>
+<ul>
+  <li>shows whether the gateway is running and healthy;</li>
+  <li>starts, stops and restarts the user service <code>kiko-lite</code>;</li>
+  <li>opens the status, logs, keys, costs, settings and about windows;</li>
+  <li><strong>edits the model list</strong>: enable/disable, roles, key reference, ping, add, edit and delete;</li>
+  <li><strong>exports and imports</strong> the model list as XML, YAML or a LiteLLM config;</li>
+  <li>runs a read-only <strong>doctor</strong> check over the gateway database.</li>
+</ul>
+<p>The icon colour is the state:</p>
+<table>
+  <thead><tr><th>Colour</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td>Red</td><td>kiko is not running.</td></tr>
+    <tr><td>Blue</td><td>kiko is starting (the tray waits up to 30 seconds).</td></tr>
+    <tr><td>Green</td><td>kiko is running and <code>/health</code> is ok.</td></tr>
+    <tr><td>Orange</td><td>kiko is running, but <code>/health</code> is not ok.</td></tr>
+  </tbody>
+</table>
+<p><strong>Click behaviour:</strong> left click opens the Status window; right click opens the menu. On a panel
+that only offers a menu, use the menu's <em>Status</em> item.</p>
+
+<h2 id="before">Before you start</h2>
+<ul>
+  <li><strong>The gateway must be installed and running.</strong> The tray controls the systemd user unit
+      <code>kiko-lite</code>:
+      <pre><code>systemctl --user status kiko-lite</code></pre>
+      Start it from the tray menu (<em>Start kiko</em>) or with
+      <code>systemctl --user start kiko-lite</code>.</li>
+  <li><strong>The tray needs the management token.</strong> It reads the first line of
+      <code>~/.kiko/api-token</code>, or the environment variable <code>KIKO_API_TOKEN</code> when that is set.
+      The token is never logged or shown by the tray.</li>
+  <li><strong>The gateway must serve the management API</strong> under <code>/kiko/v1/</code>. An old gateway
+      answers 404 and the tray will show &ldquo;Management API not available&rdquo; for these windows.</li>
+  <li><strong>Optional packages:</strong> <code>seahorse</code> for the <em>Open keyring</em> button,
+      <code>libnotify-bin</code> for desktop notifications after Start / Stop.</li>
+</ul>
+<div class="note">This guide covers the GTK3 tray. The same windows are available in the Windows tray; the
+Linux version speaks about the <em>keyring</em> (seahorse / GNOME Keyring), not the Windows Credential Manager.</div>
+
+<h2 id="menu">The tray menu</h2>
+<p>Right click the panel icon. The first line is the current state; items are enabled only when they make sense
+(for example <em>Stop kiko</em> is disabled while kiko is down).</p>
+<table>
+  <thead><tr><th>Menu item</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td>kiko: <em>state</em></td><td>Read-only status line.</td></tr>
+    <tr><td>Start kiko</td><td>Starts <code>kiko-lite.service</code>; the icon turns blue, then green.</td></tr>
+    <tr><td>Stop kiko</td><td>Stops the service. The tray itself keeps running.</td></tr>
+    <tr><td>Restart kiko</td><td>Stops and starts the service.</td></tr>
+    <tr><td>Status</td><td>Status window, same as a left click.</td></tr>
+    <tr><td>Logs</td><td>Last lines of the gateway log.</td></tr>
+    <tr><td>Models</td><td>Opens the <strong>Edit models</strong> window described below.</td></tr>
+    <tr><td>Export / Import&hellip;</td><td>Opens the export, import and doctor window.</td></tr>
+    <tr><td>Model classes</td><td>Read-only list of model classes and their keywords.</td></tr>
+    <tr><td>Keys</td><td>Key names and present/missing state; values are never shown.</td></tr>
+    <tr><td>Costs</td><td>Recent cost summary.</td></tr>
+    <tr><td>Settings</td><td>Gateway URL, token source and environment hints.</td></tr>
+    <tr><td>About</td><td>Version and build information.</td></tr>
+    <tr><td>Quit</td><td>Removes the tray icon. kiko-lite keeps running.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="edit-models">The Edit models window</h2>
+<p>Choose <em>Models</em> in the menu. The window lists every model the gateway knows, in the order the
+gateway returns them, and refreshes while it is open.</p>
+
+<figure>
+  <img src="screenshots/edit-models.png" alt="Edit models window with the model table, search box and action buttons">
+  <figcaption>Edit models: the selected row is marked with a triangle; the info line at the bottom shows the
+  selected model's status and key state.</figcaption>
+</figure>
+
+<h3>Columns</h3>
+<table>
+  <thead><tr><th>Column</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Enabled</strong></td><td>Tick to switch the model on, untick to switch it off. The change is
+        pending until <em>Save changes</em>. Switching on first sends a small test question; a model that does not
+        answer stays off and the reason appears in the status tooltip.</td></tr>
+    <tr><td><strong>Name</strong></td><td>The model alias clients use. Click the name to select the row. A
+        <code>*</code> after the name means the row has unsaved changes.</td></tr>
+    <tr><td><strong>Roles</strong></td><td>The model classes this model serves (for example <code>OPUS</code>,
+        <code>SONNET</code>, <code>CODER</code>). Click the field to open the role list. The primary role is marked
+        <em>(primary)</em> and is listed first.</td></tr>
+    <tr><td><strong>Key</strong></td><td>The <strong>key reference</strong>: a bare NAME such as
+        <code>MISTRAL_API_KEY</code>, or one with a source prefix, <code>env:NAME</code> /
+        <code>keystore:NAME</code> / <code>dotenv:NAME</code>. The dot before it is
+        <span class="ok">green</span> when the key is present, <span class="bad">red</span> when nothing is stored
+        under it, and grey when the state is unknown.</td></tr>
+    <tr><td><strong>Status</strong></td><td>The last known state (<code>ok</code>, <code>not checked</code>,
+        an error, &hellip;). Hover the cell for the full reason.</td></tr>
+    <tr><td><strong>Last check</strong></td><td>When the model was last pinged and how long it took. Hover for
+        details.</td></tr>
+    <tr><td><strong>Context</strong></td><td>Context window in tokens, when known.</td></tr>
+    <tr><td><strong>Max out</strong></td><td>Maximum output tokens, when known.</td></tr>
+    <tr><td><strong>Ping</strong></td><td>Sends one small request through this model. The button shows
+        <code>...</code> while the answer is pending; <em>Last check</em> and <em>Status</em> follow it.</td></tr>
+  </tbody>
+</table>
+
+<h3>Search</h3>
+<p>The <em>Search</em> box filters the table as you type. It matches the model name, upstream model id, backend
+and roles, case-insensitively. The counter next to it shows <code>N models</code>, or
+<code>N of M shown</code> while a filter is active. Clear the box to show everything again.</p>
+
+<h3>Buttons</h3>
+<table>
+  <thead><tr><th>Button</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Save changes</strong></td><td>Writes every pending Enabled and Roles change. Enabling a model
+        pings it first; if it does not answer, the tick is put back and the reason is shown.</td></tr>
+    <tr><td><strong>Cancel</strong></td><td>Drops pending table edits. Changes already sent by the Key field are
+        not undone.</td></tr>
+    <tr><td><strong>Refresh</strong></td><td>Reads the model list again without closing the window.</td></tr>
+    <tr><td><strong>Ping all</strong></td><td>Pings every model that is not already pinging. This can take a
+        while; the buttons are disabled while the work is running.</td></tr>
+    <tr><td><strong>Add model&hellip;</strong></td><td>Opens the empty Add model dialog.</td></tr>
+    <tr><td><strong>Edit&hellip;</strong></td><td>Opens the selected model in the Edit model dialog.</td></tr>
+    <tr><td><strong>Delete&hellip;</strong></td><td>Asks for confirmation, then deletes the selected model.</td></tr>
+  </tbody>
+</table>
+<div class="warn">Add, Edit and Delete are refused while the table has unsaved changes. The info line says
+&ldquo;First save or cancel the changes in the table (Save changes / Cancel).&rdquo; Save or cancel first.</div>
+
+<h2 id="inline">Changing a model in the table</h2>
+
+<h3>Enable or disable</h3>
+<ol>
+  <li>Tick or untick <strong>Enabled</strong> on the row.</li>
+  <li>Click <strong>Save changes</strong>.</li>
+</ol>
+<p>Disabling is immediate after Save. Enabling is verified: kiko first sends a test question, so a broken
+upstream or a missing key leaves the model off and explains why in the tooltip / info line.</p>
+
+<h3>Roles</h3>
+<ol>
+  <li>Click the <strong>Roles</strong> field. A list of all classes opens, with a tick box for each.</li>
+  <li>Tick the classes this model should serve. The primary role is shown as <em>(primary)</em>.</li>
+  <li>Press <kbd>Enter</kbd>, press <kbd>Esc</kbd>, or click outside the list to close it.</li>
+  <li>Click <strong>Save changes</strong>.</li>
+</ol>
+<p>At least one role must remain. Removing the last role is refused and the status line explains why; tick
+another role in the same model first, or use <em>Edit&hellip;</em>.</p>
+
+<h3>Key reference</h3>
+<p>The Key cell is the one inline field that is saved <strong>immediately</strong>, without <em>Save changes</em>:</p>
+<ol>
+  <li>Click the Key cell and type the reference, for example <code>MISTRAL_API_KEY</code> or
+      <code>env:MISTRAL_API_KEY</code>.</li>
+  <li>Press <kbd>Enter</kbd>, or move to another field. The tray sends the new reference and re-checks the key.</li>
+  <li>Watch the dot: green = found, red = not found, grey = unknown.</li>
+</ol>
+<p>Use the key <em>NAME</em>, not the key value. Empty means &ldquo;use the backend's own key&rdquo;. The next
+section explains the prefixes.</p>
+
+<h3>Ping one model</h3>
+<p>Click <strong>Ping</strong> on the row. While it runs the button shows <code>...</code>. When it finishes,
+<em>Status</em>, <em>Last check</em> and the tooltip show the result. A failed ping does not silently switch the
+model off; it records the reason.</p>
+
+<h2 id="add-model">Add model</h2>
+<p>Click <strong>Add model&hellip;</strong> in the Edit models window. The dialog starts empty; the screenshot
+below shows a filled example.</p>
+
+<figure>
+  <img src="screenshots/add-model.png" alt="Add model dialog with Name, Upstream model id, Backend, Key NAME, Context, Max out, Roles, Enabled and Ping after save">
+  <figcaption>Add model: the backend list comes from the running gateway; the key field takes a NAME only.</figcaption>
+</figure>
+
+<table>
+  <thead><tr><th>Field</th><th>What to enter</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Name</strong></td><td>The alias clients use. Keep it short and unique, for example
+        <code>my-model</code>.</td></tr>
+    <tr><td><strong>Upstream model id</strong></td><td>The id the provider expects, without the backend prefix,
+        for example <code>codestral-latest</code> or <code>gemini-3.5-flash-lite</code>. If the provider's id
+        itself contains a slash (some NVIDIA and OpenRouter ids do), keep that slash.</td></tr>
+    <tr><td><strong>Backend</strong></td><td>The provider/profile from the gateway's backend list, for example
+        <code>nvidia (FREE)</code>. The list is filled from <code>GET /kiko/v1/backends</code>.</td></tr>
+    <tr><td><strong>Key NAME</strong></td><td>The <em>name</em> of the key, never the value, for example
+        <code>NVIDIA_API_KEY</code>. Empty means the backend's own key. While you type, the line below tells you
+        whether a key is stored under that name.</td></tr>
+    <tr><td><strong>Open keyring</strong></td><td>Starts <strong>seahorse</strong> (Passwords and Keys on Mint)
+        so you can add or check the stored key. If seahorse is missing, install it:
+        <code>sudo apt install seahorse</code>.</td></tr>
+    <tr><td><strong>Context (tokens)</strong></td><td>Context window. Accepts <code>128000</code>,
+        <code>128k</code>, <code>1M</code>, <code>1.5M</code>. Empty means not known.</td></tr>
+    <tr><td><strong>Max out</strong></td><td>Maximum output tokens, same formats as Context. Empty means not
+        known.</td></tr>
+    <tr><td><strong>Roles</strong></td><td>Tick every class the model may serve. The primary role is the first
+        ticked class; at least one role is required.</td></tr>
+    <tr><td><strong>Enabled</strong></td><td>Switch the model on after saving. kiko first sends a test question;
+        no answer means it stays off.</td></tr>
+    <tr><td><strong>Ping after save</strong></td><td>Runs an extra ping immediately after a successful save, so
+        you see the result without opening Ping separately.</td></tr>
+  </tbody>
+</table>
+
+<p>Click <strong>Save</strong> to validate and write the model. Refused fields show a plain sentence in the
+message bar and the cursor moves to the field. <strong>Cancel</strong> (or <kbd>Esc</kbd>) closes without
+writing anything.</p>
+
+<div class="note">The Key NAME is not the key. The dialog builds the reference from the backend profile
+(<code>/FREE/NAME</code>, <code>/WORK/NAME</code>, &hellip;) or sends the bare NAME when the backend has no
+profile. The actual secret stays in the keyring or the environment.</div>
+
+<h2 id="edit-model">Edit model</h2>
+<p>Select a row in Edit models (click its name) and click <strong>Edit&hellip;</strong>. The same dialog opens,
+prefilled with the model's current values and titled <em>Edit model</em>.</p>
+
+<figure>
+  <img src="screenshots/edit-model.png" alt="Edit model dialog prefilled with the codestral model">
+  <figcaption>Edit model: only the fields you change are sent to the gateway.</figcaption>
+</figure>
+
+<ul>
+  <li>Fields are the same as in <a href="#add-model">Add model</a>.</li>
+  <li>Only changed fields are written; unchanged values are left alone.</li>
+  <li>Changing <strong>Backend</strong> or <strong>Upstream model id</strong> re-points the model. kiko then
+      disables it: enable it again with a successful ping, because the new provider/key has not been tested.</li>
+  <li>Clearing <strong>Key NAME</strong> goes back to the backend's own key.</li>
+  <li><strong>Save</strong> writes the changes; <strong>Cancel</strong> / <kbd>Esc</kbd> discards them.</li>
+</ul>
+
+<h2 id="delete-model">Delete model</h2>
+<p>Select the row and click <strong>Delete&hellip;</strong>. A confirmation dialog names the model:</p>
+
+<figure>
+  <img src="screenshots/delete-model.png" alt="Delete model confirmation dialog for codestral">
+  <figcaption>Delete asks once, and once more if this is the last enabled model of a role.</figcaption>
+</figure>
+
+<ul>
+  <li><strong>Yes</strong> deletes the model; <strong>No</strong> keeps it. Deletion cannot be undone.</li>
+  <li>If you only need to pause a model, untick <strong>Enabled</strong> instead.</li>
+  <li>Deleting a model does not delete the key from the keyring or the environment.</li>
+  <li>If the model is the <strong>last enabled model of a role</strong>, the gateway refuses the first attempt
+      with <code>last_of_role</code>. The tray asks a second time with a stronger warning; confirming there
+      forces the delete and leaves that role without a model.</li>
+</ul>
+
+<h2 id="exchange">Export / Import</h2>
+<p>Choose <strong>Export / Import&hellip;</strong> in the tray menu. One window has three modes:
+<em>Export</em>, <em>Import</em> and <em>Doctor</em>. The same format list is used by export and import.</p>
+
+<table>
+  <thead><tr><th>Format</th><th>Use it for</th><th>Default file name</th></tr></thead>
+  <tbody>
+    <tr><td><strong>kiko XML</strong></td><td>Full round-trip with kiko; the most complete kiko-specific
+        format.</td><td><code>kiko-models.xml</code></td></tr>
+    <tr><td><strong>kiko YAML</strong></td><td>The same data in a hand-editable YAML file.</td>
+        <td><code>kiko-models.yaml</code></td></tr>
+    <tr><td><strong>LiteLLM config.yaml</strong></td><td>A config for a LiteLLM proxy. Some kiko-only fields
+        cannot be represented; the import report lists them as losses.</td><td><code>config.yaml</code></td></tr>
+  </tbody>
+</table>
+
+<h3>Export</h3>
+<figure>
+  <img src="screenshots/exchange-export.png" alt="Export / Import window in Export mode">
+  <figcaption>Export mode: choose a format, then <em>Export and save as&hellip;</em>.</figcaption>
+</figure>
+<ol>
+  <li>Choose <strong>Export</strong> and the file format.</li>
+  <li>Click <strong>Export and save as&hellip;</strong>.</li>
+  <li>Pick a folder and a file name in the standard GTK save dialog. If you leave the extension out, the tray
+      adds <code>.xml</code> or <code>.yaml</code>. An existing file asks before it is overwritten.</li>
+  <li>The message bar confirms the number of bytes written and the path.</li>
+</ol>
+<div class="note">An export contains key <strong>names only</strong> (for example <code>MISTRAL_API_KEY</code>),
+never key values. You can share the file without leaking secrets.</div>
+
+<h3>Import</h3>
+<figure>
+  <img src="screenshots/exchange-import.png" alt="Export / Import window in Import mode with the retarget and prune options">
+  <figcaption>Import mode: pick a file, inspect the dry run, then Apply. The two options re-run the preview
+  when changed.</figcaption>
+</figure>
+<ol>
+  <li>Choose <strong>Import</strong> and the format that matches the file.</li>
+  <li>Click <strong>Pick file and preview&hellip;</strong> and choose the file (up to 4 MiB).</li>
+  <li>The tray reads the file and sends a <strong>dry run</strong> (<code>dry_run=1</code>). Nothing is written
+      yet.</li>
+  <li>Read the report in the large text area. It starts with a summary line, then one line per model:
+    <table>
+      <thead><tr><th>Prefix</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td><code>+</code></td><td>Model would be added. Imported models are added <strong>disabled</strong>;
+            enable them later in Edit models (the enable step pings them).</td></tr>
+        <tr><td><code>~</code></td><td>Model would change; the line lists the fields.</td></tr>
+        <tr><td><code>=</code></td><td>Model is identical; nothing to do.</td></tr>
+        <tr><td><code>-</code></td><td>Model is not in the file. It is deleted only when the
+            <em>delete models that are not in the file</em> option is ticked.</td></tr>
+        <tr><td><code>!</code></td><td>A field cannot be represented in the chosen format and would be lost.</td></tr>
+        <tr><td><code>ERROR:</code></td><td>The file is refused; nothing can be applied until the errors are
+            fixed.</td></tr>
+      </tbody>
+    </table></li>
+  <li>If there are no errors and there is something to add, change, or delete (with the option), the
+      <strong>Apply</strong> button becomes active. Review the list first.</li>
+  <li>Click <strong>Apply</strong> to write the changes. The gateway makes a database backup before writing and
+      names it in the report. New models stay disabled until you enable them.</li>
+</ol>
+
+<h3>Import options</h3>
+<table>
+  <thead><tr><th>Option</th><th>Effect</th></tr></thead>
+  <tbody>
+    <tr><td><strong>re-point existing models (allow_retarget; they are changed and left disabled)</strong></td>
+        <td>Lets the import change an existing model's backend or upstream id to the value in the file. Such
+        models are left disabled so you must enable and test them explicitly.</td></tr>
+    <tr><td><strong>delete models that are not in the file</strong></td>
+        <td>Turns the <code>-</code> lines into actual deletes. Without it, extra models are kept.</td></tr>
+  </tbody>
+</table>
+<p>Changing either option drops the current preview and runs the dry run again automatically. Changing the
+<strong>format</strong> throws away the picked file, because the same bytes are probably not valid in another
+format; pick the file again. If the file name looks like a different format, the message bar notes it, but the
+format you selected is the one used.</p>
+<div class="warn">An import file must not carry key values. The gateway accepts key names (and key references)
+only; a file with a value inside is refused. Imported models are disabled until you enable them.</div>
+
+<h2 id="doctor">Doctor</h2>
+<figure>
+  <img src="screenshots/exchange-doctor.png" alt="Doctor mode showing the model and key summary with grouped problems">
+  <figcaption>Doctor: a read-only report grouped as ERROR, WARNING and INFO; nothing is changed.</figcaption>
+</figure>
+<p>Choose <strong>Doctor</strong> and click <strong>Run doctor</strong>. The report is produced by
+<code>GET /kiko/v1/doctor</code> and starts with a summary:</p>
+<pre><code>13 models, 13 enabled, 0 keys missing, 0 errors, 0 warnings</code></pre>
+<p>Problems follow, grouped by severity. Each line names the model (or <code>-</code>) and a short code in
+brackets, for example a missing key, an unknown backend, a model that no role uses, or a schema warning. If
+nothing is wrong it says <code>No problems found.</code></p>
+<div class="note">Doctor does not send live model requests; it reads the database and configuration. Use
+<strong>Ping all</strong> in Edit models when you need a real connectivity check.</div>
+
+<h2 id="keys">Keys and key references</h2>
+<p>The tray and the export/import files handle <strong>key names and references</strong>, never key values.</p>
+<table>
+  <thead><tr><th>Reference</th><th>Where the key is looked up</th></tr></thead>
+  <tbody>
+    <tr><td><code>env:NAME</code></td><td>The environment of the gateway process.</td></tr>
+    <tr><td><code>keystore:NAME</code></td><td>The OS key store (GNOME Keyring on Mint).</td></tr>
+    <tr><td><code>dotenv:NAME</code></td><td>A dotenv file read by the gateway.</td></tr>
+    <tr><td><code>/FREE/NAME</code>, <code>/WORK/NAME</code></td><td>A backend profile plus the key name;
+        built by the Add/Edit dialog when the backend has a profile.</td></tr>
+    <tr><td><code>NAME</code></td><td>A bare name: the backend's own key name.</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>On Mint, open <strong>Passwords and Keys</strong> (seahorse) from the Add/Edit dialog's
+      <em>Open keyring</em> button, or from the desktop's application menu.</li>
+  <li>The gateway's start script (<code>run-kiko.sh</code>) exports provider keys from the keyring before it
+      starts kiko. If a key is only in the environment, set it in the service environment instead.</li>
+  <li>The Key column's dot tells you whether the reference resolves: <span class="ok">green</span> present,
+      <span class="bad">red</span> missing, grey unknown. Hover the cell for the resolved name, never the value.</li>
+</ul>
+
+<h2 id="trouble">Troubleshooting</h2>
+<table>
+  <thead><tr><th>Symptom</th><th>What to check</th></tr></thead>
+  <tbody>
+    <tr><td>&ldquo;Management API not available&rdquo; or <code>401 invalid management token</code></td>
+        <td>The tray and the gateway disagree about the token. Check the first line of
+        <code>~/.kiko/api-token</code> and the service's <code>KIKO_API_TOKEN</code> (if set). Restart the tray
+        after changing the file. An old gateway that does not serve <code>/kiko/v1/</code> must be updated.</td></tr>
+    <tr><td>&ldquo;kiko is not running&rdquo;</td><td>Start the service from the menu or with
+        <code>systemctl --user start kiko-lite</code>. Check
+        <code>journalctl --user -u kiko-lite -n 50</code> if it will not start.</td></tr>
+    <tr><td>Edit models is empty or says &ldquo;This tray cannot add, edit or delete models.&rdquo;</td>
+        <td>The running tray is older than the gateway, or the window was opened from a build without the model
+        view. Install the current tray binary and restart it.</td></tr>
+    <tr><td>&ldquo;First save or cancel the changes in the table&hellip;&rdquo;</td>
+        <td>There are pending Enabled/Roles edits. Click <strong>Save changes</strong> or <strong>Cancel</strong>
+        before Add/Edit/Delete.</td></tr>
+    <tr><td>Ping fails, or the key dot is red</td><td>The key name is wrong or nothing is stored under it. Check
+        the name in <em>Keys</em> or seahorse; verify the upstream model id and backend. Rate limits and provider
+        errors appear in the status tooltip.</td></tr>
+    <tr><td>Enabling a model leaves it off</td><td>The test question failed. Hover the status cell for the reason;
+        fix the key or the upstream id, then enable again.</td></tr>
+    <tr><td><strong>Apply</strong> is disabled after a preview</td><td>The report has <code>ERROR:</code> lines, or
+        there is nothing to add/change. For deletions, tick <strong>delete models that are not in the file</strong>.
+        Changing an option re-runs the dry run.</td></tr>
+    <tr><td><code>last_of_role</code> when deleting</td><td>This is the last enabled model of a role. Add or enable
+        another model for that role first, or confirm the second warning to force the delete.</td></tr>
+    <tr><td><em>Open keyring</em> does nothing</td><td>Install seahorse:
+        <code>sudo apt install seahorse</code>.</td></tr>
+    <tr><td>No balloon notification after Start/Stop</td><td>Install <code>libnotify-bin</code>; the service
+        action itself still works.</td></tr>
+    <tr><td>No tray icon</td><td>Use a panel with a status-icon area (Cinnamon, MATE, XFCE with the status-icon
+        plugin). GNOME Shell needs an extension; Wayland-only sessions are not tested.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="limits">Limits and notes</h2>
+<ul>
+  <li>The tray controls the systemd <strong>user</strong> unit <code>kiko-lite</code>. A gateway started in
+      another way is watched but not controlled. Override the unit name with <code>KIKO_UNIT</code>.</li>
+  <li>The GTK3 tray is English-only. HiDPI works through GTK scaling (200% was checked).</li>
+  <li>The window list refreshes while open; the tray polls the gateway every 5 seconds for the icon state.</li>
+  <li>Quit removes the icon only; it does not stop the gateway.</li>
+  <li>The gateway must be new enough to serve <code>/kiko/v1/models</code>, <code>/backends</code>,
+      <code>/classes</code>, <code>/export</code>, <code>/import</code> and <code>/doctor</code>. With an older
+      gateway, the windows open but report the missing API.</li>
+</ul>
+
+<h2 id="files">Files, service and backups</h2>
+<table>
+  <thead><tr><th>Path</th><th>What it is</th></tr></thead>
+  <tbody>
+    <tr><td><code>~/.kiko/api-token</code></td><td>Management token used by the tray (first line). Keep it
+        private; the tray never displays it.</td></tr>
+    <tr><td><code>~/.kiko/kiko.db</code></td><td>The gateway database (models, keys' names, pings, costs).</td></tr>
+    <tr><td><code>~/.local/share/kiko/gateway/</code></td><td>The installed gateway Python tree.</td></tr>
+    <tr><td><code>~/.local/bin/kiko-tray</code></td><td>The tray binary.</td></tr>
+    <tr><td><code>~/.config/systemd/user/kiko-lite.service</code></td><td>The user service definition.</td></tr>
+    <tr><td><code>~/.config/autostart/kiko-tray.desktop</code></td><td>Starts the tray at login.</td></tr>
+  </tbody>
+</table>
+<p class="small">When you install a new tray or gateway, keep a copy of the old binary/tree; the gateway also
+writes its own backup before applying an import (the import report names it). Backups taken on this machine
+during the GTK3 port live next to the originals with a <code>.bak-20261205-</code> suffix, for example
+<code>~/.kiko/kiko.db.bak-20261205-ui-port</code> and
+<code>~/.local/share/kiko/gateway.bak-20261205-ui-port</code>.</p>
+
+<hr>
+<p class="small">kiko tray &mdash; GTK3 front-end. This guide describes the windows added to the GTK3 tray to match
+the Windows tray: Edit models, Add/Edit/Delete model, and Export / Import / Doctor.</p>
+
+</body>
+</html>

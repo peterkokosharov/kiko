@@ -8,9 +8,14 @@ The Linux tray front-end of kiko, for Linux Mint / Cinnamon and any desktop that
 It puts one icon in the panel that shows whether the kiko gateway is running, and a menu to start, stop and
 restart it and to open small windows (status, logs, models, model classes, keys, costs, settings, about).
 
-The three C files here are only the GTK3 *view* (`gtk_view.c`), the service control (`gtk_host.c`) and
-`main` (`gtk_main.c`). The state machine, HTTP client, JSON, icon drawing and dialog models live in
-`tray/common/` and are shared with the Windows, macOS and Qt ports.
+**User guide (screenshots, models, keys, export / import, doctor):**
+[`docs/tray/USER-GUIDE-GTK3.html`](../../docs/tray/USER-GUIDE-GTK3.html).
+
+The C files here are the GTK3 *view*: the tray icon and menu (`gtk_view.c`), the service control
+(`gtk_host.c`), the Edit models window (`gtk_edit.c`), the Add/Edit model dialog (`gtk_model.c`), the
+Export / Import / Doctor window (`gtk_exchange.c`) and `main` (`gtk_main.c`). The state machine, HTTP
+client, JSON, icon drawing and dialog models live in `tray/common/` and are shared with the Windows,
+macOS and Qt ports.
 
 The sources were written by NVIDIA Nemotron 3 Ultra (see the `AI models:` header lines). Status: the
 docs disagree whether it was ever run on a real Mint desktop (`docs/BUILD.md` says verified, the test plan says
