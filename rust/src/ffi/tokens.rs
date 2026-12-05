@@ -2,13 +2,19 @@
 /// `text` must be a valid kk_str.
 #[no_mangle]
 pub unsafe extern "C" fn kk_tokens_estimate_text(text: KkStr) -> u64 {
-    let s = if text.ptr.is_null() || text.len == 0 {
-        ""
-    } else {
-        // SAFETY: valid pointer/len.
-        unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(text.ptr, text.len)) }
-    };
-    crate::tokens::estimate_text(s)
+    guard_or(
+        || {
+            // bytes, not str: the caller's data is not guaranteed to be UTF-8
+            let b = if text.ptr.is_null() || text.len == 0 {
+                &[][..]
+            } else {
+                // SAFETY: valid pointer/len by the C ABI contract.
+                unsafe { std::slice::from_raw_parts(text.ptr, text.len) }
+            };
+            crate::tokens::estimate_bytes(b)
+        },
+        0,
+    )
 }
 
 /// # Safety

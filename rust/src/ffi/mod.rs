@@ -30,7 +30,7 @@ const KK_ABI_VERSION: u32 = 1;
 thread_local! {
     // Thread-local: each calling thread gets its own last error message.
     // RefCell allows mutable access to the String inside this thread without a Mutex.
-    static LAST_ERROR: RefCell<String> = RefCell::new(String::new());
+    static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 fn set_last_error(msg: impl Into<String>) {
@@ -55,13 +55,21 @@ fn guard<F>(f: F) -> i32
 where
     F: FnOnce() -> i32,
 {
+    guard_or(f, KK_EPANIC)
+}
+
+/// Same as `guard` for exports that do not return an i32: `on_panic` is returned when `f` panics.
+fn guard_or<T, F>(f: F, on_panic: T) -> T
+where
+    F: FnOnce() -> T,
+{
     match catch_unwind(AssertUnwindSafe(f)) {
-        // Ok(value) means no panic; value is the i32 the closure returned.
+        // Ok(value) means no panic; value is what the closure returned.
         Ok(v) => v,
-        // Err(_) means a panic happened. We convert it to an error code, never unwind into C.
+        // Err(_) means a panic happened. We convert it to an error value, never unwind into C.
         Err(_) => {
             set_last_error("panic: internal panic");
-            KK_EPANIC
+            on_panic
         }
     }
 }
@@ -69,7 +77,7 @@ where
 /// Return the ABI version number.
 #[no_mangle]
 pub extern "C" fn kk_abi_version() -> u32 {
-    KK_ABI_VERSION
+    guard_or(|| KK_ABI_VERSION, 0)
 }
 
 /// Return a static NUL-terminated crate version string.
@@ -79,7 +87,7 @@ pub extern "C" fn kk_abi_version() -> u32 {
 pub extern "C" fn kk_version() -> *const std::os::raw::c_char {
     // b"0.1.0\0" is a byte string literal with a NUL terminator for C.
     static VERSION_C: &[u8] = concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes();
-    VERSION_C.as_ptr().cast()
+    guard_or(|| VERSION_C.as_ptr().cast(), std::ptr::null())
 }
 
 /// Copy the calling thread's last error message into `buf`.
@@ -138,8 +146,8 @@ pub struct KkEvent {
 
 thread_local! {
     // Buffers backing the kk_str pointers returned by kk_events_next on this thread.
-    static LAST_EVENT_TARGET: RefCell<String> = RefCell::new(String::new());
-    static LAST_EVENT_MSG: RefCell<String> = RefCell::new(String::new());
+    static LAST_EVENT_TARGET: RefCell<String> = const { RefCell::new(String::new()) };
+    static LAST_EVENT_MSG: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 fn make_kk_str(s: &str) -> KkStr {

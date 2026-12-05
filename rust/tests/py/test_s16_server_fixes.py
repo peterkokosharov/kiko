@@ -178,5 +178,20 @@ class ServerFixes(unittest.TestCase):
         self.assertEqual(got.split(b"\r\n", 1)[0], b"HTTP/1.1 429 Too Many Requests")
 
 
+class Tokens(unittest.TestCase):
+    def test_estimate_text_takes_bytes_that_are_not_utf8(self):
+        import ctypes
+
+        class KkStr(ctypes.Structure):
+            _fields_ = [("ptr", ctypes.c_void_p), ("len", ctypes.c_size_t)]
+
+        lib = kktest.raw()
+        lib.kk_tokens_estimate_text.argtypes = [KkStr]
+        lib.kk_tokens_estimate_text.restype = ctypes.c_uint64
+        data = ctypes.create_string_buffer(bytes([255, 254, 253, 252, 251]), 5)
+        self.assertEqual(lib.kk_tokens_estimate_text(KkStr(ctypes.cast(data, ctypes.c_void_p), 5)), 2)
+        self.assertEqual(lib.kk_tokens_estimate_text(KkStr(None, 0)), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

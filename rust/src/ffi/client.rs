@@ -199,18 +199,25 @@ pub unsafe extern "C" fn kk_http_send(
 /// `r` must be valid.
 #[no_mangle]
 pub unsafe extern "C" fn kk_resp_status(r: *const KkResp) -> i32 {
-    if r.is_null() { return KK_EINVAL; }
-    // SAFETY: valid pointer.
-    unsafe { (*r).inner.status() as i32 }
+    // SAFETY: valid pointer, checked for null.
+    guard(|| unsafe {
+        if r.is_null() { return KK_EINVAL; }
+        (*r).inner.status() as i32
+    })
 }
 
 /// # Safety
 /// `r` must be valid.
 #[no_mangle]
 pub unsafe extern "C" fn kk_resp_header_count(r: *const KkResp) -> u32 {
-    if r.is_null() { return 0; }
-    // SAFETY: valid pointer.
-    unsafe { (*r).inner.header_count() as u32 }
+    // SAFETY: valid pointer, checked for null.
+    guard_or(
+        || unsafe {
+            if r.is_null() { return 0; }
+            (*r).inner.header_count() as u32
+        },
+        0,
+    )
 }
 
 /// # Safety
