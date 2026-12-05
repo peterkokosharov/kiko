@@ -35,6 +35,20 @@ struct client {
 
 static struct uloop_fd g_listen;
 
+struct stream_ctx { struct client *c; int sent_headers; };
+
+static int stream_chunk_cb(void *ud, const char *data, size_t len)
+{
+    struct stream_ctx *x = (struct stream_ctx *)ud;
+    if (!x->sent_headers) {
+        const char *hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n";
+        ustream_write(&x->c->sfd.stream, hdr, strlen(hdr), false);
+        x->sent_headers = 1;
+    }
+    ustream_write(&x->c->sfd.stream, data, (int)len, false);
+    return 0;
+}
+
 static void client_close(struct ustream *s)
 {
     struct client *c = container_of(s, struct client, sfd.stream);
@@ -147,24 +161,37 @@ static void handle_request(struct client *c)
             int port = 80;
             if (kiko_http1_parse_url(upstream, scheme, sizeof(scheme), host, sizeof(host), &port, upath, sizeof(upath)) == 0
                 && strcmp(scheme, "http") == 0) {
-                kiko_buf rb;
-                int st;
-                kiko_buf_init(&rb, 1024 * 1024);
-                /* forward to upstream path + /chat/completions if base ends with /v1 */
-                {
-                    char full[1200];
-                    const char *body = c->in + body_off;
-                    if (strcmp(upath, "/") == 0) snprintf(full, sizeof(full), "%s", path);
-                    else snprintf(full, sizeof(full), "%s%s", upath, (strncmp(path, "/v1", 3)==0 ? path+3 : path));
-                    st = kiko_http_post(host, port, full, "application/json", body, content_len, &rb, 30000);
-                }
-                if (st > 0) {
-                    send_response(c, st, "OK", "application/json", rb.data ? rb.data : "{}");
+                const char *body = c->in + body_off;
+                char full[1200];
+                int is_stream = (memmem(body, content_len, "\"stream\":true", 13) != NULL);
+                if (strcmp(upath, "/") == 0) snprintf(full, sizeof(full), "%s", path);
+                else snprintf(full, sizeof(full), "%s%s", upath, (strncmp(path, "/v1", 3)==0 ? path+3 : path));
+
+                if (is_stream) {
+                    struct stream_ctx ctx;
+                    int st;
+                    ctx.c = c; ctx.sent_headers = 0;
+                    st = kiko_http_post_stream(host, port, full, "application/json", body, content_len, 30000,
+                                               stream_chunk_cb, &ctx);
+                    if (st < 0 && !ctx.sent_headers) {
+                        send_response(c, 502, "Bad Gateway", "application/json", "{\"error\":\"upstream error\"}");
+                    } else {
+                        c->replied = 1;
+                    }
+                    return;
                 } else {
-                    send_response(c, 502, "Bad Gateway", "application/json", "{\"error\":\"upstream error\"}");
+                    kiko_buf rb;
+                    int st;
+                    kiko_buf_init(&rb, 1024 * 1024);
+                    st = kiko_http_post(host, port, full, "application/json", body, content_len, &rb, 30000);
+                    if (st > 0) {
+                        send_response(c, st, "OK", "application/json", rb.data ? rb.data : "{}");
+                    } else {
+                        send_response(c, 502, "Bad Gateway", "application/json", "{\"error\":\"upstream error\"}");
+                    }
+                    kiko_buf_free(&rb);
+                    return;
                 }
-                kiko_buf_free(&rb);
-                return;
             }
         }
         send_response(c, 501, "Not Implemented", "application/json",
