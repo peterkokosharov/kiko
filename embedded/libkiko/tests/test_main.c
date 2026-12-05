@@ -76,6 +76,8 @@ T(test_str_basic) {
     ASSERT(!kiko_str_eq(a, c));
     ASSERT(kiko_str_startswith(a, c));
     ASSERT(!kiko_str_startswith(c, a));
+    ASSERT(kiko_str_eq_c(a, "hello"));
+    ASSERT(!kiko_str_eq_c(a, "hell"));
 }
 
 T(test_buf_printf) {

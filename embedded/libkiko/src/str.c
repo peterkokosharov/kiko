@@ -37,3 +37,9 @@ int kiko_str_startswith(kiko_str a, kiko_str prefix)
     if (!a.ptr || !prefix.ptr) return 0;
     return memcmp(a.ptr, prefix.ptr, prefix.len) == 0;
 }
+
+int kiko_str_eq_c(kiko_str a, const char *s)
+{
+    if (!s) return a.len == 0 && a.ptr == NULL;
+    return kiko_str_eq(a, kiko_str_c(s));
+}

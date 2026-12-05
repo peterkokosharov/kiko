@@ -29,4 +29,7 @@ int kiko_str_eq(kiko_str a, kiko_str b);
 /* Return 1 if a starts with prefix, else 0. */
 int kiko_str_startswith(kiko_str a, kiko_str prefix);
 
+/* Return 1 if slice equals NUL-terminated C string, else 0. */
+int kiko_str_eq_c(kiko_str a, const char *s);
+
 #endif
