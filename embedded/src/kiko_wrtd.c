@@ -5,7 +5,9 @@
  * Routes: GET /health, GET /v1/models. Proxy routes TODO.
  */
 
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>

@@ -1,4 +1,6 @@
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Peter Kokosharov (see LICENSE)
  */
