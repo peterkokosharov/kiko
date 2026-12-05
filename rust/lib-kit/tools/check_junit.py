@@ -22,7 +22,7 @@ Usage: python3 -I lib-kit/tools/check_junit.py FILE [--min-passed N] [--allow-sk
        sum to >= 1 passed and show 0 failed, 0 ignored, 0 filtered out; a run without such a line is RED)
 Prints "JUNIT: tests=T passed=P failed=F errors=E skipped=S" (and "RED: ..." lines); exit 0 / 1. On a RED it also
 prints "RED-KIND: assert" when the run is a clean assertion failure (valid fresh file, exactly the expected cases,
->= 1 failure whose message is an assertion, no error, no skip), else "RED-KIND: other"; for --cargo
+>= 1 failure, every failure of type="builtins.AssertionError" as run_unittest.py wrote it, no error, no skip), else "RED-KIND: other"; for --cargo
 "RED-KIND: assert" (test binaries ran and a test failed), "build" (the named test target did not compile) or
 "other". gate.sh --expect-red (a "SNN: tests" commit) accepts only assert/build REDs (item 7 of the 2026-12-05
 red-team: a tests commit RED from an ImportError proves nothing).
@@ -37,7 +37,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 NAME = re.compile(r"^test\w*(\[.*\])?$")
-ASSERT_MSG = re.compile(r"^(assert\b|AssertionError\b)")
+ASSERT_TYPE = "builtins.AssertionError"
 
 
 def counts(text: str) -> dict[str, int]:
@@ -139,10 +139,10 @@ def red_kind(root: ET.Element | None, problems: list[str]) -> str:
     fails = [c.find("failure") for c in cases if c.find("failure") is not None]
     if not fails or any(c.find("error") is not None or c.find("skipped") is not None for c in cases):
         return "other"
-    for f in fails:
-        last = ([ln for ln in (f.text or "").splitlines() if ln.strip()] or [""])[-1]
-        if not (ASSERT_MSG.match((f.get("message") or "").strip()) or "AssertionError" in last):
-            return "other"
+    # round 4 (C31): the exception CLASS the child saw (type="builtins.AssertionError" only when the child checked
+    # `type(e) is AssertionError`), never the message text or a class name that merely contains "AssertionError"
+    if any(f.get("type") != ASSERT_TYPE for f in fails):
+        return "other"
     return "assert"
 
 
