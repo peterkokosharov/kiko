@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Peter Kokosharov (see LICENSE)
-// AI models: openai/gpt-5.4
+// AI models: openai/gpt-5.4, claude-sonnet-5-5
 
 use std::io::Write;
 use std::net::TcpStream;
@@ -132,7 +132,9 @@ fn handle_one(
         ctx.stats.active_requests.fetch_sub(1, Ordering::SeqCst);
         return None;
     }
-    match rx.recv_timeout(Duration::from_secs(300)) {
+    // No time limit: a long stream or WebSocket must stay counted in active_* until the handle is done.
+    // If the handle is dropped without a reply the sender is gone and recv returns Err.
+    match rx.recv() {
         Ok(ConnAction::KeepAlive(s)) => {
             ctx.stats.active_requests.fetch_sub(1, Ordering::SeqCst);
             let _ = s.set_read_timeout(Some(ctx.cfg.idle));

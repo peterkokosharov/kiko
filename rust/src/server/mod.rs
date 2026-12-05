@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Peter Kokosharov (see LICENSE)
-// AI models: openai/gpt-5.4
+// AI models: openai/gpt-5.4, claude-sonnet-5-5
 
 //! HTTP/1.1 server for the kernel (S03/S04).
 //!
@@ -286,6 +286,10 @@ impl Request {
                 std::io::ErrorKind::NotConnected,
                 "not streaming",
             ));
+        }
+        if data.is_empty() {
+            // a zero-size chunk is the end marker of chunked encoding: never send it from a write
+            return Ok(());
         }
         let s = self
             .stream
