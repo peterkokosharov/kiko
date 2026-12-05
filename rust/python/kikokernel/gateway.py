@@ -124,9 +124,7 @@ class Gateway:
         except Exception as e:
             try:
                 payload = json.dumps({"error": {"message": str(e)}})  # json.dumps escapes newlines: one SSE data line
-                req.stream_write(f"data: {payload}
-
-".encode("utf-8"))
+                req.stream_write(("data: " + payload + chr(10) + chr(10)).encode("utf-8"))
                 req.stream_end()
             except Exception:
                 try: req.stream_end()
