@@ -95,30 +95,13 @@ fn set_body(easy: &mut curl::easy::Easy, req: &Request) {
     }
 }
 
-pub(crate) fn run_transfer(
+/// Install the header, body and progress callbacks. Returns the flag the progress callback sets on idle timeout.
+fn set_callbacks(
     easy: &mut curl::easy::Easy,
-    req: &Request,
     tx: &SyncSender<RespChunk>,
-    ua: &str,
-    ca: &str,
-    connect_timeout: u32,
+    req: &Request,
     cancel: Arc<AtomicBool>,
-) -> bool {
-    setup_easy(easy, req, ua, ca, connect_timeout);
-    let mut list = curl::easy::List::new();
-    let mut has_expect = false;
-    for (k, v) in &req.headers {
-        if k.eq_ignore_ascii_case("expect") {
-            has_expect = true;
-        }
-        let _ = list.append(&format!("{k}: {v}"));
-    }
-    if !has_expect {
-        let _ = list.append("Expect:");
-    }
-    let _ = easy.http_headers(list);
-    set_body(easy, req);
-
+) -> Arc<AtomicBool> {
     let txh = tx.clone();
     let _ = easy.header_function(move |data| {
         let Ok(line) = std::str::from_utf8(data) else {
@@ -166,6 +149,34 @@ pub(crate) fn run_transfer(
         }
         true
     });
+    timed_out
+}
+
+pub(crate) fn run_transfer(
+    easy: &mut curl::easy::Easy,
+    req: &Request,
+    tx: &SyncSender<RespChunk>,
+    ua: &str,
+    ca: &str,
+    connect_timeout: u32,
+    cancel: Arc<AtomicBool>,
+) -> bool {
+    setup_easy(easy, req, ua, ca, connect_timeout);
+    let mut list = curl::easy::List::new();
+    let mut has_expect = false;
+    for (k, v) in &req.headers {
+        if k.eq_ignore_ascii_case("expect") {
+            has_expect = true;
+        }
+        let _ = list.append(&format!("{k}: {v}"));
+    }
+    if !has_expect {
+        let _ = list.append("Expect:");
+    }
+    let _ = easy.http_headers(list);
+    set_body(easy, req);
+
+    let timed_out = set_callbacks(easy, tx, req, cancel);
 
     match easy.perform() {
         Ok(()) => true,

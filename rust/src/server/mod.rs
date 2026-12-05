@@ -399,7 +399,7 @@ impl Server {
         let handle = thread::Builder::new()
             .name("kk-accept".to_string())
             .spawn(move || conn::accept_loop(srv2, ctx))
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            .map_err(std::io::Error::other)?;
         *srv.accept_thread.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
         Ok(srv)
     }
