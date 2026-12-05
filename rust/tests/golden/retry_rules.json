@@ -1,0 +1,2089 @@
+{
+ "_comment": [
+  "KIT-OWNED (lib-kit, Opus). Retry decision table for kk_http_send (RULES-N N10, N3). Written by hand from the",
+  "kk_retry comment in include/kiko_kernel.h (ABI 1.0): idempotent methods (GET HEAD OPTIONS PUT DELETE) retry",
+  "the statuses in retry_statuses (NULL = 408 409 425 429 500 502 503 504 529), connect failures, timeouts and",
+  "lost connections before the head. Non-idempotent methods (POST, PATCH) retry ONLY 429/503/529 and a connect",
+  "that failed before the first request byte; 502/504 only when the caller lists them in retry_statuses.",
+  "DECISION (2026-12-05): a caller list cannot widen this for POST/PATCH beyond 502/504: 500, 408, 409, 425 in",
+  "retry_statuses are NOT retried for a non-idempotent method (the work may have been done; a retry can buy a",
+  "second paid answer). A caller list cannot remove 429/503/529 for POST/PATCH either; to get one try pass",
+  "retry = NULL or attempts = 1. Never retry after a read timeout, a lost connection or a delivered head.",
+  "A retried response is dropped (freed, transfer cancelled), never drained.",
+  "Retry-After (section retry_after): numbers and HTTP dates; negative -> 0; NaN/inf/garbage -> ignored (normal",
+  "backoff); a value beyond the remaining call budget -> the response is returned at once (no wait, no retry).",
+  "Test parameters for every row: see 'params'. 'attempts_out' = *attempts of kk_http_send; 'mock_requests' =",
+  "requests the mock counted (/mock/stats). Connect refused: nothing listens on the port, the mock sees 0."
+ ],
+ "params": {
+  "attempts": 3,
+  "base_delay_ms": 10,
+  "max_delay_ms": 50,
+  "budget_ms": 5000,
+  "jitter": 0,
+  "request_timeout_ms": 300,
+  "body": "{\"x\":1}"
+ },
+ "rows": [
+  {
+   "id": "R001",
+   "method": "POST",
+   "retry_statuses": null,
+   "failure": "429",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 429"
+  },
+  {
+   "id": "R002",
+   "method": "POST",
+   "retry_statuses": null,
+   "failure": "502",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 502"
+  },
+  {
+   "id": "R003",
+   "method": "POST",
+   "retry_statuses": null,
+   "failure": "503",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 503"
+  },
+  {
+   "id": "R004",
+   "method": "POST",
+   "retry_statuses": null,
+   "failure": "504",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 504"
+  },
+  {
+   "id": "R005",
+   "method": "POST",
+   "retry_statuses": null,
+   "failure": "529",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 529"
+  },
+  {
+   "id": "R006",
+   "method": "POST",
+   "retry_statuses": null,
+   "failure": "500",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 500"
+  },
+  {
+   "id": "R007",
+   "method": "POST",
+   "retry_statuses": null,
+   "failure": "408",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 408"
+  },
+  {
+   "id": "R008",
+   "method": "POST",
+   "retry_statuses": null,
+   "failure": "409",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 409"
+  },
+  {
+   "id": "R009",
+   "method": "POST",
+   "retry_statuses": null,
+   "failure": "425",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 425"
+  },
+  {
+   "id": "R010",
+   "method": "POST",
+   "retry_statuses": null,
+   "failure": "connect_refused",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 0,
+   "send_returns": "KK_ECONNECT"
+  },
+  {
+   "id": "R011",
+   "method": "POST",
+   "retry_statuses": null,
+   "failure": "read_timeout",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_ETIMEDOUT"
+  },
+  {
+   "id": "R012",
+   "method": "POST",
+   "retry_statuses": null,
+   "failure": "drop_after_request",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_ELOST"
+  },
+  {
+   "id": "R013",
+   "method": "POST",
+   "retry_statuses": null,
+   "failure": "drop_after_head",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 200 (head delivered; the error comes on the body read)"
+  },
+  {
+   "id": "R014",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "429",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 429"
+  },
+  {
+   "id": "R015",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "502",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 502"
+  },
+  {
+   "id": "R016",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "503",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 503"
+  },
+  {
+   "id": "R017",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "504",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 504"
+  },
+  {
+   "id": "R018",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "529",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 529"
+  },
+  {
+   "id": "R019",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "500",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 500"
+  },
+  {
+   "id": "R020",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "408",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 408"
+  },
+  {
+   "id": "R021",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "409",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 409"
+  },
+  {
+   "id": "R022",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "425",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 425"
+  },
+  {
+   "id": "R023",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "connect_refused",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 0,
+   "send_returns": "KK_ECONNECT"
+  },
+  {
+   "id": "R024",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "read_timeout",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_ETIMEDOUT"
+  },
+  {
+   "id": "R025",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "drop_after_request",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_ELOST"
+  },
+  {
+   "id": "R026",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "drop_after_head",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 200 (head delivered; the error comes on the body read)"
+  },
+  {
+   "id": "R027",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "429",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 429"
+  },
+  {
+   "id": "R028",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "502",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 502"
+  },
+  {
+   "id": "R029",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "503",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 503"
+  },
+  {
+   "id": "R030",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "504",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 504"
+  },
+  {
+   "id": "R031",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "529",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 529"
+  },
+  {
+   "id": "R032",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "500",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 500"
+  },
+  {
+   "id": "R033",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "408",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 408"
+  },
+  {
+   "id": "R034",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "409",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 409"
+  },
+  {
+   "id": "R035",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "425",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 425"
+  },
+  {
+   "id": "R036",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "connect_refused",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 0,
+   "send_returns": "KK_ECONNECT"
+  },
+  {
+   "id": "R037",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "read_timeout",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_ETIMEDOUT"
+  },
+  {
+   "id": "R038",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "drop_after_request",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_ELOST"
+  },
+  {
+   "id": "R039",
+   "method": "POST",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "drop_after_head",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 200 (head delivered; the error comes on the body read)"
+  },
+  {
+   "id": "R040",
+   "method": "POST",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "429",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 429"
+  },
+  {
+   "id": "R041",
+   "method": "POST",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "502",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 502"
+  },
+  {
+   "id": "R042",
+   "method": "POST",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "503",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 503"
+  },
+  {
+   "id": "R043",
+   "method": "POST",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "504",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 504"
+  },
+  {
+   "id": "R044",
+   "method": "POST",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "529",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 529"
+  },
+  {
+   "id": "R045",
+   "method": "POST",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "500",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 500"
+  },
+  {
+   "id": "R046",
+   "method": "POST",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "408",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 408"
+  },
+  {
+   "id": "R047",
+   "method": "POST",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "409",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 409"
+  },
+  {
+   "id": "R048",
+   "method": "POST",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "425",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 425"
+  },
+  {
+   "id": "R049",
+   "method": "POST",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "connect_refused",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 0,
+   "send_returns": "KK_ECONNECT"
+  },
+  {
+   "id": "R050",
+   "method": "POST",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "read_timeout",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_ETIMEDOUT"
+  },
+  {
+   "id": "R051",
+   "method": "POST",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "drop_after_request",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_ELOST"
+  },
+  {
+   "id": "R052",
+   "method": "POST",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "drop_after_head",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 200 (head delivered; the error comes on the body read)"
+  },
+  {
+   "id": "R053",
+   "method": "PATCH",
+   "retry_statuses": null,
+   "failure": "429",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 429"
+  },
+  {
+   "id": "R054",
+   "method": "PATCH",
+   "retry_statuses": null,
+   "failure": "502",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 502"
+  },
+  {
+   "id": "R055",
+   "method": "PATCH",
+   "retry_statuses": null,
+   "failure": "503",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 503"
+  },
+  {
+   "id": "R056",
+   "method": "PATCH",
+   "retry_statuses": null,
+   "failure": "504",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 504"
+  },
+  {
+   "id": "R057",
+   "method": "PATCH",
+   "retry_statuses": null,
+   "failure": "529",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 529"
+  },
+  {
+   "id": "R058",
+   "method": "PATCH",
+   "retry_statuses": null,
+   "failure": "500",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 500"
+  },
+  {
+   "id": "R059",
+   "method": "PATCH",
+   "retry_statuses": null,
+   "failure": "408",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 408"
+  },
+  {
+   "id": "R060",
+   "method": "PATCH",
+   "retry_statuses": null,
+   "failure": "409",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 409"
+  },
+  {
+   "id": "R061",
+   "method": "PATCH",
+   "retry_statuses": null,
+   "failure": "425",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 425"
+  },
+  {
+   "id": "R062",
+   "method": "PATCH",
+   "retry_statuses": null,
+   "failure": "connect_refused",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 0,
+   "send_returns": "KK_ECONNECT"
+  },
+  {
+   "id": "R063",
+   "method": "PATCH",
+   "retry_statuses": null,
+   "failure": "read_timeout",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_ETIMEDOUT"
+  },
+  {
+   "id": "R064",
+   "method": "PATCH",
+   "retry_statuses": null,
+   "failure": "drop_after_request",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_ELOST"
+  },
+  {
+   "id": "R065",
+   "method": "PATCH",
+   "retry_statuses": null,
+   "failure": "drop_after_head",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 200 (head delivered; the error comes on the body read)"
+  },
+  {
+   "id": "R066",
+   "method": "PATCH",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "429",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 429"
+  },
+  {
+   "id": "R067",
+   "method": "PATCH",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "502",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 502"
+  },
+  {
+   "id": "R068",
+   "method": "PATCH",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "503",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 503"
+  },
+  {
+   "id": "R069",
+   "method": "PATCH",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "504",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 504"
+  },
+  {
+   "id": "R070",
+   "method": "PATCH",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "529",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 529"
+  },
+  {
+   "id": "R071",
+   "method": "PATCH",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "500",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 500"
+  },
+  {
+   "id": "R072",
+   "method": "PATCH",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "408",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 408"
+  },
+  {
+   "id": "R073",
+   "method": "PATCH",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "409",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 409"
+  },
+  {
+   "id": "R074",
+   "method": "PATCH",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "425",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 425"
+  },
+  {
+   "id": "R075",
+   "method": "PATCH",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "connect_refused",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 0,
+   "send_returns": "KK_ECONNECT"
+  },
+  {
+   "id": "R076",
+   "method": "PATCH",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "read_timeout",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_ETIMEDOUT"
+  },
+  {
+   "id": "R077",
+   "method": "PATCH",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "drop_after_request",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_ELOST"
+  },
+  {
+   "id": "R078",
+   "method": "PATCH",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "drop_after_head",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 200 (head delivered; the error comes on the body read)"
+  },
+  {
+   "id": "R079",
+   "method": "GET",
+   "retry_statuses": null,
+   "failure": "429",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 429"
+  },
+  {
+   "id": "R080",
+   "method": "GET",
+   "retry_statuses": null,
+   "failure": "502",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 502"
+  },
+  {
+   "id": "R081",
+   "method": "GET",
+   "retry_statuses": null,
+   "failure": "503",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 503"
+  },
+  {
+   "id": "R082",
+   "method": "GET",
+   "retry_statuses": null,
+   "failure": "504",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 504"
+  },
+  {
+   "id": "R083",
+   "method": "GET",
+   "retry_statuses": null,
+   "failure": "529",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 529"
+  },
+  {
+   "id": "R084",
+   "method": "GET",
+   "retry_statuses": null,
+   "failure": "500",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 500"
+  },
+  {
+   "id": "R085",
+   "method": "GET",
+   "retry_statuses": null,
+   "failure": "408",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 408"
+  },
+  {
+   "id": "R086",
+   "method": "GET",
+   "retry_statuses": null,
+   "failure": "409",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 409"
+  },
+  {
+   "id": "R087",
+   "method": "GET",
+   "retry_statuses": null,
+   "failure": "425",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 425"
+  },
+  {
+   "id": "R088",
+   "method": "GET",
+   "retry_statuses": null,
+   "failure": "connect_refused",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 0,
+   "send_returns": "KK_ECONNECT"
+  },
+  {
+   "id": "R089",
+   "method": "GET",
+   "retry_statuses": null,
+   "failure": "read_timeout",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_ETIMEDOUT"
+  },
+  {
+   "id": "R090",
+   "method": "GET",
+   "retry_statuses": null,
+   "failure": "drop_after_request",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_ELOST"
+  },
+  {
+   "id": "R091",
+   "method": "GET",
+   "retry_statuses": null,
+   "failure": "drop_after_head",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 200 (head delivered; the error comes on the body read)"
+  },
+  {
+   "id": "R092",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "429",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 429"
+  },
+  {
+   "id": "R093",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "502",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 502"
+  },
+  {
+   "id": "R094",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "503",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 503"
+  },
+  {
+   "id": "R095",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "504",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 504"
+  },
+  {
+   "id": "R096",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "529",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 529"
+  },
+  {
+   "id": "R097",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "500",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 500"
+  },
+  {
+   "id": "R098",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "408",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 408"
+  },
+  {
+   "id": "R099",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "409",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 409"
+  },
+  {
+   "id": "R100",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "425",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 425"
+  },
+  {
+   "id": "R101",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "connect_refused",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 0,
+   "send_returns": "KK_ECONNECT"
+  },
+  {
+   "id": "R102",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "read_timeout",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_ETIMEDOUT"
+  },
+  {
+   "id": "R103",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "drop_after_request",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_ELOST"
+  },
+  {
+   "id": "R104",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408
+   ],
+   "failure": "drop_after_head",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 200 (head delivered; the error comes on the body read)"
+  },
+  {
+   "id": "R105",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "429",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 429"
+  },
+  {
+   "id": "R106",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "502",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 502"
+  },
+  {
+   "id": "R107",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "503",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 503"
+  },
+  {
+   "id": "R108",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "504",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 504"
+  },
+  {
+   "id": "R109",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "529",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 529"
+  },
+  {
+   "id": "R110",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "500",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 500"
+  },
+  {
+   "id": "R111",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "408",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 408"
+  },
+  {
+   "id": "R112",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "409",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 409"
+  },
+  {
+   "id": "R113",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "425",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 425"
+  },
+  {
+   "id": "R114",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "connect_refused",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 0,
+   "send_returns": "KK_ECONNECT"
+  },
+  {
+   "id": "R115",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "read_timeout",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_ETIMEDOUT"
+  },
+  {
+   "id": "R116",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "drop_after_request",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_ELOST"
+  },
+  {
+   "id": "R117",
+   "method": "GET",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "drop_after_head",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 200 (head delivered; the error comes on the body read)"
+  },
+  {
+   "id": "R118",
+   "method": "GET",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "429",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 429"
+  },
+  {
+   "id": "R119",
+   "method": "GET",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "502",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 502"
+  },
+  {
+   "id": "R120",
+   "method": "GET",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "503",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 503"
+  },
+  {
+   "id": "R121",
+   "method": "GET",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "504",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 504"
+  },
+  {
+   "id": "R122",
+   "method": "GET",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "529",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 529"
+  },
+  {
+   "id": "R123",
+   "method": "GET",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "500",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 500"
+  },
+  {
+   "id": "R124",
+   "method": "GET",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "408",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 408"
+  },
+  {
+   "id": "R125",
+   "method": "GET",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "409",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 409"
+  },
+  {
+   "id": "R126",
+   "method": "GET",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "425",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 425"
+  },
+  {
+   "id": "R127",
+   "method": "GET",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "connect_refused",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 0,
+   "send_returns": "KK_ECONNECT"
+  },
+  {
+   "id": "R128",
+   "method": "GET",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "read_timeout",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_ETIMEDOUT"
+  },
+  {
+   "id": "R129",
+   "method": "GET",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "drop_after_request",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_ELOST"
+  },
+  {
+   "id": "R130",
+   "method": "GET",
+   "retry_statuses": [
+    429
+   ],
+   "failure": "drop_after_head",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 200 (head delivered; the error comes on the body read)"
+  },
+  {
+   "id": "R131",
+   "method": "PUT",
+   "retry_statuses": null,
+   "failure": "429",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 429"
+  },
+  {
+   "id": "R132",
+   "method": "PUT",
+   "retry_statuses": null,
+   "failure": "502",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 502"
+  },
+  {
+   "id": "R133",
+   "method": "PUT",
+   "retry_statuses": null,
+   "failure": "503",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 503"
+  },
+  {
+   "id": "R134",
+   "method": "PUT",
+   "retry_statuses": null,
+   "failure": "504",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 504"
+  },
+  {
+   "id": "R135",
+   "method": "PUT",
+   "retry_statuses": null,
+   "failure": "529",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 529"
+  },
+  {
+   "id": "R136",
+   "method": "PUT",
+   "retry_statuses": null,
+   "failure": "500",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 500"
+  },
+  {
+   "id": "R137",
+   "method": "PUT",
+   "retry_statuses": null,
+   "failure": "408",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 408"
+  },
+  {
+   "id": "R138",
+   "method": "PUT",
+   "retry_statuses": null,
+   "failure": "409",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 409"
+  },
+  {
+   "id": "R139",
+   "method": "PUT",
+   "retry_statuses": null,
+   "failure": "425",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 425"
+  },
+  {
+   "id": "R140",
+   "method": "PUT",
+   "retry_statuses": null,
+   "failure": "connect_refused",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 0,
+   "send_returns": "KK_ECONNECT"
+  },
+  {
+   "id": "R141",
+   "method": "PUT",
+   "retry_statuses": null,
+   "failure": "read_timeout",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_ETIMEDOUT"
+  },
+  {
+   "id": "R142",
+   "method": "PUT",
+   "retry_statuses": null,
+   "failure": "drop_after_request",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_ELOST"
+  },
+  {
+   "id": "R143",
+   "method": "PUT",
+   "retry_statuses": null,
+   "failure": "drop_after_head",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 200 (head delivered; the error comes on the body read)"
+  },
+  {
+   "id": "R144",
+   "method": "PUT",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "429",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 429"
+  },
+  {
+   "id": "R145",
+   "method": "PUT",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "502",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 502"
+  },
+  {
+   "id": "R146",
+   "method": "PUT",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "503",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 503"
+  },
+  {
+   "id": "R147",
+   "method": "PUT",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "504",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 504"
+  },
+  {
+   "id": "R148",
+   "method": "PUT",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "529",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 529"
+  },
+  {
+   "id": "R149",
+   "method": "PUT",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "500",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 500"
+  },
+  {
+   "id": "R150",
+   "method": "PUT",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "408",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_OK status 408"
+  },
+  {
+   "id": "R151",
+   "method": "PUT",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "409",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 409"
+  },
+  {
+   "id": "R152",
+   "method": "PUT",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "425",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 425"
+  },
+  {
+   "id": "R153",
+   "method": "PUT",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "connect_refused",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 0,
+   "send_returns": "KK_ECONNECT"
+  },
+  {
+   "id": "R154",
+   "method": "PUT",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "read_timeout",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_ETIMEDOUT"
+  },
+  {
+   "id": "R155",
+   "method": "PUT",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "drop_after_request",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "send_returns": "KK_ELOST"
+  },
+  {
+   "id": "R156",
+   "method": "PUT",
+   "retry_statuses": [
+    500,
+    408,
+    502,
+    504
+   ],
+   "failure": "drop_after_head",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "send_returns": "KK_OK status 200 (head delivered; the error comes on the body read)"
+  }
+ ],
+ "retry_after": [
+  {
+   "id": "A01",
+   "method": "POST",
+   "status": 429,
+   "retry_after": "1e300",
+   "kind": "beyond_budget",
+   "wait": "none: the 429 is returned at once",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "max_call_ms": 1000
+  },
+  {
+   "id": "A02",
+   "method": "POST",
+   "status": 429,
+   "retry_after": "-1",
+   "kind": "negative",
+   "wait": "0 ms (clamped to 0), then retry",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "max_call_ms": 1000
+  },
+  {
+   "id": "A03",
+   "method": "POST",
+   "status": 429,
+   "retry_after": "NaN",
+   "kind": "invalid",
+   "wait": "ignored: normal backoff, then retry",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "max_call_ms": 1000
+  },
+  {
+   "id": "A04",
+   "method": "POST",
+   "status": 429,
+   "retry_after": "nan",
+   "kind": "invalid",
+   "wait": "ignored: normal backoff, then retry",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "max_call_ms": 1000
+  },
+  {
+   "id": "A05",
+   "method": "POST",
+   "status": 429,
+   "retry_after": "inf",
+   "kind": "invalid",
+   "wait": "ignored: normal backoff, then retry",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "max_call_ms": 1000
+  },
+  {
+   "id": "A06",
+   "method": "POST",
+   "status": 429,
+   "retry_after": "Fri, 31 Dec 9999 23:59:59 GMT",
+   "kind": "beyond_budget",
+   "wait": "none: the 429 is returned at once",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "max_call_ms": 1000
+  },
+  {
+   "id": "A07",
+   "method": "POST",
+   "status": 429,
+   "retry_after": "99999999999999999999999",
+   "kind": "beyond_budget",
+   "wait": "none: the 429 is returned at once",
+   "retry": false,
+   "attempts_out": 1,
+   "mock_requests": 1,
+   "max_call_ms": 1000
+  },
+  {
+   "id": "A08",
+   "method": "POST",
+   "status": 429,
+   "retry_after": "0",
+   "kind": "zero",
+   "wait": "0 ms, then retry",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "max_call_ms": 1000
+  },
+  {
+   "id": "A09",
+   "method": "POST",
+   "status": 429,
+   "retry_after": "abc",
+   "kind": "invalid",
+   "wait": "ignored: normal backoff, then retry",
+   "retry": true,
+   "attempts_out": 3,
+   "mock_requests": 3,
+   "max_call_ms": 1000
+  }
+ ]
+}

@@ -3,14 +3,18 @@
 # Copyright (c) 2026 Peter Kokosharov (see LICENSE)
 # AI models: claude-opus-5-5
 #
-# Gate S03 - process safety (lib-kit/STEPS.md). Skeleton from S00: it FAILS until the implementer writes the checks.
-# Print exactly "OK: <id>" per passed check; exit non-zero on any failure; no sleep waits (use
-# tests/curl/lib.sh); Python as "python3 -X dev -W error"; limits only from lib-kit/budgets.toml.
-# After the Opus ACCEPT of S03 this file is frozen (added to lib-kit/KIT.sha256).
+# Gate S03 - gateway, sha1 split, N1 guards, SIZE.md (lib-kit/STEPS.md). Kit skeleton: it FAILS until the implementer writes the checks
+# in the commit "S03: tests - ...". Rules (STEPS.md, rules for every step 2): keep this comment block;
+# source tests/lib/check.sh; one 'check <id> -- <command>' per id below that is not marked (kit) (gate.sh runs
+# those itself); then check_done. Never print an OK line yourself. No sleep waits (tests/curl/lib.sh); Python
+# as "python3 -X dev -W error"; limits only from lib-kit/budgets.toml; helpers in tests/support/.
+# After the reviewer's ACCEPT of S03 this file is frozen (listed in lib-kit/KIT.sha256).
 # Checks:
-#   S03.1: Python with `signal.signal(SIGPIPE, SIG_DFL)` writes 100x to a closed client; process alive, exit 0
-#   S03.2: `os.fork()` child calls a client and a server method -> `KernelError` code `KK_ESTATE` within 1 s (whole test under `timeout 3`)
-#   S03.3: `grep` proves no `signal(`/`sigaction` in `src/`
+#   S03.1: gateway SSE error with a real newline -> one event, one `data:` line, valid JSON
+#   S03.2: every function in `src/ws.rs` <= 60 lines (count from `fn` to its closing brace)
+#   S03.3: `docs/SIZE.md` limit column equals `budgets.toml` (script compares the numbers)
+#   S03.4: (kit) `check_rules.py --step S03` prints `RULES: OK` (N1 is active from here)
+#   S03.5: (kit) `check_audit.py --step S03`: no open high/medium row
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 echo "NOT IMPLEMENTED: tests/gates/g03.sh"

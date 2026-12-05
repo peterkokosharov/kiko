@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Peter Kokosharov (see LICENSE)
+# AI models: claude-opus-5-5
+#
+# kernel-gates: the evidence for the lib steps (rust/lib-kit/STEPS.md). KIT-OWNED (check_kit.py); only the
+# reviewer changes it, in a "KIT:" commit. On every push to rust-lib it runs, on Linux, the gate of the step named
+# in the newest commit subject ("SNN: tests|code|review fix|question ..."):
+#   SNN: tests -> the run must FAIL (tests before code);  SNN: code / review fix -> the run must PASS.
+# The reviewer cites this run (URL + commit sha) in rust/lib-kit/reviews/SNN-ACCEPT.md and checks on the run
+# page that the workflow file is .github/workflows/kernel-gates.yml at that sha. Logs written by the implementer
+# (rust/run/) are never evidence. Linux only; macOS/BSD rows live in kernel.yml (S12).
+name: kernel-gates
+
+on:
+  push:
+    branches: [rust-lib]
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tools (system libcurl, Rust stable with clippy and rustfmt)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libcurl4-openssl-dev curl binutils python3
+          rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+          rustup default stable
+          python3 --version
+          cargo --version
+
+      - name: Gate of the step in the newest commit subject
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          git checkout -B rust-lib "$GITHUB_SHA"
+          subject="$(git log -1 --format=%s)"
+          step="$(printf '%s\n' "$subject" | sed -n 's/^\(S[0-9][0-9]\): .*/\1/p')"
+          echo "commit $GITHUB_SHA: $subject" | tee -a "$GITHUB_STEP_SUMMARY"
+          case "$subject" in
+            KIT:*)
+              echo "kit commit: kit check only" | tee -a "$GITHUB_STEP_SUMMARY"
+              python3 -I lib-kit/tools/check_kit.py
+              exit 0 ;;
+          esac
+          if [ -z "$step" ]; then
+            echo "subject does not name a step (SNN: ...)" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "step $step" | tee -a "$GITHUB_STEP_SUMMARY"
+          bash lib-kit/tools/gate.sh "$step"
+
+      - name: Keep the gate log of this run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-log-${{ github.sha }}
+          path: rust/run/
+          if-no-files-found: warn

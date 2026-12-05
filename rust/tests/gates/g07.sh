@@ -3,13 +3,18 @@
 # Copyright (c) 2026 Peter Kokosharov (see LICENSE)
 # AI models: claude-opus-5-5
 #
-# Gate S07 - kikolib server side (lib-kit/STEPS.md). Skeleton from S00: it FAILS until the implementer writes the checks.
-# Print exactly "OK: <id>" per passed check; exit non-zero on any failure; no sleep waits (use
-# tests/curl/lib.sh); Python as "python3 -X dev -W error"; limits only from lib-kit/budgets.toml.
-# After the Opus ACCEPT of S07 this file is frozen (added to lib-kit/KIT.sha256).
+# Gate S07 - portable code (lib-kit/STEPS.md). Kit skeleton: it FAILS until the implementer writes the checks
+# in the commit "S07: tests - ...". Rules (STEPS.md, rules for every step 2): keep this comment block;
+# source tests/lib/check.sh; one 'check <id> -- <command>' per id below that is not marked (kit) (gate.sh runs
+# those itself); then check_done. Never print an OK line yourself. No sleep waits (tests/curl/lib.sh); Python
+# as "python3 -X dev -W error"; limits only from lib-kit/budgets.toml; helpers in tests/support/.
+# After the reviewer's ACCEPT of S07 this file is frozen (listed in lib-kit/KIT.sha256).
 # Checks:
-#   S07.1: `test_kikolib_server*`, `test_kikolib_websocket` GREEN on both impls
-#   S07.2: `curl` 413 / 411 / 503 / keep-alive through the kikolib API: output equal on both impls
+#   S07.1: default build links system `libcurl.so.4`; `bundled-curl` build has no `libcurl` NEEDED
+#   S07.2: `bundled-curl` `.so` fetches `https://127.0.0.1:<port>` from a stdlib `ssl` mock serving
+#       `tests/golden/tls/server.pem` with `SSL_CERT_FILE=tests/golden/tls/test-ca.pem`; without it -> `KK_ETLS`
+#   S07.3: `.so` sizes within `[lib]` budgets (both builds)
+#   S07.4: `grep -c /proc src` = 0
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 echo "NOT IMPLEMENTED: tests/gates/g07.sh"

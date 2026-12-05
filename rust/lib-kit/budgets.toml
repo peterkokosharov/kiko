@@ -8,34 +8,34 @@
 #
 # Each entry: target (what we aim for), red (the gate fails beyond it), better = "lower" or "higher",
 # how = how it is measured, step = the gate that enforces it. Units are in the key name.
-# Entries with "base_" are relative to docs/rust/REXLIB-BASELINE.md (S11): value = baseline + delta, or
+# Entries with "base_" are relative to docs/rust/REXLIB-BASELINE.md (S13): value = baseline + delta, or
 # value = baseline * ratio for "_ratio" keys.
 
 [lib]
-so_system_curl_bytes = { target = 1_000_000, red = 1_500_000, better = "lower", how = "stat -c %s of the stripped release .so, system libcurl, x86_64", step = "S01" }
-so_bundled_curl_bytes = { target = 3_500_000, red = 5_000_000, better = "lower", how = "stat of the .so built with --features bundled-curl", step = "S05" }
-load_ms = { target = 10, red = 25, better = "lower", how = "median of 20 cold 'python3 -c import kikokernel; kikokernel.load()' (dlopen + ABI check)", step = "S09" }
+so_system_curl_bytes = { target = 1_000_000, red = 1_500_000, better = "lower", how = "stat -c %s of the stripped release .so, system libcurl, x86_64", step = "S03" }
+so_bundled_curl_bytes = { target = 3_500_000, red = 5_000_000, better = "lower", how = "stat of the .so built with --features bundled-curl", step = "S07" }
+load_ms = { target = 10, red = 25, better = "lower", how = "median of 20 cold 'python3 -c import kikokernel; kikokernel.load()' (dlopen + ABI check)", step = "S11" }
 
 [b]   # kiko-lite on kikolib with impl kernel (phase B)
-idle_rss_kb = { target = 35_840, red = 40_960, better = "lower", how = "/proc/<pid>/status VmRSS, 2 s after ready, no request yet", step = "S09" }
-idle_kernel_threads = { target = 4, red = 6, better = "lower", how = "count of /proc/<pid>/task minus threading.active_count() in the same process", step = "S09" }
-streams20_rss_kb = { target = 61_440, red = 71_680, better = "lower", how = "VmRSS while 20 concurrent streams run against the mock", step = "S09" }
-soak_rss_growth_kb = { target = 2_048, red = 4_096, better = "lower", how = "VmRSS after request 1000 minus after request 100, 1000 streams", step = "S09" }
-soak_extra_fds = { target = 0, red = 2, better = "lower", how = "/proc/<pid>/fd count after soak minus idle count", step = "S09" }
-overhead_ms = { target = 5, red = 10, better = "lower", how = "curl -w %{time_total} median of 200 non-stream calls via gateway minus direct to mock, loopback", step = "S09" }
+idle_rss_kb = { target = 35_840, red = 40_960, better = "lower", how = "/proc/<pid>/status VmRSS, 2 s after ready, no request yet", step = "S11" }
+idle_kernel_threads = { target = 4, red = 6, better = "lower", how = "count of /proc/<pid>/task minus threading.active_count() in the same process", step = "S11" }
+streams20_rss_kb = { target = 61_440, red = 71_680, better = "lower", how = "VmRSS while 20 concurrent streams run against the mock", step = "S11" }
+soak_rss_growth_kb = { target = 2_048, red = 4_096, better = "lower", how = "VmRSS after request 1000 minus after request 100, 1000 streams", step = "S11" }
+soak_extra_fds = { target = 0, red = 2, better = "lower", how = "/proc/<pid>/fd count after soak minus idle count", step = "S11" }
+overhead_ms = { target = 5, red = 10, better = "lower", how = "curl -w %{time_total} median of 200 non-stream calls via gateway minus direct to mock, loopback", step = "S11" }
 
 [a]   # rexlib / lib-rex with the kernel installed (phase A)
-import_delta_ms = { target = 5, red = 15, better = "lower", how = "python3 -X importtime -c 'import rexlib' cumulative us / 1000, minus baseline", step = "S18" }
-runtime_idle_rss_delta_kb = { target = 4_096, red = 6_144, better = "lower", how = "lib-rex Runtime idle VmRSS minus baseline", step = "S18" }
-cpu_per_1000_chunks_ratio = { target = 0.5, red = 0.8, better = "lower", how = "resource.getrusage user+sys for a 1000-chunk stream, kernel / baseline; above red the SSE/HTTP port is DROPPED", step = "S11" }
-fs_speedup_x = { target = 3.0, red = 2.0, better = "higher", how = "grep+glob on the generated 50,000-file tree, fallback time / kernel time; below red S16 is DROPPED", step = "S11" }
-soak_rss_growth_kb = { target = 2_048, red = 4_096, better = "lower", how = "1000 streamed turns, VmRSS after 1000 minus after 100", step = "S18" }
+import_delta_ms = { target = 5, red = 15, better = "lower", how = "python3 -X importtime -c 'import rexlib' cumulative us / 1000, minus baseline", step = "S20" }
+runtime_idle_rss_delta_kb = { target = 4_096, red = 6_144, better = "lower", how = "lib-rex Runtime idle VmRSS minus baseline", step = "S20" }
+cpu_per_1000_chunks_ratio = { target = 0.5, red = 0.8, better = "lower", how = "resource.getrusage user+sys for a 1000-chunk stream, kernel / baseline; above red the SSE/HTTP port is DROPPED", step = "S13" }
+fs_speedup_x = { target = 3.0, red = 2.0, better = "higher", how = "grep+glob on the generated 50,000-file tree, fallback time / kernel time; below red S18 is DROPPED", step = "S13" }
+soak_rss_growth_kb = { target = 2_048, red = 4_096, better = "lower", how = "1000 streamed turns, VmRSS after 1000 minus after 100", step = "S20" }
 
-[bench]   # stability of measurements (S11, S18)
-max_spread_pct = { target = 10, red = 20, better = "lower", how = "two runs of each BENCH line: |a-b| / min(a,b) * 100", step = "S11" }
+[bench]   # stability of measurements (S13, S20)
+max_spread_pct = { target = 10, red = 20, better = "lower", how = "two runs of each BENCH line: |a-b| / min(a,b) * 100", step = "S13" }
 
 [runs]
-flake_repeats = 3          # final gates (S09, S18, S20) run every curl/gate script this many times (N13)
+flake_repeats = 3          # final gates (S11, S20, S22) run every curl/gate script this many times (N13)
 soak_requests = 1000
 concurrent_streams = 20
 overhead_samples = 200
@@ -43,7 +43,7 @@ load_samples = 20
 
 [skips]
 # Allowed "SKIPPED:" lines per step (N15). Exact text after "SKIPPED: ". Empty = no skip allowed.
-# Only Opus adds entries, in a "KIT:" commit, after a question file asked for it.
+# Only the reviewer adds entries, in a "KIT:" commit, after a question file asked for it.
 S01 = []
 S02 = []
 S03 = []
@@ -64,3 +64,5 @@ S17 = []
 S18 = []
 S19 = []
 S20 = []
+S21 = []
+S22 = []
