@@ -109,12 +109,22 @@ fn sleep_with_pings(ms: u64, ping_interval_ms: u64, ping_to: *mut KkReqHandle) -
     true
 }
 
+/// Upper bound for a Retry-After value (about 115 days); anything larger is clamped, then the call budget decides.
+const MAX_RETRY_AFTER_SECS: f64 = 1.0e7;
+
+/// True when waiting `delay_ms` more would pass the call budget (overflow-safe).
+fn over_budget(start: std::time::Instant, delay_ms: u64, budget_ms: u32) -> bool {
+    let elapsed = start.elapsed().as_millis() as u64;
+    elapsed >= budget_ms as u64 || elapsed.saturating_add(delay_ms) > budget_ms as u64
+}
+
 fn resp_retry_delay_ms(resp: &crate::client::Response, pol: &crate::retry::Policy, attempt: u32) -> u64 {
     let mut delay_ms = crate::retry::backoff_delay_ms(pol, attempt);
     if let Some((_, v)) = (0..resp.header_count()).filter_map(|i| resp.header(i)).find(|(k, _)| k.eq_ignore_ascii_case("retry-after")) {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
         if let Some(secs) = crate::retry::parse_retry_after(v, now) {
-            if secs > 0.0 { delay_ms = std::cmp::max(delay_ms, (secs * 1000.0) as u64); }
+            // clamp first: a hostile value like 1e300 must not overflow later arithmetic
+            if secs > 0.0 { delay_ms = std::cmp::max(delay_ms, (secs.min(MAX_RETRY_AFTER_SECS) * 1000.0) as u64); }
         }
     }
     delay_ms
@@ -153,12 +163,11 @@ pub unsafe extern "C" fn kk_http_send(
             match (*c).inner.send(request) {
                 Ok(mut resp) => {
                     let status = resp.status();
-                    let retryable = pol.retry_on.iter().any(|s| *s == status);
+                    let retryable = pol.retry_on.contains(&status);
                     let has_more = attempt + 1 < pol.attempts;
                     if retryable && has_more {
                         let delay_ms = resp_retry_delay_ms(&resp, &pol, attempt);
-                        let elapsed = start.elapsed().as_millis() as u64;
-                        if elapsed >= pol.budget_ms as u64 || elapsed + delay_ms > pol.budget_ms as u64 {
+                        if over_budget(start, delay_ms, pol.budget_ms) {
                             if !attempts_out.is_null() { *attempts_out = used; }
                             *out = make_resp(resp); return KK_OK;
                         }
@@ -175,8 +184,7 @@ pub unsafe extern "C" fn kk_http_send(
                     let retryable = matches!(code, -6..=-3) && attempt + 1 < pol.attempts;
                     if !retryable { break; }
                     let delay_ms = crate::retry::backoff_delay_ms(&pol, attempt);
-                    let elapsed = start.elapsed().as_millis() as u64;
-                    if elapsed >= pol.budget_ms as u64 || elapsed + delay_ms > pol.budget_ms as u64 { break; }
+                    if over_budget(start, delay_ms, pol.budget_ms) { break; }
                     if !sleep_with_pings(delay_ms, pol.ping_interval_ms as u64, ping_to) { set_last_error("client closed during retry wait"); if !attempts_out.is_null() { *attempts_out = used; } return KK_ECLOSED; }
                 }
             }
