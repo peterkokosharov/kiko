@@ -6,6 +6,9 @@
 # The gate for one lib step (lib-kit/STEPS.md). KIT-OWNED; the implementer never edits it.
 # Usage (from anywhere, on branch rust-lib only):  bash lib-kit/tools/gate.sh S01          one step
 #                                                 bash lib-kit/tools/gate.sh S11 --all    plus every earlier gate
+#                                                 bash lib-kit/tools/gate.sh S01 --expect-red   a "SNN: tests" commit:
+#     exit 0 only if the gate is RED and every RED is a failing step check whose named tests failed on assertions
+#     (or a named cargo test target that does not compile yet) or the base gate; any other RED or a GREEN = exit 1
 #   CI (trusted copy of the kit at KIT_BASE, checking the pushed tree):
 #                                                 bash $KIT/rust/lib-kit/tools/gate.sh S01 --repo $TREE --kit-base $SHA
 # KIT = rust/ of the kit copy this file belongs to (its STEPS.md, budgets.toml, KIT.sha256, tools, pytest.ini,
@@ -33,7 +36,10 @@
 # changes nothing in that run. PATH is frozen first thing (freeze_path): system dirs first, the Rust toolchain last,
 # so a python3/git/sha256sum dropped into a writable dir that came early in PATH is never run.
 
-red() { echo "RED: $*" | tee -a "$LOG"; rc=1; }
+red() { echo "RED: $*" | tee -a "$LOG"; rc=1; hard=1; }
+# red_test: a RED that a "SNN: tests" commit may have (--expect-red): failing step checks, the base gate (new Rust
+# tests may not compile before their code exists). Every other RED (kit, rules, digest, grammar, skips) is hard.
+red_test() { echo "RED: $*" | tee -a "$LOG"; rc=1; }
 section() { echo "== $*" | tee -a "$LOG"; }
 
 # verdict DESC CMD...: run a kit checker, show and log its output, RED if it exits non-zero. The exit code is the
@@ -70,6 +76,18 @@ same_digest() {
 
 finish() {
   same_digest "at the end" || true
+  if [ -n "$EXPECT_RED" ]; then
+    # a "SNN: tests" commit: the gate must be RED, and only because the step's named tests failed on assertions
+    # (or a named cargo test target did not compile): 2026-12-05 red-team, a RED from an ImportError proves nothing
+    if [ "$rc" = 0 ]; then echo "GATE: GREEN (a tests commit must be RED)" | tee -a "$LOG"; rc=1; return; fi
+    if [ "$hard" = 0 ] && [ "$nred" -gt 0 ]; then
+      echo "GATE: RED as expected ($nred check(s) failed on assertions/build, nothing else RED)" | tee -a "$LOG"
+      rc=0; return
+    fi
+    echo "GATE: RED, but not only from failing assertions of the named tests (see RED lines): tests commit refused" \
+      | tee -a "$LOG"
+    rc=1; return
+  fi
   if [ "$rc" = 0 ]; then echo "GATE: GREEN" | tee -a "$LOG"; else echo "GATE: RED" | tee -a "$LOG"; fi
 }
 
@@ -107,7 +125,7 @@ kit_check() {
 
 # step_gate SNN: kit checks + the frozen gNN.sh text; every id of STEPS.md needs its (token-signed) OK line.
 step_gate() {
-  local s="$1" g out id kits want text declared ndecl nok=0 kitok=" "
+  local s="$1" g out id kits want text declared ndecl nok=0 nr=0 kitok=" "
   g="tests/gates/g${s#S}.sh"; out="run/g${s#S}.out"; : > "$out"
   text="${GTEXT[$s]}"; want="${WANT[$s]}"; kits=" ${KITS[$s]} "
   [ -n "$text" ] || { red "$g missing"; return 0; }
@@ -117,7 +135,7 @@ step_gate() {
   done
   # the gate's own `source tests/lib/check.sh` line (G1: exactly that line) uses KIT's check.sh, not TREE's
   bash -c "${text//$'\n'source tests\/lib\/check.sh$'\n'/$'\n'source \"\$KIKO_KIT_DIR/tests/lib/check.sh\"$'\n'}" \
-    "$g" 3<<< "$NONCE" >> "$out" 2>&1 || red "$g failed (see $out)"
+    "$g" 3<<< "$NONCE" >> "$out" 2>&1 || red_test "$g failed (see $out)"
   cat "$out" >> "$LOG"
   same_digest "after $g" || return 1
   if grep -q 'NOT IMPLEMENTED' "$out"; then red "$g is not implemented yet"; fi
@@ -128,14 +146,22 @@ step_gate() {
       *" $id "*) case "$kitok" in *" $id "*) ;; *) red "$s: kit check $id failed" ;; esac; continue ;;
     esac
     grep -qx "$id" <<< "$declared" || { red "$g has no line 'check $id -- <command>'"; continue; }
-    if grep -qx "OK: $id $(token "$id")" "$out"; then nok=$((nok + 1)); else red "$s: no 'OK: $id' from check.sh"; fi
+    if grep -qx "OK: $id $(token "$id")" "$out"; then nok=$((nok + 1)); continue; fi
+    if grep -qxE "RED-KIND: $id (assert|build) ($(token "KIND:$id:assert")|$(token "KIND:$id:build"))" "$out"; then
+      red_test "$s: $id failed (named tests failed on assertions/build)"; nred=$((nred + 1)); nr=$((nr + 1))
+    else
+      red "$s: no 'OK: $id' from check.sh, and its failure is not an assertion failure of the named tests"
+    fi
   done
   for id in $declared; do
     case " $want " in *" $id "*) case "$kits" in *" $id "*) red "$g checks kit id $id itself" ;; esac ;;
                       *) red "$g checks $id, which is not a check id of $s in STEPS.md" ;; esac
   done
-  [ "$nok" = "$ndecl" ] || red "$g: $ndecl check lines but $nok token-signed OK lines (a check did not run or failed)"
-  grep -qx "CHECKS: DONE $(token DONE)" "$out" || red "$g: check_done did not run to its end"
+  [ "$nok" = "$ndecl" ] || red_test "$g: $ndecl check lines but $nok token-signed OK lines (a check did not run or failed)"
+  if ! grep -qx "CHECKS: DONE $(token DONE)" "$out"; then
+    if grep -qx "CHECKS: FAILED" "$out" && [ "$((nok + nr))" = "$ndecl" ]; then red_test "$g: checks failed"
+    else red "$g: check_done did not run to its end"; fi
+  fi
   verdict "skip markers in $out" python3 -I "$KIT/lib-kit/tools/check_rules.py" --out-markers "$out" || true
   check_skips "$s" "$out"
   return 0
@@ -151,12 +177,13 @@ check_skips() {
 
 # parse_args ARGS: STEP, ALL, REPO_ARG, KIT_BASE_ARG (exit 2 on anything else).
 parse_args() {
-  STEP="${1:-}"; ALL=""; REPO_ARG=""; KIT_BASE_ARG=""
+  STEP="${1:-}"; ALL=""; REPO_ARG=""; KIT_BASE_ARG=""; EXPECT_RED=""
   [[ "$STEP" =~ ^S[0-9][0-9]$ ]] || return 2
   shift
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --all) ALL=--all; shift ;;
+      --expect-red) EXPECT_RED=1; shift ;;
       --repo) [ "$#" -ge 2 ] || return 2; REPO_ARG="$2"; shift 2 ;;
       --kit-base) [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || return 2; KIT_BASE_ARG="$2"; shift 2 ;;
       *) return 2 ;;
@@ -194,7 +221,7 @@ main() {
   freeze_path
   set -uo pipefail
   local branch i kit_args=()
-  parse_args "$@" || { echo "usage: gate.sh SNN [--all] [--repo PATH] [--kit-base SHA]"; return 2; }
+  parse_args "$@" || { echo "usage: gate.sh SNN [--all] [--expect-red] [--repo PATH] [--kit-base SHA]"; return 2; }
   N=$((10#${STEP#S}))
   KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
   if [ -n "$REPO_ARG" ]; then ROOT="$(cd "$REPO_ARG/rust" && pwd)" || return 2; else ROOT="$KIT"; fi
@@ -203,7 +230,7 @@ main() {
   export KIKO_TREE KIKO_KIT_DIR="$KIT"
   mkdir -p run
   LOG="run/gate-$STEP.log"; : > "$LOG"
-  rc=0
+  rc=0; hard=0; nred=0
 
   section "0 branch"
   branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
@@ -223,11 +250,11 @@ main() {
   fi
 
   section "2 kernel base gate (container/convict-gate S14)"
-  bash "$KIT/container/convict-gate" S14 > run/base.out 2>&1 || red "base gate: see run/base.out (grep RED:)"
+  bash "$KIT/container/convict-gate" S14 > run/base.out 2>&1 || red_test "base gate: see run/base.out (grep RED:)"
   cat run/base.out >> "$LOG"; grep -E '^RED:' run/base.out | head -n 20 || true
   same_digest "after the base gate" || { finish; return 1; }
-  verdict "base gate pass counts below tests/golden/baseline-counts.json" \
-    python3 -I "$KIT/lib-kit/tools/check_rules.py" --counts run/base.out || true
+  python3 -I "$KIT/lib-kit/tools/check_rules.py" --counts run/base.out 2>&1 | tee -a "$LOG"
+  [ "${PIPESTATUS[0]}" = 0 ] || red_test "base gate pass counts below tests/golden/baseline-counts.json"
 
   section "3 RULES-N"
   verdict "rules (grep '^RED' run/gate-$STEP.log)" python3 -I "$KIT/lib-kit/tools/check_rules.py" --step "$STEP" \

@@ -26,18 +26,24 @@ steps R01-R09; it uses this kernel only through its C ABI and the `kikokernel` w
    `set -euo pipefail`, `cd "$(git rev-parse --show-toplevel)/rust"`, `source tests/lib/check.sh`, one line
    `check SNN.k -- <command>` per check id `[SNN.k]` below that is not marked "(kit)", then `check_done`; nothing
    else (no echo, printf, variables, quotes, pipes, functions). A command is only `python3 -X dev -W error FILE.py...`
-   (FILE = `tests/**/test_*.py`, a unittest file), `python3 -X dev -W error -m pytest -q FILE...` (FILE =
-   `tests/**/test_*.py` or `../gateway/tests/**/test_*.py`), `cargo test` with allowed arguments, or `bash` of a
-   reviewer script listed in `lib-kit/KIT.sha256` (RULES-N.md G1), e.g.
+   (FILE = `tests/py/test_gNN_*.py`, a unittest file), `python3 -X dev -W error -m pytest -q FILE...` (FILE =
+   `tests/py/test_gNN_*.py` or `../gateway/tests/kiko/test_gNN_*.py`), `cargo test [--release --locked --offline
+   -q] --test gNN_NAME` (`tests/gNN_NAME.rs`), or `bash tests/gates/gNN.sh` once frozen (RULES-N.md G1); NN is
+   always the check's own step: a check runs only that step's own test files (HANDOFF.md 2.3), e.g.
    `check S01.1 -- python3 -X dev -W error tests/py/test_g01_ws.py`; a check that passes no test is RED. Only `check` prints OK lines, signed with a per-run token that only `gate.sh` knows. Ids marked
    "(kit)" are run by `gate.sh` itself. `gNN.sh` is written in `SNN: tests` and changed later only in
    `SNN: review fix` commits (never in `SNN: code`, never in a commit of another step).
 3. **Evidence is CI, not your logs.** Every push to `rust-lib` runs `.github/workflows/kernel-gates.yml` (kit):
-   the gate of the step named in the newest commit subject, from the trusted KIT_BASE copy of the kit (the newest
-   `kiko-kit-*` tag), on Linux. Your `run/` logs are for you; the reviewer
+   for EVERY new commit of the push the gate of the step named in its subject, from the trusted KIT_BASE copy of
+   the kit (the newest `kiko-kit-*` tag on that commit's history), on Linux. A tests commit must be RED only
+   because its named tests fail on assertions (an ImportError, a SyntaxError or a missing symbol is not such a
+   RED: write the test so it asserts, e.g. `self.assertTrue(hasattr(lib, "kk_x"))` first). Your `run/` logs are for you; the reviewer
    never trusts them. Never write "verified", "passed" or "GREEN" anywhere unless the gate printed it in that run.
 4. Python tests run as `python3 -X dev -W error` (N12), judged from the JUnit XML the kit writes; no `pytest_*`
-   name, star import, `sitecustomize.py`, `.pth` or pytest config in any file you add or change (G2). Budgets only from `lib-kit/budgets.toml` (stdlib `tomllib`),
+   name, star import, `sitecustomize.py`, `.pth` or pytest config in any file you add or change (G2); no runtime
+   tricks in test code (G3: `os._exit`, `sys.exit` outside the `__main__` block, `pytest.exit`, `globals()`,
+   `exec`, `sys.modules`, runner patches, `sys.path.insert`, `run/` or JUnit paths); no file named like a stdlib,
+   kit or kernel module (G4). Budgets only from `lib-kit/budgets.toml` (stdlib `tomllib`),
    never a number limit in a script (N14). `SKIPPED:` lines only as `budgets.toml [skips]` allows (all empty).
    Any skip/xfail/ignore marker in test output makes the gate RED (N18).
 5. **Your helpers** (mock routes, proxies, golden generators, small scripts) go to `tests/support/`.

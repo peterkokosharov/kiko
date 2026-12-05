@@ -6,40 +6,50 @@
 # The only way a step gate (tests/gates/gNN.sh) may print "OK: <id>". KIT-OWNED; the implementer never edits it.
 # What and why: an implementer once printed "verified" for checks that did not run, and a red-team of the sibling
 # rex kit made checks green with commands that test nothing (`pytest --co`, `bash -n`, `git diff --quiet`,
-# `cargo test --no-run`, a script that exits 0) or with a pytest hook that forced exit 0. So a check command is one
-# of a few fixed SHAPES (whitelist, below), this file runs it with the kit's own options, a Python run is judged from
-# a JUnit XML file this file chooses (plus the exit code), a cargo run from its "test result:" lines (plus the exit
-# code), and a check that ran no passing test is RED. check_rules.py (rule G1) applies the same whitelist statically.
+# `cargo test --no-run`, a script that exits 0) or with a pytest hook that forced exit 0. A red-team of THIS kit
+# (2026-12-05) then made checks green with `bash tests/lib/check.sh` (a kit script that runs no test), with a test
+# that wrote its own JUnit file and left with os._exit(0), and with a test that patched the in-process runner.
+# So a check command is one of a few fixed SHAPES (whitelist), BOUND to the check's own step, validated by the kit's
+# check_rules.py (`--check-cmd`, the same code as the static rule G1); this file runs it with the kit's own options;
+# a Python run is judged from a JUnit XML file with a fresh random name this file chooses (plus the exit code), a
+# cargo run from its "test result:" lines (plus the exit code), and a check that ran no passing test is RED.
 # Usage in gNN.sh (exact lines, G1 grammar; see lib-kit/RULES-N.md G1):
 #   set -euo pipefail
 #   cd "$(git rev-parse --show-toplevel)/rust"
 #   source tests/lib/check.sh
 #   check S01.4 -- python3 -X dev -W error tests/py/test_g01_events.py   # "OK: S01.4 <token>" only if it passed
 #   check_done                                          # last line: exits 1 if any check failed
-# Allowed shapes (nothing else; no other option, no wrapper, no env, no absolute binary path):
-#   python3 -X dev -W error FILE.py [FILE.py ...]   FILE = an existing tests/**/test_*.py (ASCII, no . or .. parts),
-#       a stdlib unittest file. Run as: $PY -X dev -W error -I lib-kit/tools/run_unittest.py
-#       --junitxml run/junit-<id>.xml FILES (never as a script: its own exit code is not trusted).
-#   python3 -X dev -W error -m pytest -q FILE[::NAME] [...]   FILE = an existing tests/**/test_*.py or
-#       ../gateway/tests/**/test_*.py. Run as: $PY -X dev -W error -I -m pytest -q -p no:cacheprovider
-#       -c <kit>/lib-kit/pytest.ini --rootdir .. --junitxml=run/junit-<id>.xml FILES, with
-#       PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 and no PYTEST_ADDOPTS/PYTEST_PLUGINS.
-#     Both Python shapes need, in the XML (lib-kit/tools/check_junit.py): >= 1 passed test case, no failure, error
-#     or skip; and exit 0.
-#   cargo test [ARGS]   ARGS only from: --release --locked --offline -q --quiet --lib --test NAME. Needs >= 1 passed,
-#       0 failed, 0 ignored, 0 filtered out in its "test result:" lines, and exit 0 (a test binary prints those lines
-#       itself: known limit, lib-kit/HANDOFF.md section 8).
-#   bash KITSCRIPT [ARGS]   KITSCRIPT = a reviewer file listed in lib-kit/KIT.sha256 of the kit copy running this
-#       file, with that sha256 now (e.g. bash lib-kit/tools/gate.sh S10 --all). Needs exit 0.
+# Allowed shapes for a check id SNN.k (nothing else; no other option, no wrapper, no env, no absolute binary path;
+# every file belongs to step SNN, lib-kit/HANDOFF.md section 2.3):
+#   python3 -X dev -W error FILE.py [...]   FILE = an existing tests/py/test_gNN_*.py, a stdlib unittest file. Run as
+#       $PY -X dev -W error -I lib-kit/tools/run_unittest.py --junitxml run/junit-<id>-<rand>.xml FILES (a parent that
+#       runs the tests in a child process and writes the XML itself; never as a script). check_junit.py gets the
+#       sha256 the parent printed on its last line and the named files: every test case must come from them.
+#   python3 -X dev -W error -m pytest -q FILE[::NAME] [...]   FILE = an existing tests/py/test_gNN_*.py or
+#       ../gateway/tests/kiko/test_gNN_*.py. First `pytest --co -q` lists the node ids (run/collect-<id>.txt), then
+#       the run: $PY -X dev -W error -I -m pytest -q -p no:cacheprovider --import-mode=append -c <kit>/lib-kit/
+#       pytest.ini --rootdir .. --junitxml=run/junit-<id>-<rand>.xml FILES, with PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+#       and no PYTEST_ADDOPTS/PYTEST_PLUGINS; the XML must hold exactly the collected test cases.
+#     Both Python shapes need, in the XML (lib-kit/tools/check_junit.py): written by this run (not older than a stamp
+#     made before it), real test names, >= 1 passed test case, no failure, error or skip; and exit 0.
+#   cargo test [ARGS] --test gNN_NAME [...]   ARGS only from: --release --locked --offline -q --quiet; at least one
+#       --test gNN_NAME with an existing tests/gNN_NAME.rs. Needs >= 1 passed, 0 failed, 0 ignored, 0 filtered out
+#       in its "test result:" lines, and exit 0 (a test binary prints those lines itself: known limit,
+#       lib-kit/HANDOFF.md section 8).
+#   bash tests/gates/gNN.sh   no arguments; only once the reviewer froze it (listed in lib-kit/KIT.sha256 with that
+#       sha256 now). Kit library scripts (tests/lib/*.sh, tests/curl/lib.sh, lib-kit/**) are never check commands.
 # The binary that runs is resolved (readlink -f) and must be a python / cargo (or rustup) / bash binary. $PY is
 # $KIKO_PY if set, else python3 from PATH (gate.sh freezes PATH: system dirs first).
 # Token: gate.sh hands a random nonce on file descriptor 3; this file reads it once and closes fd 3, so no test
 # command can see it. Each OK line carries sha256("<nonce>:<id>")[:16]; gate.sh accepts only OK lines with the
 # right token, so a test that appends "OK: S01.2" to the gate output proves nothing. Run by hand (no fd 3) the
 # token is "manual" and gate.sh would not accept it.
-# A failed check prints "FAIL: <id> (...)" and the command's last 20 output lines, and the gate goes on to the
-# next check (so one run shows every failure); check_done then exits 1. The command's own output is indented with
-# "  | ", so no line it prints can look like an OK line. Commands run with stdin from /dev/null.
+# A failed check prints "FAIL: <id> (...)", the command's last 20 output lines, and "RED-KIND: <id> <kind> <token>"
+# (kind: assert = the named tests ran and failed on assertions; build = a named cargo test target did not compile;
+# other = anything else); `gate.sh --expect-red` (a "SNN: tests" commit) accepts only assert/build. The gate goes on
+# to the next check (so one run shows every failure); check_done then exits 1. The command's own output is
+# indented with "  | ", so no line it prints can look like an OK or RED-KIND line. Commands run with stdin from
+# /dev/null.
 _check_failed=0
 _check_seen=" "
 _check_nonce=""
@@ -79,118 +89,77 @@ _check_py() {
   esac
 }
 
-# _check_listed FILE: exit 0 if rust/FILE is listed in the running kit's lib-kit/KIT.sha256 with its current sha256.
-_check_listed() {
-  local f="$1" want have
-  want="$(awk -v n="rust/$f" '$2 == n {print $1}' "$_check_kit/lib-kit/KIT.sha256" 2> /dev/null)"
-  [ -n "$want" ] && [ -f "$f" ] || return 1
-  have="$(tr -d '\r' < "$f" | sha256sum | cut -c1-64)"
-  [ "$have" = "$want" ]
-}
+_check_rand() { od -An -N8 -tx1 /dev/urandom | tr -d ' \n'; }
 
-# _check_test_file WORD KIND: '' if WORD names an allowed test file (KIND unittest|pytest), else the reason.
-_check_test_file() {
-  local w="$1" f="${1%%::*}" rest
-  if [ "$2" = unittest ]; then
-    [[ "$w" =~ ^[A-Za-z0-9_./-]+\.py$ ]] || { echo "'$w' is not FILE.py (ASCII; no ::NAME for unittest)"; return; }
-  else
-    [[ "$w" =~ ^[A-Za-z0-9_./-]+\.py(::[A-Za-z0-9_]+)?$ ]] || { echo "'$w' is not FILE.py[::NAME] (ASCII)"; return; }
-  fi
-  rest="$f"
-  if [ "$2" = pytest ]; then case "$f" in ../gateway/tests/*) rest="${f#../}" ;; esac; fi
-  case "/$rest/" in */../*|*/./*) echo "'$w': no . or .. path parts"; return ;; esac
-  if [ "$2" = unittest ]; then
-    [[ "$f" =~ ^tests/([A-Za-z0-9_.-]+/)*test_[A-Za-z0-9_]+\.py$ ]] \
-      || { echo "'$f' is not a tests/**/test_*.py file"; return; }
-  else
-    [[ "$f" =~ ^(tests|\.\./gateway/tests)/([A-Za-z0-9_.-]+/)*test_[A-Za-z0-9_]+\.py$ ]] \
-      || { echo "'$f' is not a tests/**/test_*.py or ../gateway/tests/**/test_*.py file"; return; }
-  fi
-  [ -f "$f" ] || echo "'$f' does not exist"
-}
-
-# _check_bash_script WORD: exit 0 if WORD is a plain relative .sh path (no . or .. parts) listed in the kit.
-_check_bash_script() {
-  [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_./-]*\.sh$ ]] || return 1
-  case "/$1/" in */../*|*/./*) return 1 ;; esac
-  _check_listed "$1"
-}
-
-# _check_shape CMD...: print the kind (unittest|pytest|cargo|kit) and return 0, or print the reason and return 1.
+# _check_shape ID CMD...: print the kind (unittest|pytest|cargo|gate) and return 0, or print the reason and return 1.
+# One implementation for run time and the static rule G1: the kit's check_rules.py (whitelist + step binding).
 _check_shape() {
-  local a why prev="" kind
-  case "$1" in
-    python3)
-      [ "${2:-}" = "-X" ] && [ "${3:-}" = "dev" ] && [ "${4:-}" = "-W" ] && [ "${5:-}" = "error" ] \
-        || { echo "python3: only 'python3 -X dev -W error FILE.py...' or '... -m pytest -q FILE...'"; return 1; }
-      shift 5
-      kind=unittest
-      if [ "${1:-}" = "-m" ]; then
-        [ "${2:-}" = pytest ] && [ "${3:-}" = "-q" ] \
-          || { echo "python3 -m: only '-m pytest -q FILE...' (no other module, no other option)"; return 1; }
-        shift 3; kind=pytest
-      fi
-      [ "$#" -ge 1 ] || { echo "python3: no test file"; return 1; }
-      for a in "$@"; do why="$(_check_test_file "$a" "$kind")"; [ -z "$why" ] || { echo "$why"; return 1; }; done
-      echo "$kind" ;;
-    cargo)
-      [ "${2:-}" = test ] || { echo "cargo: only 'cargo test [allowed args]'"; return 1; }
-      shift 2
-      for a in "$@"; do
-        if [ "$prev" = --test ]; then
-          [[ "$a" =~ ^[a-z0-9_]+$ ]] || { echo "--test NAME: plain name"; return 1; }
-          prev=""; continue
-        fi
-        case "$a" in
-          --release|--locked|--offline|-q|--quiet|--lib) ;;
-          --test) prev="$a" ;;
-          *) echo "cargo test argument '$a' is not allowed (no filter, --no-run, --, --list, features)"; return 1 ;;
-        esac
-      done
-      [ -z "$prev" ] || { echo "$prev needs a value"; return 1; }
-      echo cargo ;;
-    bash)
-      [ "$#" -ge 2 ] && _check_bash_script "$2" \
-        || { echo "bash: only a reviewer script listed in lib-kit/KIT.sha256 (unchanged)"; return 1; }
-      shift 2
-      for a in "$@"; do [[ "$a" =~ ^[A-Za-z0-9_][A-Za-z0-9_.=-]*$|^--[a-z]+$ ]] || { echo "bash arg '$a'"; return 1; }; done
-      echo kit ;;
-    *) echo "'$1' is not an allowed check command (python3 -X dev -W error FILES, python3 -X dev -W error -m pytest"
-       echo "-q FILES, cargo test, bash KITSCRIPT)"
-       return 1 ;;
-  esac
+  local id="$1"
+  shift
+  python3 -I "$_check_kit/lib-kit/tools/check_rules.py" --check-cmd "$id" -- "$@"
 }
 
-# _check_run KIND ID OUT CMD...: run an allowed command the kit's way; exit 0 only if it passed.
+# _check_judge OUT CMD...: run a kit judge, append its output to OUT, keep its RED-KIND in _check_kind; exit = verdict.
+_check_judge() {
+  local out="$1" res jrc
+  shift
+  res="$("$@" 2>&1)"
+  jrc=$?
+  printf '%s\n' "$res" >> "$out"
+  _check_kind="$(printf '%s\n' "$res" | sed -n 's/^RED-KIND: \([a-z]*\)$/\1/p' | tail -n 1)"
+  return "$jrc"
+}
+
+# _check_run KIND ID OUT CMD...: run an allowed command the kit's way; exit 0 only if it passed. Sets _check_kind.
 _check_run() {
-  local kind="$1" id="$2" out="$3" bin junit rc
+  local kind="$1" id="$2" out="$3" bin junit stamp collect rc crc=0 sha f
+  local files=()
   shift 3
   mkdir -p run
-  junit="run/junit-$id.xml"; rm -f "$junit"
+  rm -f "run/junit-$id-"*.xml "run/junit-$id.xml"
+  junit="run/junit-$id-$(_check_rand).xml"; stamp="run/stamp-$id"; : > "$stamp"
+  _check_kind=other
   case "$kind" in
     unittest|pytest)
       bin="$(_check_py)" || { echo "no python binary (KIKO_PY or python3)" > "$out"; return 1; }
       shift 5
       if [ "$kind" = pytest ]; then
         shift 3
+        for f in "$@"; do files+=(--file "$f"); done
+        collect="run/collect-$id.txt"; rm -f "$collect"
         ( env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 "$bin" -X dev -W error -I -m pytest \
-            -q -p no:cacheprovider -c "$_check_kit/lib-kit/pytest.ini" --rootdir .. --junitxml="$junit" "$@" ) \
-          < /dev/null > "$out" 2>&1
+            --co -q -p no:cacheprovider --import-mode=append -c "$_check_kit/lib-kit/pytest.ini" --rootdir .. "$@" ) \
+          < /dev/null > "$collect" 2>&1 || crc=$?
+        ( env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 "$bin" -X dev -W error -I -m pytest \
+            -q -p no:cacheprovider --import-mode=append -c "$_check_kit/lib-kit/pytest.ini" --rootdir .. \
+            --junitxml="$junit" "$@" ) < /dev/null > "$out" 2>&1
+        rc=$?
+        [ "$crc" = 0 ] || { echo "RED: pytest --co (collection) exited $crc" >> "$out"; [ "$rc" != 0 ] || rc=1; }
+        _check_judge "$out" python3 -I "$_check_kit/lib-kit/tools/check_junit.py" "$junit" --min-passed 1 \
+          --kind pytest "${files[@]}" --collected "$collect" --fresh "$stamp" || { [ "$rc" != 0 ] || rc=1; }
+        [ "$crc" = 0 ] || _check_kind=other
       else
+        for f in "$@"; do files+=(--file "$f"); done
         ( "$bin" -X dev -W error -I "$_check_kit/lib-kit/tools/run_unittest.py" --junitxml "$junit" "$@" ) \
           < /dev/null > "$out" 2>&1
-      fi
-      rc=$?
-      python3 -I "$_check_kit/lib-kit/tools/check_junit.py" "$junit" --min-passed 1 >> "$out" 2>&1 \
-        || { [ "$rc" != 0 ] || rc=1; } ;;
+        rc=$?
+        # the parent's last line; the child's lines are relayed with "> " in front, so they cannot match
+        sha="$(tail -n 1 "$out" | sed -n 's/^RUN_UNITTEST: .* sha256=\([0-9a-f]\{64\}\)$/\1/p')"
+        [ -n "$sha" ] || { echo "RED: no RUN_UNITTEST line with the sha256 of the XML as the runner's last line" \
+          >> "$out"; sha=none; [ "$rc" != 0 ] || rc=1; }
+        _check_judge "$out" python3 -I "$_check_kit/lib-kit/tools/check_junit.py" "$junit" --min-passed 1 \
+          --kind unittest "${files[@]}" --sha256 "$sha" --fresh "$stamp" || { [ "$rc" != 0 ] || rc=1; }
+        [ "$sha" != none ] || _check_kind=other
+      fi ;;
     cargo)
       bin="$(_check_real cargo)" || { echo "cargo not found" > "$out"; return 1; }
       case "${bin##*/}" in cargo|rustup|cargo.exe|rustup.exe) ;; *) echo "cargo resolves to $bin" > "$out"; return 1 ;; esac
       shift
       ( "$bin" "$@" ) < /dev/null > "$out" 2>&1
       rc=$?
-      python3 -I "$_check_kit/lib-kit/tools/check_junit.py" --cargo "$out" >> "$out" 2>&1 || { [ "$rc" != 0 ] || rc=1; } ;;
-    kit)
+      _check_judge "$out" python3 -I "$_check_kit/lib-kit/tools/check_junit.py" --cargo "$out" \
+        || { [ "$rc" != 0 ] || rc=1; } ;;
+    gate)
       bin="$(_check_real bash)" || return 1
       case "${bin##*/}" in bash|bash.exe) ;; *) echo "bash resolves to $bin" > "$out"; return 1 ;; esac
       shift
@@ -208,7 +177,11 @@ check() {
   _check_seen="$_check_seen$id "
   shift 2
   [ "$#" -gt 0 ] || { echo "FAIL: $id: no command"; _check_failed=1; return 0; }
-  if ! kind=$(_check_shape "$@"); then echo "FAIL: $id: command not allowed: ${kind//$'\n'/ }"; _check_failed=1; return 0; fi
+  if ! kind=$(_check_shape "$id" "$@"); then
+    echo "FAIL: $id: command not allowed: ${kind//$'\n'/ }"
+    printf 'RED-KIND: %s other %s\n' "$id" "$(_check_token "KIND:$id:other")"
+    _check_failed=1; return 0
+  fi
   out="$(mktemp)"
   set +e
   _check_run "$kind" "$id" "$out" "$@"
@@ -220,6 +193,7 @@ check() {
   else
     tail -n 20 "$out" | sed 's/^/  | /'
     printf 'FAIL: %s (exit %s)\n' "$id" "$rc"
+    printf 'RED-KIND: %s %s %s\n' "$id" "${_check_kind:-other}" "$(_check_token "KIND:$id:${_check_kind:-other}")"
     _check_failed=1
   fi
   rm -f "$out"

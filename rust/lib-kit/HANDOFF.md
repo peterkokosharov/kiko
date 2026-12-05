@@ -44,23 +44,38 @@ kikolib only; the rexlib phase has its own kit in the rex repo (rexlib phase: se
    `lib-kit/reviews/SNN-REJECT.md` exists for your last step, fix that first (commit
    `SNN: review fix - <finding id> <what>`, e.g. `S03: review fix - F2 close the handle`), push.
 2. Read your step in `STEPS.md`: Network, Build, Checks `[SNN.k]`.
-3. **Commit 1 = tests.** Only files under `tests/` and `gateway/tests/`: Rust integration tests `tests/*.rs`,
-   Python tests `tests/py/test_gNN_*.py` (or the kikolib test folder the step names), helpers in `tests/support/`,
-   goldens in `tests/data/`, and `tests/gates/gNN.sh`. The gate script is exactly the G1 grammar
+3. **Commit 1 = tests.** Only files under `tests/` and `gateway/tests/`. **Naming (binding; a check may run only
+   its own step's files):** the test files of step SNN are `tests/py/test_gNN_<name>.py` (stdlib unittest, or
+   pytest), `../gateway/tests/kiko/test_gNN_<name>.py` (pytest, kikolib parity) and `tests/gNN_<name>.rs` (Rust
+   integration tests, run as `cargo test --test gNN_<name>`); `<name>` is letters, digits and `_`. Helpers go to
+   `tests/support/` (never named like a stdlib, kit or kernel module: G4), goldens to `tests/data/`, plus
+   `tests/gates/gNN.sh`. A check that needs an older suite (S06.2, S08.1, S09.1, S10.1, S11.3: other impl, Alpine,
+   repeats) runs it from a test file of its own step (e.g. `test_g08_parity.py` starts the old suite with
+   `subprocess` per impl and asserts on its result); a pre-existing or another step's test file never satisfies a
+   check line. The gate script is exactly the G1 grammar
    (`lib-kit/RULES-N.md`): keep the shebang and its comment block, keep `set -euo pipefail` and
    `cd "$(git rev-parse --show-toplevel)/rust"`, replace the `NOT IMPLEMENTED` and `exit 1` lines with
    `source tests/lib/check.sh`, one `check SNN.k -- <command>` per non-"(kit)" id, then `check_done`. Nothing
-   else in that file. A command is ONLY one of `python3 -X dev -W error FILE.py...` (FILE = `tests/**/test_*.py`,
-   a stdlib unittest file), `python3 -X dev -W error -m pytest -q FILE[::NAME]...` (FILE = `tests/**/test_*.py` or
-   `../gateway/tests/**/test_*.py`, no other option), `cargo test` with arguments from `--release --locked
-   --offline -q --quiet --lib --test NAME`, or `bash <reviewer script listed in lib-kit/KIT.sha256> [args]`
-   (`tests/lib/check.sh`, RULES-N.md G1). The kit runs the tests itself (`-I`, unittest through
-   `lib-kit/tools/run_unittest.py`, pytest with `-c lib-kit/pytest.ini`, JUnit XML in `run/`) and a check is OK only
-   if it passed at least one test and nothing failed, errored or was skipped. Shell and curl checks are therefore
+   else in that file. A command is ONLY one of `python3 -X dev -W error FILE.py...` (FILE = `tests/py/test_gNN_*.py`,
+   a stdlib unittest file), `python3 -X dev -W error -m pytest -q FILE[::NAME]...` (FILE = `tests/py/test_gNN_*.py`
+   or `../gateway/tests/kiko/test_gNN_*.py`, no other option), `cargo test [--release --locked --offline -q
+   --quiet] --test gNN_NAME...` (at least one `--test`, no `--lib`), or `bash tests/gates/gNN.sh` with no arguments
+   once the reviewer froze it (RULES-N.md G1). Kit library scripts (`tests/lib/*.sh`, `tests/curl/lib.sh`,
+   `lib-kit/**`) are never check commands. The kit runs the tests itself (`-I`, unittest through
+   `lib-kit/tools/run_unittest.py` in a child process, pytest with `-c lib-kit/pytest.ini` after a `--co` run, JUnit
+   XML with a random name in `run/`) and a check is OK only if exactly the named tests ran, at least one passed and
+   nothing failed, errored or was skipped. Test code must not end the process, patch the runner, bind names
+   dynamically or touch `run/` (G3: no `os._exit`, `sys.exit` outside the `__main__` block, `pytest.exit`,
+   `globals()`, `exec`, `eval`, `__import__`, `importlib`, `sys.modules`, `sys.path.insert`, `sys.argv` in tests). Shell and curl checks are therefore
    Python tests that call your support script (`subprocess`), never `bash tests/support/x.sh`.
    Never add or remove a line in a test file that existed before (N17): new tests go into new files. Run the gate:
-   it must be RED because the code is missing. Commit `SNN: tests - <what>`, push. The CI run succeeds only if the
-   gate was RED (the workflow asserts it; a GREEN gate on a tests commit fails the run).
+   it must be RED because the code is missing, and ONLY because the named tests fail on assertions (unittest
+   `self.assert*`/`self.fail`, pytest `assert`; a Rust test target that does not compile yet also counts): an
+   ImportError, SyntaxError, missing ctypes symbol or any other error is not an honest RED, so assert first (e.g.
+   `self.assertTrue(hasattr(lib, "kk_x"), "kk_x missing")`). Check with `bash lib-kit/tools/gate.sh SNN --expect-red`
+   (last line `GATE: RED as expected ...`). Commit `SNN: tests - <what>`, push. The CI run succeeds only if the
+   gate was RED that way (the workflow runs `gate.sh --expect-red`; a GREEN gate, or a RED from anything else, fails
+   the run).
 4. **Commit 2 = code.** Code until `bash lib-kit/tools/gate.sh SNN` ends with `GATE: GREEN` (full log
    `run/gate-SNN.log`, for you only). This commit touches nothing under `tests/` or `gateway/tests/`. One line in
    `docs/WORKLOG.md`: `SNN | what | why | local gate: GREEN (evidence: CI run of this commit)`. Commit
@@ -142,7 +157,8 @@ attempts.
   its kind allows; `gNN.sh` changed only in `SNN: tests` / `SNN: review fix`; a review fix names a finding id of
   `lib-kit/reviews/SNN-*.md`; no empty tests commit; no non-ASCII or case-variant kit path. It also lists the CI
   run every commit needs (all must be successful).
-- **Evidence = CI only.**
+- **Evidence = CI only.** The workflow judges EVERY new commit of a push (oldest first, each against the kit of
+  its own KIT_BASE), so a RED intermediate commit fails the run even if the pushed head is fine.
   `gh run list --workflow kernel-gates.yml --branch rust-lib --limit 100 --json headSha,conclusion,url` lists the
   runs; every executor commit needs its own run (a commit without a run = REJECT: it was pushed together with a
   later one, so its state was never proven). On each run page the reviewer checks the workflow file path
@@ -207,17 +223,31 @@ Last `docs/WORKLOG.md` line says where: `SNN | ... | local gate: GREEN ...`, `SN
 ## 8. What the checks do NOT guarantee (read before trusting a GREEN)
 - Executor mode (`check_kit.py` without `--reviewer`, the local `gate.sh`) runs code the executor can change: it is
   a guide, never evidence. CI runs the trusted KIT_BASE copy of the scripts, but in the same job, as the same user,
-  after executor code has run (base gate, checks): that code can still influence the run. The real judge is reviewer
-  mode with the reviewer's own KIT_BASE copy (`--reviewer`) plus reading the diff, every time.
-- Known limits, not tested by the self-test: code inside a pytest or unittest process can rewrite its own JUnit file
-  (e.g. from an `atexit` handler; G2/N18 refuse the obvious spellings, not every one); a test can read the gate nonce
-  from `/proc/<gate pid>/fd` or the environment of a parent process on Linux; executor code can patch the Python
-  installation or the trusted copy in `$RUNNER_TEMP` while the gate runs (the digest catches changes to kit files,
-  not to the interpreter) or leave a background process behind; a `cargo test` binary prints its own
-  "test result:" line, so cargo checks and the cargo base-gate count trust text the tests could print; runtime
-  tampering in general is not exercised by the self-test.
-- Static rules are text/AST scans: dynamic tricks (`globals()[...] = ...`, `importlib`, `exec`) can bind hooks or
-  skip work without matching a pattern. The reviewer reads every added test and support file.
+  after executor code has run (base gate, checks, and earlier commits of the same push): that code can still
+  influence the run. The real judge is reviewer mode with the reviewer's own KIT_BASE copy (`--reviewer`) plus
+  reading the diff, every time. Reading the diff is final; no tool here replaces it.
+- In-process tampering is still possible. `run_unittest.py` runs the tests in a child process and the parent writes
+  the JUnit file, so an early exit (`os._exit`), a forged JUnit file or a forged record on the result pipe is RED,
+  and the runner's objects in the PARENT are out of reach. But the tests run in the same process as the CHILD's
+  runner: test code can still find the child's result object or its signing key in memory (gc, frames, the pipe
+  fd) and record a pass for its own failing tests, or patch unittest itself. The end counts are cross-checked
+  against unittest's own lists, which stops the simple patches only. The same holds for pytest (one process: a
+  hook-free test can still rewrite the JUnit file or the collected list in memory; the file name is random, and the
+  collected list comes from a separate `--co` run). G3 refuses the known spellings statically (os._exit,
+  sys.modules, globals(), exec, importlib, frame/gc walks, runner patches, run/ paths); dynamic spellings
+  (`getattr(__builtins__, ...)`-style indirection built from strings, ctypes) still pass. The reviewer reads every
+  added test and support file.
+- A test can read the gate nonce from `/proc/<gate pid>/fd` or the environment of a parent process on Linux;
+  executor code can patch the Python installation or the trusted copy in `$RUNNER_TEMP` while the gate runs (the
+  digest catches changes to kit files, not to the interpreter) or leave a background process behind (a background
+  process that rewrites a unittest JUnit file after the runner wrote it is caught by the sha256 check only if it
+  writes before check_junit.py reads); a `cargo test` binary prints its own "test result:" line, so cargo checks,
+  their RED-KIND and the cargo base-gate count trust text the tests could print.
+- `--expect-red` trusts the JUnit `<failure>` text for "assertion" (unittest: failureException; pytest: message
+  `assert ...`/`AssertionError`), and accepts a cargo compile error of the named test target as an honest RED (a
+  Rust test cannot compile before its code exists). The reviewer still checks that the RED lines are the step's
+  missing code.
+- Static rules are text/AST scans: dynamic tricks can bind hooks or skip work without matching a pattern.
 - The protection of `.github/` and of the `kiko-kit-*` tags depends on the GitHub settings of section 6 (the owner's
   tag ruleset, no Workflows permission for the executor token); the kit cannot check those settings itself.
 - N17 guards only test files that existed at the start commit (and files frozen at an ACCEPT); a step's own new
