@@ -162,3 +162,22 @@ int kiko_http1_parse_u64(const char *value, unsigned long long *out)
     *out = v;
     return 0;
 }
+
+int kiko_http1_header_end(const char *buf, size_t len, size_t *body_off)
+{
+    size_t i;
+    if (!buf || !body_off) return -1;
+    for (i = 0; i + 3 < len; i++) {
+        if (buf[i] == '\r' && buf[i+1] == '\n' && buf[i+2] == '\r' && buf[i+3] == '\n') {
+            *body_off = i + 4;
+            return 0;
+        }
+    }
+    for (i = 0; i + 1 < len; i++) {
+        if (buf[i] == '\n' && buf[i+1] == '\n') {
+            *body_off = i + 2;
+            return 0;
+        }
+    }
+    return -1;
+}

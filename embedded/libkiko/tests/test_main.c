@@ -328,6 +328,13 @@ T(test_http1_format_response) {
     kiko_buf_free(&b);
 }
 
+T(test_http1_header_end) {
+    const char *s = "HTTP/1.1 200 OK\r\nA: b\r\n\r\nBODY";
+    size_t off = 0;
+    ASSERT_EQ_INT(kiko_http1_header_end(s, strlen(s), &off), 0);
+    ASSERT(strcmp(s + off, "BODY") == 0);
+}
+
 T(test_http1_parse) {
     char h1[] = "Content-Type: text/event-stream\r\n";
     char h2[] = "Retry-After: 12";
@@ -481,6 +488,7 @@ int main(void)
     RUN(test_retry_next_delay);
     RUN(test_log_level);
     RUN(test_http1_format_response);
+    RUN(test_http1_header_end);
     RUN(test_http1_parse);
 #ifdef KIKO_HAVE_JSONC
     RUN(test_json_roundtrip);

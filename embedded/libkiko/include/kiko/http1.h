@@ -39,4 +39,7 @@ int kiko_http1_format_response(kiko_buf *out, int status, const char *reason,
 /* Parse unsigned integer from text (decimal). Returns 0 on success. */
 int kiko_http1_parse_u64(const char *value, unsigned long long *out);
 
+/* Find end of HTTP headers. Returns offset to start of body, or -1 if not found. */
+int kiko_http1_header_end(const char *buf, size_t len, size_t *body_off);
+
 #endif
