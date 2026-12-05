@@ -107,6 +107,8 @@ static void v_bind(void *ctx, const kt_events *e)
     (void)ctx;
     g_events = e;
     gtk_edit_set_events(e);
+    gtk_model_set_events(e);
+    gtk_exchange_set_events(e);
 }
 
 static int v_claim_single_instance(void *ctx)
@@ -180,6 +182,15 @@ static void spawn_quiet(char **argv)
 }
 
 static void v_show_models_edit(void *ctx, const kt_edit *e, int focus) { (void)ctx; gtk_edit_show(e, focus); }
+static void v_show_exchange(void *ctx) { (void)ctx; gtk_exchange_show(); }
+static void v_exchange_done(void *ctx, const kt_exchange_result *r) { (void)ctx; gtk_exchange_done(r); }
+
+static void v_model_done(void *ctx, const kt_model_result *r)
+{
+    (void)ctx;
+    if (r && r->kind == KT_MR_DELETE) gtk_edit_model_done(r);
+    else gtk_model_done(r);
+}
 
 static void v_notify(void *ctx, const char *text)
 {
@@ -377,6 +388,9 @@ int gtk_view_create(kt_view *out)
     out->run = v_run;
     out->quit = v_quit;
     out->show_models_edit = v_show_models_edit;
+    out->show_exchange = v_show_exchange;
+    out->exchange_done = v_exchange_done;
+    out->model_done = v_model_done;
     return 0;
 }
 
@@ -385,6 +399,10 @@ void gtk_view_destroy(void)
     int i;
     g_events = NULL;   /* the presenter is already freed: no callbacks while closing */
     gtk_edit_set_events(NULL);
+    gtk_model_set_events(NULL);
+    gtk_exchange_set_events(NULL);
+    gtk_model_close();
+    gtk_exchange_close();
     gtk_edit_close();
     while (g_dialogs) gtk_widget_destroy(g_dialogs->win);   /* the destroy handler unlinks it */
 #ifdef KT_HAVE_XAPP
