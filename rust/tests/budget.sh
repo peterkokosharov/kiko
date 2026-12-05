@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov (see LICENSE)
-# AI models: openai/gpt-5.4
+# AI models: openai/gpt-5.4, claude-sonnet-5-5
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -24,7 +24,11 @@ budget(){
 
 # start mock
 python3 tests/mock_upstream.py --port 0 >"$TMP/mock" 2>"$TMP/mock.err" & PIDS+=("$!")
-sleep 0.3
+# wait (up to 10 s) until the mock has printed its address
+wait_for(){ local file="$1" pattern="$2" i
+  for i in $(seq 1 100); do grep -qE "$pattern" "$file" 2>/dev/null && return 0; sleep 0.1; done
+  return 1; }
+wait_for "$TMP/mock" '[0-9.]+:[0-9]+' || { echo "mock did not start" >&2; exit 1; }
 MOCK="http://$(grep -oE '[0-9.]+:[0-9]+' "$TMP/mock" | head -n1)"
 KEY="test-key-canary-0001"
 printf '%s' "$KEY" > "$TMP/key"
@@ -47,7 +51,7 @@ jitter = false
 TOML
 
 python3 -m kikokernel.gateway --config "$TMP/kernel.toml" >"$TMP/gw.out" 2>"$TMP/gw.err" & PIDS+=("$!")
-sleep 0.5
+wait_for "$TMP/gw.out" 'listening on [^ ]+' || { echo "gateway did not start" >&2; cat "$TMP/gw.err" >&2; exit 1; }
 ADDR="$(grep -oE 'listening on [^ ]+' "$TMP/gw.out" | tail -n1 | awk '{print $3}')"
 [ -n "$ADDR" ] || { echo "gateway did not start" >&2; exit 1; }
 GPID=$(pgrep -f "kikokernel.gateway --config $TMP/kernel.toml" | head -n1)
@@ -76,7 +80,14 @@ for i in $(seq 1 20); do
     "http://$ADDR/v1/chat/completions" > "$TMP/stream.$i" 2>/dev/null &
   stream_pids+=("$!")
 done
-for p in "${stream_pids[@]}"; do wait "$p" || true; done
+stream_ok=0
+for i in $(seq 1 20); do
+  wait "${stream_pids[$((i-1))]}" || true
+  # a stream succeeded when it carried the final [DONE] event
+  if grep -qF 'data: [DONE]' "$TMP/stream.$i"; then stream_ok=$((stream_ok+1)); fi
+done
+echo "streams ok: $stream_ok/20"
+[ "$stream_ok" -eq 20 ] || { echo "only $stream_ok of 20 streams succeeded" >&2; exit 1; }
 sleep 1
 streams_rss=$(rss_kb "$GPID")
 streams_fds=$(fds "$GPID")

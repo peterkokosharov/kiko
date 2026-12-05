@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov (see LICENSE)
-# AI models: openai/gpt-5.4
+# AI models: openai/gpt-5.4, claude-sonnet-5-5
 import json, unittest, time, urllib.request
 import kktest
 
@@ -39,6 +39,18 @@ class Retry(unittest.TestCase):
         r.read_all(); r.free(); c.free()
         self.assertEqual(status, 429)
         self.assertLess(time.time()-start, 2.0)
+        self.assertEqual(c.last_attempts, 1)
+
+    def test_retry_after_huge_value_is_clamped_to_budget(self):
+        # Retry-After: 1e300 must not overflow the delay arithmetic or sleep forever
+        c = self.k.client()
+        start = time.time()
+        r = c.send('GET', self.base + '/mock/status/429?retry_after=1e300', headers=[('Authorization', f'Bearer {KEY}')],
+                   retry={'attempts':3,'base_delay_ms':50,'max_delay_ms':200,'budget_ms':2000,'jitter':False,'ping_interval_ms':10})
+        status = r.status
+        r.read_all(); r.free(); c.free()
+        self.assertEqual(status, 429)
+        self.assertLess(time.time()-start, 2.5)
         self.assertEqual(c.last_attempts, 1)
 
 if __name__ == '__main__':

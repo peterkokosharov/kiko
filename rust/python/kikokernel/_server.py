@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov (see LICENSE)
-# AI models: openai/gpt-5.4
+# AI models: openai/gpt-5.4, claude-sonnet-5-5
 """Server/client wrapper classes for kikokernel."""
 
 from __future__ import annotations
@@ -16,7 +16,20 @@ from ._ffi import (
 class _KkWsOpts(ctypes.Structure):
     _fields_ = [("max_frame", ctypes.c_uint32), ("max_message", ctypes.c_uint32)]
 
+def _kernel_error(lib: ctypes.CDLL, rc: int) -> KernelError:
+    """KernelError with the kernel's last-error text for this thread."""
+    needed = ctypes.c_size_t(0)
+    lib.kk_last_error(None, 0, ctypes.byref(needed))
+    n = needed.value
+    buf = ctypes.create_string_buffer(n)
+    lib.kk_last_error(buf, ctypes.c_size_t(n), ctypes.byref(needed))
+    return KernelError(rc, buf.raw[:needed.value].decode("utf-8", errors="replace"))
+
+
 class Request:
+    def _raise(self, rc: int) -> None:
+        raise _kernel_error(self._lib, rc)
+
     def __init__(self, lib: ctypes.CDLL, handle: int):
         self._lib = lib
         self._h = ctypes.c_void_p(handle)
@@ -143,8 +156,9 @@ class Request:
         out = ctypes.c_void_p()
         rc = int(lib.kk_req_ws_accept(self._h, ctypes.byref(opts), ctypes.byref(out)))
         if rc != KK_OK:
-            self._h = None
-            self._raise(rc)
+            err = _kernel_error(lib, rc)
+            self.free()  # a failed upgrade keeps the request handle: release it (and its socket) now
+            raise err
         self._h = None
         self._freed = True
         return WebSocket(lib, out.value)
@@ -205,27 +219,12 @@ class Server:
             "rejected": int(st.rejected),
         }
 
-    def websocket(self, max_frame: int = 0, max_message: int = 0):
-        lib = self._lib
-        lib.kk_req_ws_accept.argtypes = [ctypes.c_void_p, ctypes.POINTER(_KkWsOpts), ctypes.POINTER(ctypes.c_void_p)]
-        lib.kk_req_ws_accept.restype = ctypes.c_int
-        lib.kk_ws_recv.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.POINTER(ctypes.c_int32), ctypes.POINTER(_KkStr)]
-        lib.kk_ws_recv.restype = ctypes.c_int
-        lib.kk_ws_send.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.c_void_p, ctypes.c_size_t]
-        lib.kk_ws_send.restype = ctypes.c_int
-        lib.kk_ws_close.argtypes = [ctypes.c_void_p, ctypes.c_uint16, _KkStr]
-        lib.kk_ws_close.restype = ctypes.c_int
-        lib.kk_ws_free.argtypes = [ctypes.c_void_p]
-        lib.kk_ws_free.restype = None
-        opts = _KkWsOpts(max_frame=int(max_frame), max_message=int(max_message))
-        out = ctypes.c_void_p()
-        rc = int(lib.kk_req_ws_accept(self._h, ctypes.byref(opts), ctypes.byref(out)))
-        if rc != KK_OK:
-            self._h = None
-            self._raise(rc)
-        self._h = None
-        self._freed = True
-        return WebSocket(lib, out.value)
+    def websocket(self, max_frame: int = 0, max_message: int = 0, timeout_ms: int = 1000):
+        """Accept the next request and upgrade it to a WebSocket; None if no request came within timeout_ms."""
+        req = self.accept(timeout_ms)
+        if req is None:
+            return None
+        return req.websocket(max_frame, max_message)
 
     def free(self) -> None:
         if self._h:

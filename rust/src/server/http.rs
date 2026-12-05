@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Peter Kokosharov (see LICENSE)
-// AI models: openai/gpt-5.4
+// AI models: openai/gpt-5.4, claude-sonnet-5-5
 
 //! Tiny HTTP/1.1 request parsing helpers for S03.
 
@@ -23,16 +23,40 @@ pub struct Parsed {
 pub fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        201 => "Created",
+        202 => "Accepted",
+        204 => "No Content",
+        301 => "Moved Permanently",
+        302 => "Found",
+        304 => "Not Modified",
         400 => "Bad Request",
         401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
+        405 => "Method Not Allowed",
+        408 => "Request Timeout",
+        409 => "Conflict",
         411 => "Length Required",
         413 => "Payload Too Large",
         426 => "Upgrade Required",
         431 => "Request Header Fields Too Large",
+        415 => "Unsupported Media Type",
+        422 => "Unprocessable Content",
+        429 => "Too Many Requests",
         500 => "Internal Server Error",
+        501 => "Not Implemented",
+        502 => "Bad Gateway",
         503 => "Service Unavailable",
-        _ => "OK",
+        504 => "Gateway Timeout",
+        // unknown code: a generic phrase for its class, never "OK"
+        _ => match status / 100 {
+            1 => "Informational",
+            2 => "Success",
+            3 => "Redirection",
+            4 => "Client Error",
+            5 => "Server Error",
+            _ => "Unknown",
+        }
     }
 }
 
@@ -115,13 +139,19 @@ pub fn read_request(
     let (path, query) = split_path_query(req.path.unwrap_or("/"));
     let http_minor = req.version.unwrap_or(1);
     let mut out_headers = Vec::new();
-    let mut content_length: usize = 0;
+    let mut content_length: Option<usize> = None;
     let mut chunked = false;
     for h in req.headers.iter() {
         let name = h.name.to_string();
         let value = String::from_utf8_lossy(h.value).to_string();
         if name.eq_ignore_ascii_case("content-length") {
-            content_length = value.trim().parse::<usize>().unwrap_or(0);
+            // digits only; a repeated header must repeat the same number (request smuggling guard)
+            let n = parse_content_length(&value)
+                .ok_or_else(|| error_response(400, "bad content-length"))?;
+            if content_length.is_some_and(|prev| prev != n) {
+                return Err(error_response(400, "conflicting content-length"));
+            }
+            content_length = Some(n);
         }
         if name.eq_ignore_ascii_case("transfer-encoding")
             && value.to_ascii_lowercase().contains("chunked")
@@ -136,6 +166,7 @@ pub fn read_request(
             "chunked transfer encoding not supported",
         ));
     }
+    let content_length = content_length.unwrap_or(0);
     if content_length > max_body {
         return Err(error_response(413, "request body too large"));
     }
@@ -148,6 +179,14 @@ pub fn read_request(
         body,
         http_minor,
     })
+}
+
+fn parse_content_length(value: &str) -> Option<usize> {
+    let v = value.trim();
+    if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    v.parse::<usize>().ok()
 }
 
 fn find_header_end(buf: &[u8]) -> Option<usize> {

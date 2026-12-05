@@ -1,14 +1,22 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Peter Kokosharov (see LICENSE)
-// AI models: openai/gpt-5.4
+// AI models: openai/gpt-5.4, claude-sonnet-5-5
 
 //! Upstream HTTP client using system libcurl (S07/S08).
 
-use std::collections::{HashMap, VecDeque};
-use std::sync::mpsc::SyncSender;
-use std::sync::{Arc, Condvar, Mutex, Once};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, SyncSender, TryRecvError};
+use std::sync::{Arc, Mutex, Once};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use crate::transfer::run_transfer;
+
+/// Chunks the transfer thread may have queued before curl is held back (backpressure).
+const CHAN_CAP: usize = 8;
+/// Unread body bytes a Response keeps before it stops taking more from the transfer thread.
+const MAX_BUFFERED: usize = 256 * 1024;
 
 type Pool = Arc<Mutex<HashMap<String, Vec<(Instant, curl::easy::Easy)>>>>;
 
@@ -33,20 +41,20 @@ pub struct Request {
 pub enum RespChunk {
     Status(u16),
     Header(String, String),
+    /// The blank line that ends one header block.
+    HeadEnd,
     Body(Vec<u8>),
     Done,
     Err(String, i32),
 }
 
-struct State {
-    q: VecDeque<RespChunk>,
-    closed: bool,
-}
-
 pub struct Response {
-    state: Arc<(Mutex<State>, Condvar)>,
+    rx: Receiver<RespChunk>,
+    /// Set when the Response is dropped: aborts the curl transfer (see the progress callback).
+    cancel: Arc<AtomicBool>,
     status: u16,
     headers: Vec<(String, String)>,
+    head_done: bool,
     body_buf: Vec<u8>,
     body_pos: usize,
     done: bool,
@@ -94,28 +102,25 @@ impl Client {
         format!("{}://{}", scheme, host.to_ascii_lowercase())
     }
 
+    /// A pooled idle connection for `key`, or None (the caller then opens a new one at once).
     fn take_easy(&self, key: &str) -> Option<curl::easy::Easy> {
-        // brief retry to absorb reclaim race after a finished request
-        for _ in 0..20 {
-            let mut p = self.pool.lock().unwrap_or_else(|e| e.into_inner());
-            let now = Instant::now();
-            if let Some(v) = p.get_mut(key) {
-                while let Some((ts, easy)) = v.pop() {
-                    if now.duration_since(ts) <= self.idle_ttl {
-                        return Some(easy);
-                    }
-                }
+        let mut p = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        let v = p.get_mut(key)?;
+        while let Some((ts, easy)) = v.pop() {
+            if now.duration_since(ts) <= self.idle_ttl {
+                return Some(easy);
             }
-            drop(p);
-            if self.max_idle == 0 {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(5));
         }
         None
     }
 
-    fn spawn_transfer(&self, req: Request, tx: SyncSender<RespChunk>) -> Result<(), (String, i32)> {
+    fn spawn_transfer(
+        &self,
+        req: Request,
+        tx: SyncSender<RespChunk>,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<(), (String, i32)> {
         let ua = if self.user_agent.is_empty() {
             format!("kiko-kernel/{}", env!("CARGO_PKG_VERSION"))
         } else {
@@ -135,7 +140,7 @@ impl Client {
         thread::Builder::new()
             .name("kk-http".to_string())
             .spawn(move || {
-                let ok = run_transfer(&mut easy, &req, &tx, &ua, &ca, connect_timeout);
+                let ok = run_transfer(&mut easy, &req, &tx, &ua, &ca, connect_timeout, cancel);
                 if ok {
                     if max_idle > 0 {
                         let mut p = pool.lock().unwrap_or_else(|e| e.into_inner());
@@ -154,33 +159,14 @@ impl Client {
     }
 
     pub fn send(&self, req: Request) -> Result<Response, (String, i32)> {
-        let (tx, rx) = std::sync::mpsc::sync_channel::<RespChunk>(8);
-        self.spawn_transfer(req, tx)?;
-        let state = Arc::new((
-            Mutex::new(State {
-                q: VecDeque::new(),
-                closed: false,
-            }),
-            Condvar::new(),
-        ));
-        let st2 = state.clone();
-        thread::Builder::new()
-            .name("kk-http-pump".to_string())
-            .spawn(move || {
-                while let Ok(item) = rx.recv() {
-                    let mut g = st2.0.lock().unwrap_or_else(|e| e.into_inner());
-                    g.q.push_back(item);
-                    st2.1.notify_all();
-                }
-                let mut g = st2.0.lock().unwrap_or_else(|e| e.into_inner());
-                g.closed = true;
-                st2.1.notify_all();
-            })
-            .map_err(|e| (format!("http pump thread: {e}"), -2))?;
+        let (tx, rx) = std::sync::mpsc::sync_channel::<RespChunk>(CHAN_CAP);
+        let cancel = Arc::new(AtomicBool::new(false));
         let mut resp = Response {
-            state,
+            rx,
+            cancel: cancel.clone(),
             status: 0,
             headers: Vec::new(),
+            head_done: false,
             body_buf: Vec::new(),
             body_pos: 0,
             done: false,
@@ -188,193 +174,83 @@ impl Client {
             line_buf: Vec::new(),
             sse: crate::sse::Parser::new(),
         };
+        // On any error below `resp` is dropped, which cancels the transfer.
+        self.spawn_transfer(req, tx, cancel)?;
         resp.wait_for_head()?;
         Ok(resp)
     }
 }
 
-fn host_port(url: &str) -> String {
-    let no_scheme = url.split_once("://").map(|x| x.1).unwrap_or(url);
-    let hostpart = no_scheme.split('/').next().unwrap_or(no_scheme);
-    hostpart.rsplit('@').next().unwrap_or(hostpart).to_string()
-}
-
-fn map_err(e: &curl::Error, url: &str) -> (String, i32) {
-    let host = host_port(url);
-    let n = e.code();
-    if matches!(n, 5..=7) {
-        return (format!("connect failed: {host}"), -3);
-    }
-    if matches!(
-        n,
-        35 | 51 | 53 | 54 | 58..=60 | 64 | 66 | 77 | 80 | 82 | 83 | 90 | 91
-    ) {
-        return (format!("tls failed: {host}"), -4);
-    }
-    if n == 28 {
-        return (format!("timeout: {host}"), -5);
-    }
-    if matches!(n, 18 | 52 | 55 | 56) {
-        return (format!("connection lost: {host}"), -6);
-    }
-    (format!("http error: {host}"), -6)
-}
-
-fn setup_easy(
-    easy: &mut curl::easy::Easy,
-    req: &Request,
-    ua: &str,
-    ca: &str,
-    connect_timeout: u32,
-) {
-    let _ = easy.url(&req.url);
-    easy.signal(false).ok();
-    let _ = easy.follow_location(false);
-    let _ = easy.connect_timeout(Duration::from_millis(connect_timeout as u64));
-    let timeout = if req.timeout_ms == 0 {
-        60000
-    } else {
-        req.timeout_ms
-    };
-    let _ = easy.timeout(Duration::from_millis(timeout as u64));
-    let _ = easy.useragent(ua);
-    if !ca.is_empty() {
-        let _ = easy.cainfo(ca);
-    }
-    match req.method.to_uppercase().as_str() {
-        "GET" => {
-            let _ = easy.get(true);
-        }
-        "POST" => {
-            let _ = easy.post(true);
-        }
-        "PUT" => {
-            let _ = easy.put(true);
-        }
-        "HEAD" => {
-            let _ = easy.nobody(true);
-        }
-        m => {
-            let _ = easy.custom_request(m);
-        }
-    }
-}
-
-fn set_body(easy: &mut curl::easy::Easy, req: &Request) {
-    let body = req.body.clone();
-    let body_pos = Arc::new(Mutex::new(0usize));
-    let body_pos2 = body_pos.clone();
-    if req.method.eq_ignore_ascii_case("post")
-        || req.method.eq_ignore_ascii_case("put")
-        || !req.body.is_empty()
-    {
-        let _ = easy.post_field_size(body.len() as u64);
-        let body_data = body;
-        let _ = easy.read_function(move |into| {
-            let mut pos = body_pos2.lock().unwrap_or_else(|e| e.into_inner());
-            if *pos >= body_data.len() {
-                return Ok(0);
-            }
-            let n = std::cmp::min(into.len(), body_data.len() - *pos);
-            into[..n].copy_from_slice(&body_data[*pos..*pos + n]);
-            *pos += n;
-            Ok(n)
-        });
-    }
-}
-
-fn run_transfer(
-    easy: &mut curl::easy::Easy,
-    req: &Request,
-    tx: &SyncSender<RespChunk>,
-    ua: &str,
-    ca: &str,
-    connect_timeout: u32,
-) -> bool {
-    setup_easy(easy, req, ua, ca, connect_timeout);
-    let mut list = curl::easy::List::new();
-    let mut has_expect = false;
-    for (k, v) in &req.headers {
-        if k.eq_ignore_ascii_case("expect") {
-            has_expect = true;
-        }
-        let _ = list.append(&format!("{k}: {v}"));
-    }
-    if !has_expect {
-        let _ = list.append("Expect:");
-    }
-    let _ = easy.http_headers(list);
-    set_body(easy, req);
-
-    let txh = tx.clone();
-    let _ = easy.header_function(move |data| {
-        if let Ok(line) = std::str::from_utf8(data) {
-            let line = line.trim_end_matches(['\r', '\n']);
-            if line.to_ascii_lowercase().starts_with("http/") {
-                if let Some(code) = line
-                    .split_whitespace()
-                    .nth(1)
-                    .and_then(|s| s.parse::<u16>().ok())
-                {
-                    let _ = txh.send(RespChunk::Status(code));
-                }
-            } else if let Some((k, v)) = line.split_once(':') {
-                let _ = txh.send(RespChunk::Header(
-                    k.trim().to_string(),
-                    v.trim_start().to_string(),
-                ));
-            }
-        }
-        true
-    });
-    let txb = tx.clone();
-    let _ = easy.write_function(move |data| {
-        let _ = txb.send(RespChunk::Body(data.to_vec()));
-        Ok(data.len())
-    });
-
-    match easy.perform() {
-        Ok(()) => true,
-        Err(e) => {
-            let (msg, code) = map_err(&e, &req.url);
-            let _ = tx.send(RespChunk::Err(msg, code));
-            false
-        }
+impl Drop for Response {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
     }
 }
 
 impl Response {
+    fn apply(&mut self, item: RespChunk) {
+        match item {
+            RespChunk::Status(s) => {
+                // a new header block (1xx, then the final one): start over
+                self.status = s;
+                self.headers.clear();
+            }
+            RespChunk::Header(k, v) => self.headers.push((k, v)),
+            RespChunk::HeadEnd => {
+                if self.status >= 200 {
+                    self.head_done = true;
+                }
+            }
+            RespChunk::Body(b) => self.body_buf.extend_from_slice(&b),
+            RespChunk::Done => self.done = true,
+            RespChunk::Err(m, c) => {
+                self.err = Some((m, c));
+                self.done = true;
+            }
+        }
+    }
+
+    /// Wait until the whole head (status line and all headers) has arrived.
     fn wait_for_head(&mut self) -> Result<(), (String, i32)> {
         loop {
             self.pull();
             if let Some(e) = self.err.clone() {
                 return Err(e);
             }
-            if self.status != 0 || self.done {
+            if self.head_done || self.done {
                 return Ok(());
             }
-            let (lock, cv) = &*self.state;
-            let g = lock.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = cv
-                .wait_timeout(g, Duration::from_millis(100))
-                .unwrap_or_else(|e| e.into_inner());
+            self.wait_one();
         }
     }
 
+    /// Take what is ready, but never buffer more than MAX_BUFFERED unread body bytes.
     fn pull(&mut self) {
-        let (lock, _cv) = &*self.state;
-        let mut g = lock.lock().unwrap_or_else(|e| e.into_inner());
-        while let Some(item) = g.q.pop_front() {
-            match item {
-                RespChunk::Status(s) => self.status = s,
-                RespChunk::Header(k, v) => self.headers.push((k, v)),
-                RespChunk::Body(b) => self.body_buf.extend_from_slice(&b),
-                RespChunk::Done => self.done = true,
-                RespChunk::Err(m, c) => {
-                    self.err = Some((m, c));
-                    self.done = true;
+        while self.body_buf.len() - self.body_pos < MAX_BUFFERED {
+            match self.rx.try_recv() {
+                Ok(item) => self.apply(item),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.lost();
+                    break;
                 }
             }
+        }
+    }
+
+    /// Block for the next item from the transfer thread.
+    fn wait_one(&mut self) {
+        match self.rx.recv() {
+            Ok(item) => self.apply(item),
+            Err(_) => self.lost(),
+        }
+    }
+
+    /// The transfer thread ended without Done/Err (it panicked).
+    fn lost(&mut self) {
+        if !self.done {
+            self.err = Some(("connection lost".to_string(), -6));
+            self.done = true;
         }
     }
 
@@ -407,11 +283,7 @@ impl Response {
             if self.done {
                 return Ok(None);
             }
-            let (lock, cv) = &*self.state;
-            let g = lock.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = cv
-                .wait_timeout(g, Duration::from_millis(100))
-                .unwrap_or_else(|e| e.into_inner());
+            self.wait_one();
         }
     }
 
@@ -483,11 +355,7 @@ impl Response {
             if self.done {
                 return Ok(0);
             }
-            let (lock, cv) = &*self.state;
-            let g = lock.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = cv
-                .wait_timeout(g, Duration::from_millis(100))
-                .unwrap_or_else(|e| e.into_inner());
+            self.wait_one();
         }
     }
 }

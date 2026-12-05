@@ -177,7 +177,7 @@ typedef struct {
     size_t           n_headers;
     const uint8_t   *body;
     size_t           body_len;
-    uint32_t         timeout_ms;       /* per operation (head, every body read); 0 = 60000 */
+    uint32_t         timeout_ms;       /* idle timeout: fails when no byte moves for this long, no total limit; 0 = 60000 */
 } kk_http_req;
 typedef struct {
     uint32_t        attempts;          /* total tries incl. the first; 0 = 5 */

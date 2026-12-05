@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Peter Kokosharov (see LICENSE)
-// AI models: openai/gpt-5.4
+// AI models: openai/gpt-5.4, claude-sonnet-5-5
 
 //! Minimal RFC 6455 WebSocket (server side, S12).
 
@@ -30,6 +30,8 @@ pub struct Ws {
     opts: WsOpts,
     frag_kind: Option<i32>,
     frag_buf: Vec<u8>,
+    /// Bytes read from the socket but not yet a whole frame; survives a read timeout in the middle of a frame.
+    inbuf: Vec<u8>,
 }
 
 pub enum Recv {
@@ -45,6 +47,7 @@ impl Ws {
             opts,
             frag_kind: None,
             frag_buf: Vec::new(),
+            inbuf: Vec::new(),
         }
     }
 
@@ -55,32 +58,58 @@ impl Ws {
         base64_encode(&digest)
     }
 
+    /// The next whole frame, or Ok(None) when the read timed out first. A partial frame stays in `inbuf`, so a
+    /// timeout in the middle of a frame loses nothing: the next call continues where this one stopped.
     fn read_frame(&mut self) -> std::io::Result<Option<(bool, u8, Vec<u8>)>> {
-        let mut h = [0u8; 2];
-        match read_exact_or_timeout(&mut self.stream, &mut h) {
-            Ok(true) => {}
-            Ok(false) => return Ok(None),
-            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::UnexpectedEof,
-                    "eof",
-                ))
+        loop {
+            if let Some(frame) = self.parse_buffered()? {
+                return Ok(Some(frame));
             }
-            Err(e) => return Err(e),
+            let mut tmp = [0u8; 8192];
+            match self.stream.read(&mut tmp) {
+                Ok(0) => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "eof",
+                    ))
+                }
+                Ok(n) => self.inbuf.extend_from_slice(&tmp[..n]),
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    return Ok(None)
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
         }
-        let fin = (h[0] & 0x80) != 0;
-        let opcode = h[0] & 0x0F;
-        let masked = (h[1] & 0x80) != 0;
-        let mut len = (h[1] & 0x7F) as u64;
-        if len == 126 {
-            let mut b = [0u8; 2];
-            read_exact(&mut self.stream, &mut b)?;
-            len = u16::from_be_bytes(b) as u64;
-        } else if len == 127 {
-            let mut b = [0u8; 8];
-            read_exact(&mut self.stream, &mut b)?;
-            len = u64::from_be_bytes(b);
+    }
+
+    /// Cut one complete frame off the front of `inbuf`; Ok(None) if more bytes are needed.
+    fn parse_buffered(&mut self) -> std::io::Result<Option<(bool, u8, Vec<u8>)>> {
+        let b = &self.inbuf;
+        if b.len() < 2 {
+            return Ok(None);
         }
+        let fin = (b[0] & 0x80) != 0;
+        let opcode = b[0] & 0x0F;
+        let masked = (b[1] & 0x80) != 0;
+        let ext = match b[1] & 0x7F {
+            126 => 2,
+            127 => 8,
+            _ => 0,
+        };
+        if b.len() < 2 + ext {
+            return Ok(None);
+        }
+        let len = match ext {
+            2 => u64::from(u16::from_be_bytes([b[2], b[3]])),
+            8 => u64::from_be_bytes([b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9]]),
+            _ => u64::from(b[1] & 0x7F),
+        };
         if len > self.opts.max_frame as u64 {
             let _ = self.send_close(1009, "too big");
             return Err(std::io::Error::new(
@@ -88,19 +117,24 @@ impl Ws {
                 "too big",
             ));
         }
-        let mut mask = [0u8; 4];
-        if masked {
-            read_exact(&mut self.stream, &mut mask)?;
+        let head = 2 + ext + if masked { 4 } else { 0 };
+        let total = head + len as usize;
+        if self.inbuf.len() < total {
+            return Ok(None);
         }
-        let mut payload = vec![0u8; len as usize];
-        if len > 0 {
-            read_exact(&mut self.stream, &mut payload)?;
-        }
+        let mut payload = self.inbuf[head..total].to_vec();
         if masked {
-            for (i, b) in payload.iter_mut().enumerate() {
-                *b ^= mask[i % 4];
+            let mask = [
+                self.inbuf[head - 4],
+                self.inbuf[head - 3],
+                self.inbuf[head - 2],
+                self.inbuf[head - 1],
+            ];
+            for (i, byte) in payload.iter_mut().enumerate() {
+                *byte ^= mask[i % 4];
             }
         }
+        self.inbuf.drain(..total);
         Ok(Some((fin, opcode, payload)))
     }
 
@@ -229,44 +263,6 @@ fn parse_close(payload: &[u8]) -> (u16, String) {
     } else {
         (1000, String::new())
     }
-}
-
-fn read_exact(r: &mut TcpStream, buf: &mut [u8]) -> std::io::Result<()> {
-    let mut off = 0;
-    while off < buf.len() {
-        let n = r.read(&mut buf[off..])?;
-        if n == 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::UnexpectedEof,
-                "eof",
-            ));
-        }
-        off += n;
-    }
-    Ok(())
-}
-
-fn read_exact_or_timeout(r: &mut TcpStream, buf: &mut [u8]) -> std::io::Result<bool> {
-    match r.read(&mut buf[0..1]) {
-        Ok(0) => {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::UnexpectedEof,
-                "eof",
-            ))
-        }
-        Ok(_) => {}
-        Err(e)
-            if e.kind() == std::io::ErrorKind::WouldBlock
-                || e.kind() == std::io::ErrorKind::TimedOut =>
-        {
-            return Ok(false)
-        }
-        Err(e) => return Err(e),
-    }
-    if buf.len() > 1 {
-        read_exact(r, &mut buf[1..])?;
-    }
-    Ok(true)
 }
 
 fn base64_encode(data: &[u8]) -> String {

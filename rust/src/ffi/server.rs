@@ -107,12 +107,15 @@ pub unsafe extern "C" fn kk_server_start(
 #[no_mangle]
 pub unsafe extern "C" fn kk_server_port(srv: *const KkServerHandle) -> u16 {
     // SAFETY: raw pointers are checked for null; access follows the C ABI contract.
-    unsafe {
-        if srv.is_null() {
-            return 0;
-        }
-        (*srv).inner.port()
-    }
+    guard_or(
+        || unsafe {
+            if srv.is_null() {
+                return 0;
+            }
+            (*srv).inner.port()
+        },
+        0,
+    )
 }
 
 /// # Safety

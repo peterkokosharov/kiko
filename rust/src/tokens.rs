@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Peter Kokosharov (see LICENSE)
-// AI models: openai/gpt-5.4
+// AI models: openai/gpt-5.4, claude-sonnet-5-5
 
 //! Fallback token estimate (S11).
 
@@ -9,12 +9,13 @@ use serde_json::Value;
 const PER_MESSAGE: u64 = 4;
 const PER_TOOL: u64 = 8;
 
+/// Estimate from raw bytes (about 4 bytes per token); the bytes need not be valid UTF-8.
+pub fn estimate_bytes(bytes: &[u8]) -> u64 {
+    (bytes.len() as u64).div_ceil(4)
+}
+
 pub fn estimate_text(text: &str) -> u64 {
-    if text.is_empty() {
-        return 0;
-    }
-    let bytes = text.as_bytes().len() as u64;
-    (bytes + 3) / 4
+    estimate_bytes(text.as_bytes())
 }
 
 fn json_compact(v: &Value) -> String {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Peter Kokosharov (see LICENSE)
-// AI models: openai/gpt-5.4
+// AI models: openai/gpt-5.4, claude-sonnet-5-5
 
 //! HTTP/1.1 server for the kernel (S03/S04).
 //!
@@ -287,6 +287,10 @@ impl Request {
                 "not streaming",
             ));
         }
+        if data.is_empty() {
+            // a zero-size chunk is the end marker of chunked encoding: never send it from a write
+            return Ok(());
+        }
         let s = self
             .stream
             .as_mut()
@@ -395,7 +399,7 @@ impl Server {
         let handle = thread::Builder::new()
             .name("kk-accept".to_string())
             .spawn(move || conn::accept_loop(srv2, ctx))
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            .map_err(std::io::Error::other)?;
         *srv.accept_thread.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
         Ok(srv)
     }

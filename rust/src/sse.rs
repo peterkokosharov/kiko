@@ -66,11 +66,7 @@ impl Parser {
         match name {
             "event" => self.event = Some(value.to_string()),
             "data" => self.data.push(value.to_string()),
-            "id" => {
-                if !value.contains('\0') {
-                    self.id = Some(value.to_string());
-                }
-            }
+            "id" if !value.contains('\0') => self.id = Some(value.to_string()),
             _ => {}
         }
         None
