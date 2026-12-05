@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -64,6 +65,30 @@ static void send_response(struct client *c, int status, const char *reason,
     kiko_buf_free(&b);
 }
 
+static const char *find_header_value(const char *buf, size_t len, const char *name, char *out, size_t out_cap)
+{
+    const char *p = buf;
+    const char *end = buf + len;
+    size_t n = strlen(name);
+    while (p < end) {
+        const char *eol = memmem(p, (size_t)(end - p), "\r\n", 2);
+        size_t ll = eol ? (size_t)(eol - p) : (size_t)(end - p);
+        if (ll == 0) return NULL;
+        if (ll > n + 1 && strncasecmp(p, name, n) == 0 && p[n] == ':') {
+            const char *v = p + n + 1;
+            while (v < p + ll && (*v == ' ' || *v == '\t')) v++;
+            size_t vl = (size_t)((p + ll) - v);
+            if (vl >= out_cap) vl = out_cap - 1;
+            memcpy(out, v, vl);
+            out[vl] = '\0';
+            return out;
+        }
+        if (!eol) break;
+        p = eol + 2;
+    }
+    return NULL;
+}
+
 static void handle_request(struct client *c)
 {
     char method[16];
@@ -71,6 +96,7 @@ static void handle_request(struct client *c)
     char *line_end;
     size_t line_len;
     char line[1200];
+    size_t body_off = 0;
 
     line_end = memmem(c->in, c->in_len, "\r\n", 2);
     if (!line_end) {
@@ -86,6 +112,10 @@ static void handle_request(struct client *c)
         send_response(c, 400, "Bad Request", "application/json", "{\"error\":\"bad request\"}");
         return;
     }
+    if (kiko_http1_header_end(c->in, c->in_len, &body_off) != 0) {
+        send_response(c, 400, "Bad Request", "application/json", "{\"error\":\"bad request\"}");
+        return;
+    }
 
     if (strcmp(method, "GET") == 0 && strcmp(path, "/health") == 0) {
         send_response(c, 200, "OK", "application/json", "{\"ok\":true}");
@@ -94,6 +124,22 @@ static void handle_request(struct client *c)
     if (strcmp(method, "GET") == 0 && strcmp(path, "/v1/models") == 0) {
         send_response(c, 200, "OK", "application/json",
                       "{\"object\":\"list\",\"data\":[{\"id\":\"kiko-wrt\",\"object\":\"model\"}]}");
+        return;
+    }
+    if (strcmp(method, "POST") == 0 && strcmp(path, "/v1/chat/completions") == 0) {
+        char clen[32];
+        size_t content_len = 0;
+        size_t have = c->in_len > body_off ? c->in_len - body_off : 0;
+        if (find_header_value(c->in, c->in_len, "Content-Length", clen, sizeof(clen))) {
+            kiko_http1_parse_content_length(clen, &content_len);
+        }
+        if (have < content_len) {
+            send_response(c, 400, "Bad Request", "application/json", "{\"error\":\"incomplete body\"}");
+            return;
+        }
+        /* Stub: real upstream proxy comes next (uclient). */
+        send_response(c, 501, "Not Implemented", "application/json",
+                      "{\"error\":{\"message\":\"chat completions proxy not implemented yet\",\"type\":\"not_implemented\"}}");
         return;
     }
     send_response(c, 404, "Not Found", "application/json", "{\"error\":\"not found\"}");
