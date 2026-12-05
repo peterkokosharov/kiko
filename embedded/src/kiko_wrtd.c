@@ -24,6 +24,7 @@
 
 #include "kiko/buf.h"
 #include "kiko/http1.h"
+#include "kiko/http_client.h"
 
 struct client {
     struct ustream_fd sfd;
@@ -132,6 +133,7 @@ static void handle_request(struct client *c)
         char clen[32];
         size_t content_len = 0;
         size_t have = c->in_len > body_off ? c->in_len - body_off : 0;
+        const char *upstream;
         if (find_header_value(c->in, c->in_len, "Content-Length", clen, sizeof(clen))) {
             kiko_http1_parse_content_length(clen, &content_len);
         }
@@ -139,7 +141,32 @@ static void handle_request(struct client *c)
             send_response(c, 400, "Bad Request", "application/json", "{\"error\":\"incomplete body\"}");
             return;
         }
-        /* Stub: real upstream proxy comes next (uclient). */
+        upstream = getenv("KIKO_UPSTREAM");
+        if (upstream && upstream[0]) {
+            char scheme[8], host[256], upath[1024];
+            int port = 80;
+            if (kiko_http1_parse_url(upstream, scheme, sizeof(scheme), host, sizeof(host), &port, upath, sizeof(upath)) == 0
+                && strcmp(scheme, "http") == 0) {
+                kiko_buf rb;
+                int st;
+                kiko_buf_init(&rb, 1024 * 1024);
+                /* forward to upstream path + /chat/completions if base ends with /v1 */
+                {
+                    char full[1200];
+                    const char *body = c->in + body_off;
+                    if (strcmp(upath, "/") == 0) snprintf(full, sizeof(full), "%s", path);
+                    else snprintf(full, sizeof(full), "%s%s", upath, (strncmp(path, "/v1", 3)==0 ? path+3 : path));
+                    st = kiko_http_post(host, port, full, "application/json", body, content_len, &rb, 30000);
+                }
+                if (st > 0) {
+                    send_response(c, st, "OK", "application/json", rb.data ? rb.data : "{}");
+                } else {
+                    send_response(c, 502, "Bad Gateway", "application/json", "{\"error\":\"upstream error\"}");
+                }
+                kiko_buf_free(&rb);
+                return;
+            }
+        }
         send_response(c, 501, "Not Implemented", "application/json",
                       "{\"error\":{\"message\":\"chat completions proxy not implemented yet\",\"type\":\"not_implemented\"}}");
         return;
