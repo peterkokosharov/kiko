@@ -47,7 +47,7 @@ PATTERNS = {
     "N5": r"Duration::(from_\w+|new)\s*\(",
     "N6": r"\bsleep(_ms)?\s*\(|\bpark_timeout\s*\(",
     "N13": r"\bsleep\s+([0-9.]|[\"']?\$)",
-    "N14": r"^\s*budget\s+\S+\s+\S+\s+[0-9]|\b(MAX|LIMIT|BUDGET)_\w+=\s*[0-9]",
+    "N14": r"^\s*budget\s+\S+\s+\S+\s+[0-9]|\b(MAX|LIMIT|BUDGET)_\w+\s*=\s*[0-9]",
     "N16": r"\b(target_os|target_family|target_vendor|target_env|unix|windows)\b",
     "N17_conftest": r"collect_ignore|pytest_collection_modifyitems|pytest_ignore_collect|pytest_deselected|"
                     r"\bskip|xfail|addopts|-p\s+no:|pytest_pyfunc_call|pytest_runtest_|autouse|load_tests",

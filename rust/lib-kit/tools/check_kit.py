@@ -13,7 +13,7 @@ Two modes:
   executor (default, every gate runs it):  python3 -I lib-kit/tools/check_kit.py
     1. every file under a kit path is listed in lib-kit/KIT.sha256 with that sha256 (CRLF read as LF), nothing
        unlisted exists there (build.rs, .cargo/, rustfmt/clippy/toolchain files are kit paths: forbidden unless
-       the reviewer made them), Cargo.toml's [lints*]/[profile.release] part unchanged, no build=/rustflags;
+       the reviewer made them), Cargo.toml's [lints*]/[profile.*] part unchanged, no build=/rustflags/[patch]/[replace];
     2. every commit after the base (the newest "KIT: rust-lib start" commit, else the S00 kit commit) that touches
        a kit path has a subject starting "KIT:";
     3. every commit after the newest "KIT:" commit: author AND committer = OWNER, subject "SNN: tests|code|review
@@ -221,7 +221,7 @@ def check_commits(commits: list[dict], tests_seen: set[str]) -> list[str]:
 def _kind_files(tag: str, kind: str, files: list[str]) -> list[str]:
     """L2: tests commits only touch test folders, question commits only rust/questions/, code commits no tests."""
     if kind == "tests":
-        return [f"files {tag}: a tests commit may touch only {'/ '.join(TEST_DIRS)}: {f}" for f in files
+        return [f"files {tag}: a tests commit may touch only {', '.join(TEST_DIRS)}: {f}" for f in files
                 if not f.startswith(TEST_DIRS)]
     if kind == "question":
         return [f"files {tag}: a question commit may touch only {QUESTION_DIR}: {f}" for f in files
@@ -301,7 +301,7 @@ def reviewer(base: str, repo: Path, head: str) -> int:
         old = _git("show", f"{base}:{CARGO}", repo=repo).encode("utf-8")
         new = _git("show", f"{head}:{CARGO}", repo=repo).encode("utf-8")
         if _sha(old, CARGO) != _sha(new, CARGO):
-            bad.append(f"{CARGO}: [lints*]/[profile.release] part changed since KIT_BASE")
+            bad.append(f"{CARGO}: [lints*]/[profile.*] part changed since KIT_BASE")
         if CARGO_BANNED.search(new.decode("utf-8")) and not CARGO_BANNED.search(old.decode("utf-8")):
             bad.append(f"{CARGO}: build=, rustflags, cargo-features or [target.*] added")
         commits = _commits(repo, f"{base}..{head}")
