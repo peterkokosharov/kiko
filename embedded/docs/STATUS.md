@@ -39,6 +39,12 @@ bash scripts/check.sh
 
 Expected: `OK` (debug + clang ASan/UBSan tests pass). Current tests pass on this host.
 
+OpenWrt x86_64 SDK smoke (verified 2026-12-05, `openwrt/sdk:x86-64-23.05.5`):
+- libkiko tests cross-compiled with musl toolchain + staged json-c: **all ok**.
+- `kiko-wrt` placeholder builds/runs.
+- minimal uloop health server returns `{"ok":true}`.
+See `embedded/docs/log/2026-12-05-x86_64-sdk-milestone.md`.
+
 ## What you should do next (practical)
 1. **Do Phase 0 (at home, on real setup):** measure real kiko + capture sanitized fixtures; write `embedded/docs/phase0-findings.md`; resolve `[P0]` in `embedded/docs/SPEC.md`.
 2. **For OpenWRT build/testing (L7+):** use Docker OpenWRT SDK/rootfs (you already have Docker). Mount `/tmp/opencode/kiko` and build/test inside container with OpenWRT libs.
