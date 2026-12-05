@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov (see LICENSE)
-# AI models: openai/gpt-5.4
+# AI models: openai/gpt-5.4, claude-sonnet-5-5
 from __future__ import annotations
 
 import argparse, json, os, signal, socket, sys, threading, time
@@ -104,30 +104,36 @@ class Gateway:
         stream = bool(obj.get("stream"))
         headers = self._up_headers() + [("Content-Type", "application/json")]
         if not stream:
-            r = self.cli.send("POST", self.base_url + "/chat/completions", headers=headers, body=body, timeout_ms=self.timeout_ms, retry=self.retry)
+            # POST is not idempotent: no automatic retry (a retry could duplicate upstream work and cost)
+            r = self.cli.send("POST", self.base_url + "/chat/completions", headers=headers, body=body, timeout_ms=self.timeout_ms)
             resp_body = r.read_all(); status = r.status; r.free()
             req.respond(status, resp_body, [("Content-Type", "application/json")])
             return
         # streaming
         req.stream_begin(200, [("Content-Type", "text/event-stream"), ("Cache-Control", "no-cache")])
+        r = None
         try:
-            r = self.cli.send("POST", self.base_url + "/chat/completions", headers=headers, body=body, timeout_ms=self.timeout_ms, retry=self.retry, ping_to=req)
+            r = self.cli.send("POST", self.base_url + "/chat/completions", headers=headers, body=body, timeout_ms=self.timeout_ms, ping_to=req)
             while True:
                 chunk = r.read()
                 if not chunk:
                     break
                 # forward raw bytes (SSE from upstream) as-is
                 req.stream_write(chunk)
-            r.free()
             req.stream_end()
         except Exception as e:
             try:
-                msg = str(e).replace('"', "'")
-                req.stream_write(f"data: {{\"error\":{{\"message\":\"{msg}\"}}}}\n\n".encode("utf-8"))
+                payload = json.dumps({"error": {"message": str(e)}})  # json.dumps escapes newlines: one SSE data line
+                req.stream_write(f"data: {payload}
+
+".encode("utf-8"))
                 req.stream_end()
             except Exception:
                 try: req.stream_end()
                 except Exception: pass
+        finally:
+            if r is not None:
+                r.free()  # also cancels the upstream transfer if it is still running
 
     def handle(self, req):
         try:
