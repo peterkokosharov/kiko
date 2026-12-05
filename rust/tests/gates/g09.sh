@@ -13,6 +13,6 @@
 #   S09.1: `test_kikolib_server*`, `test_kikolib_websocket` GREEN on both impls
 #   S09.2: `curl` 413 / 411 / 503 / keep-alive through the kikolib API: output equal on both impls
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+cd "$(git rev-parse --show-toplevel)/rust"
 echo "NOT IMPLEMENTED: tests/gates/g09.sh"
 exit 1

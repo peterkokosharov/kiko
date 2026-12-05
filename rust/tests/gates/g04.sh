@@ -17,6 +17,6 @@
 #       key
 #   S04.4: (kit) `check_rules.py --selftest` passes and `check_rules.py --step S04` prints `RULES: OK`
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+cd "$(git rev-parse --show-toplevel)/rust"
 echo "NOT IMPLEMENTED: tests/gates/g04.sh"
 exit 1

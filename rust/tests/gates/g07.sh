@@ -16,6 +16,6 @@
 #   S07.3: `.so` sizes within `[lib]` budgets (both builds)
 #   S07.4: `grep -c /proc src` = 0
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+cd "$(git rev-parse --show-toplevel)/rust"
 echo "NOT IMPLEMENTED: tests/gates/g07.sh"
 exit 1

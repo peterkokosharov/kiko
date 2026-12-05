@@ -14,17 +14,25 @@ Two modes:
     1. every file under a kit path is listed in lib-kit/KIT.sha256 with that sha256 (CRLF read as LF), nothing
        unlisted exists there (build.rs, .cargo/, rustfmt/clippy/toolchain files are kit paths: forbidden unless
        the reviewer made them), Cargo.toml's [lints*]/[profile.release] part unchanged, no build=/rustflags;
-    2. every commit after the S00 kit commit that touches a kit path has a subject starting "KIT:";
+    2. every commit after the base (the newest "KIT: rust-lib start" commit, else the S00 kit commit) that touches
+       a kit path has a subject starting "KIT:";
     3. every commit after the newest "KIT:" commit: author AND committer = OWNER, subject "SNN: tests|code|review
-       fix|question ...", trailer "AI-Models: openai/gpt-5.4", no merges, gate-script edits only as allowed.
+       fix|question ...", trailer "AI-Models: openai/gpt-5.4", no merges, gate-script edits only as allowed, files
+       by kind: tests commits only under rust/tests/ or gateway/tests/, question commits only under
+       rust/questions/, code commits nothing under rust/tests/ or gateway/tests/.
   reviewer (trust anchor; the reviewer keeps KIT_BASE outside the executor's repo and runs THE KIT_BASE COPY of
   this script, never the one in the executor's tree):
     git -C REPO show KIT_BASE:rust/lib-kit/tools/check_kit.py > ck.py
     python3 -I ck.py --reviewer KIT_BASE --repo REPO [--head REF]
-    checks KIT_BASE is an ancestor of HEAD; `git diff --stat KIT_BASE HEAD -- <kit pathspecs>` is empty (pathspecs
-    from the KIT_BASE list); Cargo.toml protected part equal; no "KIT:" subject, no merge in KIT_BASE..HEAD; every
-    commit there as in 3. It also lists which commit's CI run must be RED (SNN: tests) or GREEN.
+    checks KIT_BASE is an ancestor of HEAD; NO commit in KIT_BASE..HEAD touches a kit path (`git log` per commit,
+    so a kit edit that a later commit reverts is still RED); the end-to-end diff of the kit paths is empty; the
+    protected part of Cargo.toml is unchanged in every single commit; no "KIT:" subject, no merge in
+    KIT_BASE..HEAD; every commit there as in 3. It also lists which commit's CI run must be RED (SNN: tests) or
+    GREEN and the `gh run list` command that shows them.
 Opus only, after a reviewed kit change:  python3 -I lib-kit/tools/check_kit.py --update
+Opus only, at a step's ACCEPT (freeze the files the step added, H3):
+    python3 -I lib-kit/tools/check_kit.py --freeze rust/tests/gates/g01.sh rust/tests/py/test_g01_ws.py ...
+    adds those files (repo-root relative; a folder = every file below it) to KIT.sha256; commit with "KIT:".
 Last line: "KIT: OK ..." or "KIT: CHANGED"; exit 0 / 1. Standard library only.
 """
 import hashlib
@@ -44,27 +52,33 @@ EXECUTOR_TRAILER = "openai/gpt-5.4"
 SUBJECT_RE = re.compile(r"^S(\d\d): (tests|code|review fix|question)( |$)")
 GATE_RE = re.compile(r"^rust/tests/gates/g(\d\d)\.sh$")
 CARGO = "rust/Cargo.toml"
-CARGO_PROTECTED = ("[lints", "[profile.release")
-CARGO_BANNED = re.compile(r"^\s*(build\s*=|rustflags|cargo-features|\[target\.)", re.M)
+CARGO_PROTECTED = ("[lints", "[profile")     # every [profile.*] (dev, test, bench too) is kit
+CARGO_BANNED = re.compile(r"^\s*(build\s*=|rustflags|cargo-features|\[target\.|\[patch\b|\[replace\b)", re.M)
+START_SUBJECT = "KIT: rust-lib start"          # the reviewer's first commit on rust-lib (HANDOFF.md 1)
+# L2: which files each executor commit kind may touch (repo-root relative prefixes).
+TEST_DIRS = ("rust/tests/", "gateway/tests/")
+QUESTION_DIR = "rust/questions/"
 # Kit paths, relative to the repo root. A folder means everything below it. Plus every file listed in KIT.sha256
 # (accepted gates, frozen tests/data goldens). Paths that must not exist at all (unless the reviewer makes them):
 # build scripts, cargo config and tool config files that could switch lints or tests off.
 KIT_DIRS = (
-    "rust/lib-kit", "rust/tests/golden", "rust/tests/lib", "rust/container", "rust/service", "rust/tools",
+    "rust/lib-kit", "rust/tests/golden", "rust/tests/lib", "rust/container", "rust/service", "rust/tools", ".github",
 )
 KIT_FILES = (
     "rust/docs/PLAN.md", "rust/docs/PLAN-LIB.md", "rust/docs/RULES.md", "rust/docs/HOME-RUN.md",
     "rust/docs/READING-GUIDE.md", "rust/include/kiko_kernel.h", "rust/tests/mock_upstream.py",
     "rust/tests/curl/lib.sh", "rust/tests/py/kktest.py", "rust/tests/py/test_s01_abi.py", "rust/LICENSE",
-    "rust/clippy.toml", "gateway/tests/kiko/test_kikolib_stdlib_only.py", ".github/workflows/kernel-gates.yml",
+    "rust/clippy.toml", "gateway/tests/kiko/test_kikolib_stdlib_only.py",
 )
 FORBIDDEN = (
     "rust/build.rs", "rust/.cargo", ".cargo", "rust/.clippy.toml", "rust/rustfmt.toml", "rust/.rustfmt.toml",
     "rust/rust-toolchain", "rust/rust-toolchain.toml",
 )
-# CI workflows named kernel*.yml are kit, except kernel.yml, which the implementer writes in S12.
-WORKFLOW_GLOB = ":(glob).github/workflows/kernel*.yml"
+# All of .github/ is kit (H4), except kernel.yml, which the implementer writes in S12; that file may not call
+# itself kernel-gates (the reviewer's evidence workflow).
+OWN_CI = ".github/workflows/kernel.yml"
 WORKFLOW_OWN = ":(exclude).github/workflows/kernel.yml"
+OWN_CI_BAD = re.compile(r"^\s*name\s*:\s*[\"']?kernel-gates\b", re.M)
 
 
 def _git(*args: str, repo: Path = REPO, check: bool = True) -> str:
@@ -105,7 +119,7 @@ def _parse_list(text: str) -> list[tuple[str, str]]:
 def pathspecs(listed: list[str]) -> list[str]:
     """Git pathspecs (repo root) of everything kit-owned; Cargo.toml is compared separately (shared file)."""
     names = set(KIT_DIRS) | set(KIT_FILES) | set(FORBIDDEN) | {n for n in listed if n != CARGO}
-    return sorted(names) + [WORKFLOW_GLOB, WORKFLOW_OWN]
+    return sorted(names) + [WORKFLOW_OWN]
 
 
 def _skip(p: Path) -> bool:
@@ -121,9 +135,7 @@ def _disk_files() -> list[str]:
             found.add(name)
         elif p.is_dir():
             found.update(q.relative_to(REPO).as_posix() for q in p.rglob("*") if q.is_file() and not _skip(q))
-    for q in (REPO / ".github" / "workflows").glob("kernel*.yml"):
-        if q.name != "kernel.yml":
-            found.add(q.relative_to(REPO).as_posix())
+    found.discard(OWN_CI)
     return sorted(found)
 
 
@@ -140,13 +152,20 @@ def _check_disk(rows: list[tuple[str, str]]) -> list[str]:
             bad.append(f"unlisted file in a kit path: {name}")
     cargo = REPO / CARGO
     if cargo.is_file() and CARGO_BANNED.search(cargo.read_text(encoding="utf-8")):
-        bad.append(f"{CARGO}: build=, rustflags, cargo-features or [target.*] is not allowed (kit)")
+        bad.append(f"{CARGO}: build=, rustflags, cargo-features, [target.*], [patch], [replace] not allowed (kit)")
+    own = REPO / OWN_CI
+    if own.is_file() and OWN_CI_BAD.search(own.read_text(encoding="utf-8", errors="replace")):
+        bad.append(f"{OWN_CI} may not be named kernel-gates (that name is the kit's evidence workflow)")
     return bad
 
 
 def _s00(repo: Path, head: str) -> str:
+    """The newest 'KIT: rust-lib start' commit after the S00 kit commit, else the S00 commit, else ''."""
     out = _git("log", "--format=%H", "-F", f"--grep={S00_SUBJECT}", head, repo=repo).split()
-    return out[-1] if out else ""
+    if not out:
+        return ""
+    start = _git("log", "-1", "--format=%H", "-F", f"--grep={START_SUBJECT}", f"{out[-1]}..{head}", repo=repo)
+    return start.strip() or out[-1]
 
 
 def _commits(repo: Path, rng: str) -> list[dict]:
@@ -195,7 +214,22 @@ def check_commits(commits: list[dict], tests_seen: set[str]) -> list[str]:
             if g and not (g.group(1) == step and kind in ("tests", "review fix")):
                 bad.append(f"gate edit {tag}: {f} may change only in 'S{g.group(1)}: tests' or "
                            f"'S{g.group(1)}: review fix'")
+        bad += _kind_files(tag, kind, c["files"])
     return bad
+
+
+def _kind_files(tag: str, kind: str, files: list[str]) -> list[str]:
+    """L2: tests commits only touch test folders, question commits only rust/questions/, code commits no tests."""
+    if kind == "tests":
+        return [f"files {tag}: a tests commit may touch only {'/ '.join(TEST_DIRS)}: {f}" for f in files
+                if not f.startswith(TEST_DIRS)]
+    if kind == "question":
+        return [f"files {tag}: a question commit may touch only {QUESTION_DIR}: {f}" for f in files
+                if not f.startswith(QUESTION_DIR)]
+    if kind == "code":
+        return [f"files {tag}: a code commit may not add, change or delete tests ({f}); tests go in the tests "
+                f"commit, a wrong test in a review fix" for f in files if f.startswith(TEST_DIRS)]
+    return []
 
 
 def _tests_before(repo: Path, rev: str) -> set[str]:
@@ -211,6 +245,9 @@ def _ci_plan(commits: list[dict]) -> list[str]:
             want = "RED (tests before code)" if m.group(2) == "tests" else (
                 "any (question)" if m.group(2) == "question" else "GREEN")
             plan.append(f"CI: {c['sha'][:12]} S{m.group(1)} {m.group(2):<10} -> kernel-gates run must be {want}")
+    if plan:
+        plan.append("CI: gh run list --workflow kernel-gates.yml --branch rust-lib --limit 100 "
+                    "--json headSha,conclusion,url   (a commit without a run = REJECT)")
     return plan
 
 
@@ -225,7 +262,7 @@ def _check_history(rows: list[tuple[str, str]]) -> list[str]:
                if ln and not ln.split(" ", 1)[1].startswith("KIT:")]
         log = _git("log", "--format=%h %s", f"{base}..HEAD", "--", CARGO)
         bad += [f"non-KIT commit changes the protected part of {CARGO}: {ln}" for ln in log.splitlines()
-                if ln and not ln.split(" ", 1)[1].startswith("KIT:") and _cargo_changed(ln.split(" ", 1)[0])]
+                if ln and not ln.split(" ", 1)[1].startswith("KIT:") and _cargo_changed(ln.split(" ", 1)[0], REPO)]
         last_kit = _git("log", "-1", "--format=%H", "-E", "--grep=^KIT:", "HEAD").strip() or base
         tests_seen = _tests_before(REPO, last_kit)
         return bad + check_commits(_commits(REPO, f"{last_kit}..HEAD"), tests_seen)
@@ -233,10 +270,10 @@ def _check_history(rows: list[tuple[str, str]]) -> list[str]:
         return [f"git not usable: {exc}"]
 
 
-def _cargo_changed(sha: str) -> bool:
+def _cargo_changed(sha: str, repo: Path) -> bool:
     """Cargo.toml is shared (the implementer adds features and crates); only its protected part is kit."""
-    old = _git("show", f"{sha}^:{CARGO}", check=False).encode("utf-8")
-    new = _git("show", f"{sha}:{CARGO}", check=False).encode("utf-8")
+    old = _git("show", f"{sha}^:{CARGO}", repo=repo, check=False).encode("utf-8")
+    new = _git("show", f"{sha}:{CARGO}", repo=repo, check=False).encode("utf-8")
     return _sha(old, CARGO) != _sha(new, CARGO) or bool(CARGO_BANNED.search(new.decode("utf-8")))
 
 
@@ -255,6 +292,12 @@ def reviewer(base: str, repo: Path, head: str) -> int:
         stat = _git("diff", "--stat", "--no-renames", base, head, "--", *specs, repo=repo).strip()
         if stat:
             bad += [f"kit path changed since KIT_BASE: {ln.strip()}" for ln in stat.splitlines()]
+        # C1: per commit, so an edit that a later commit reverts (end-to-end diff empty) is still caught
+        log = _git("log", "--format=%h %s", "--no-renames", f"{base}..{head}", "--", *specs, repo=repo)
+        bad += [f"commit touches a kit path (even if reverted later): {ln}" for ln in log.splitlines() if ln]
+        log = _git("log", "--format=%h %s", f"{base}..{head}", "--", CARGO, repo=repo)
+        bad += [f"commit changes the protected part of {CARGO} or adds a banned key: {ln}"
+                for ln in log.splitlines() if ln and _cargo_changed(ln.split(" ", 1)[0], repo)]
         old = _git("show", f"{base}:{CARGO}", repo=repo).encode("utf-8")
         new = _git("show", f"{head}:{CARGO}", repo=repo).encode("utf-8")
         if _sha(old, CARGO) != _sha(new, CARGO):
@@ -284,6 +327,26 @@ def _update(rows: list[tuple[str, str]]) -> None:
     print(f"KIT: list rewritten ({len(body)} files); commit it with a subject starting 'KIT:'")
 
 
+def _freeze(rows: list[tuple[str, str]], paths: list[str]) -> int:
+    """H3: add the files a step added (accepted gate, tests, goldens) to KIT.sha256, so they become kit."""
+    names = set()
+    for raw in paths:
+        p = (REPO / raw).resolve()
+        if not p.exists() or REPO.resolve() not in p.parents:
+            print(f"--freeze: {raw} does not exist inside the repo")
+            return 2
+        names.update([p.relative_to(REPO.resolve()).as_posix()] if p.is_file() else
+                     [q.relative_to(REPO.resolve()).as_posix() for q in p.rglob("*") if q.is_file() and not _skip(q)])
+    listed = dict((name, digest) for digest, name in rows)
+    listed.update({n: _sha((REPO / n).read_bytes(), n) for n in names})
+    text = (REPO / LIST).read_text(encoding="utf-8")
+    head = [ln for ln in text.splitlines() if ln.startswith("#")]
+    body = [f"{d}  {n}" for n, d in sorted(listed.items())]
+    (REPO / LIST).write_text("\n".join(head + body) + "\n", encoding="utf-8", newline="\n")
+    print(f"KIT: froze {len(names)} files ({len(body)} listed); commit with a subject starting 'KIT:'")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     args = argv[1:]
     if args[:1] == ["--reviewer"] and len(args) >= 2:
@@ -297,8 +360,10 @@ def main(argv: list[str]) -> int:
     if args == ["--update"]:
         _update(rows)
         return 0
+    if args[:1] == ["--freeze"] and len(args) > 1:
+        return _freeze(rows, args[1:])
     if args:
-        print("usage: check_kit.py | --update | --reviewer KIT_BASE [--repo PATH] [--head REF]")
+        print("usage: check_kit.py | --update | --freeze PATH... | --reviewer KIT_BASE [--repo PATH] [--head REF]")
         return 2
     bad = _check_disk(rows) + _check_history(rows)
     for line in bad:

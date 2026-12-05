@@ -17,6 +17,6 @@
 #   S12.5: (kit) `check_ci.py ../.github/workflows/kernel.yml`: no `continue-on-error`, no `|| true` / `|| :`, no
 #       `if:` except `if: always()` / `if: failure()` (report and upload steps), no `--skip`/`--exclude`/`-k`
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+cd "$(git rev-parse --show-toplevel)/rust"
 echo "NOT IMPLEMENTED: tests/gates/g12.sh"
 exit 1

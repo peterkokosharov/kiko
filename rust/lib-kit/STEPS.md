@@ -15,10 +15,17 @@ steps R01-R09; it uses this kernel only through its C ABI and the `kikokernel` w
    `SNN: code - <what>`: the code and the `docs/WORKLOG.md` line; gate GREEN. Later fixes:
    `SNN: review fix - <what>`. Questions: `SNN: question N`. No other subject form; no merge commits; author AND
    committer `Peter Kokosharov <peter.kokosharov@gmail.com>`; trailer line `AI-Models: openai/gpt-5.4` in every
-   commit message.
-2. **`tests/gates/gNN.sh`** keeps its comment block, sources `tests/lib/check.sh` and runs one
-   `check SNN.k -- <command>` per check id `[SNN.k]` below that is not marked "(kit)", then `check_done`. Only
-   `check` may print an OK line; the literal text `OK:` in a gate script is RED (check_rules.py G1). Ids marked
+   commit message. Files per kind (checked per commit): `SNN: tests` touches only `tests/` and `gateway/tests/`
+   (Rust tests as integration tests in `tests/*.rs`, not inline in `src/`); `SNN: question N` only `questions/`;
+   `SNN: code` nothing under `tests/` or `gateway/tests/`; `SNN: review fix` anything that is not kit. Never add or
+   remove a line in a test file that existed before the step: new tests go into new files (N17). At ACCEPT the
+   reviewer freezes every file your step added under `tests/` and `gateway/tests/`.
+2. **`tests/gates/gNN.sh`** is exactly the G1 grammar (`lib-kit/RULES-N.md`): the shebang, its comment block,
+   `set -euo pipefail`, `cd "$(git rev-parse --show-toplevel)/rust"`, `source tests/lib/check.sh`, one line
+   `check SNN.k -- <command>` per check id `[SNN.k]` below that is not marked "(kit)", then `check_done`; nothing
+   else (no echo, printf, variables, quotes, pipes, functions). A command is a test script or test runner with plain
+   arguments, e.g. `check S01.1 -- python3 -X dev -W error tests/py/test_g01_ws.py`; trivially true commands are
+   refused. Only `check` prints OK lines, signed with a per-run token that only `gate.sh` knows. Ids marked
    "(kit)" are run by `gate.sh` itself. `gNN.sh` is written in `SNN: tests` and changed later only in
    `SNN: review fix` commits (never in `SNN: code`, never in a commit of another step).
 3. **Evidence is CI, not your logs.** Every push to `rust-lib` runs `.github/workflows/kernel-gates.yml` (kit):
@@ -45,11 +52,12 @@ steps R01-R09; it uses this kernel only through its C ABI and the `kikokernel` w
 ## S01 server, WebSocket, HTTP + audit table
 Network: no extra host.
 Build:
-- `docs/AUDIT-STATUS.md`: one table row per finding of `bug-pickle.md` (C1-C10, M1-M12, L1-L12 = the twelve
-  "Low / polish" bullets in order) and `deev-seek-v4.1.md` (F1-F14), format as `lib-kit/tools/check_audit.py`
-  says: `| ID | fixed | <commit> | <test file>::<test name> |` or `| ID | open | SNN | <why> |`. A row may say
-  fixed only with a commit of this branch and a test that exists. Fixes that belong to S02/S03 are
-  `open | S02 | ...` until then; from S03 on no high/medium (C*, M*, F1-F8) may be open.
+- `docs/AUDIT-STATUS.md` is pre-filled by the reviewer (one row per finding of `bug-pickle.md` C1-C10, M1-M12,
+  L1-L12 and `deev-seek-v4.1.md` F1-F14: `fixed`, `open | SNN`, `kit` or `owner`). You flip the `open` rows of your
+  step to `| ID | fixed | <commit> | <test file>::<test name> |`: the commit must be of this branch AND touch that
+  test file, and the test must exist. A commit cannot name its own sha: keep the row `open | SNN` in the fixing
+  commit and flip it in the next commit of the step (code or review fix). `kit`/`owner` rows are not yours to
+  change (question file if you disagree). From S03 on no high/medium (C*, M*, F1-F8) may be `open`.
 - WS: unmasked client frame -> close 1002; control frame > 125 bytes or fragmented -> 1002. HTTP: request with
   both `Transfer-Encoding` and `Content-Length` -> 400. `kk_events_next` checks the out-pointer before it pops.
   `kk_req_respond` validates headers before it marks the request answered.
@@ -103,7 +111,7 @@ Build:
   `guard(..)`/`guard_or(..)` call; null checks of every `*_free` and the static of `kk_version` move inside it.
 - `docs/SIZE.md`: limits column = `lib-kit/budgets.toml` values (`[lib]`, `[b]`), result OK/OVER honestly; the
   10.22 ms overhead stays OVER until S11. No other limit in the file.
-- `docs/AUDIT-STATUS.md`: every high/medium row `fixed`.
+- `docs/AUDIT-STATUS.md`: no high/medium row `open` (each `fixed`, or `kit`/`owner` as the reviewer pre-filled it).
 Checks (`tests/gates/g03.sh`):
 - [S03.1] gateway SSE error with a real newline -> one event, one `data:` line, valid JSON
 - [S03.2] every function in `src/ws.rs` <= 60 lines (count from `fn` to its closing brace)

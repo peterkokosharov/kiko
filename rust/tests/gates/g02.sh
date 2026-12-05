@@ -25,6 +25,6 @@
 #   S02.7: every row of `tests/golden/retry_rules.json` `retry_after` (1e300, -1, NaN, inf, year 9999, ...):
 #       attempts and mock counts as listed, each call returns within its `max_call_ms`
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+cd "$(git rev-parse --show-toplevel)/rust"
 echo "NOT IMPLEMENTED: tests/gates/g02.sh"
 exit 1

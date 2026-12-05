@@ -14,6 +14,6 @@
 #   S11.2: soak `[runs] soak_requests` streams: growth and fds within budget
 #   S11.3: every curl script and `g01..g10` run `[runs] flake_repeats` times GREEN (N13)
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+cd "$(git rev-parse --show-toplevel)/rust"
 echo "NOT IMPLEMENTED: tests/gates/g11.sh"
 exit 1

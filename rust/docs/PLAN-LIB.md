@@ -18,7 +18,8 @@ Read on 2026-12-05 (read-only): `kiko-src/rust` (all kit files, git log, `bug-pi
 1. Order: phase B kikolib first (S01-S12), then phase A rexlib. (Step numbers here follow the kit of 2026-12-05:
    the old S01 was split into S01-S03, so every later step moved up by two.)
 2. rexlib keeps its logic (router, costs, loop, wires, storage) in Python; it takes only transport,
-   streaming/cancel/SSE and file search from the Rust kernel. The wires re-check is void.
+   streaming/cancel/SSE from the Rust kernel. File search is NOT in the kiko kernel: if it goes native at all, it is
+   rex's own crate `rex-fs` (rex `rust/native/`), decided by the rex R01 review. The wires re-check is void.
 3. Publishing `kiko-kernel` on PyPI is NOT decided: S12 (and R08 in rex) prepare packaging, no publish or upload step.
 4. Kit (S00) lives in `rust/lib-kit/`; steps, checks and gate ids: `lib-kit/STEPS.md`; rules with their
    checkers: `lib-kit/RULES-N.md`; gate: `lib-kit/tools/gate.sh`. N10 is tightened there (POST: 429/503/529;
@@ -70,7 +71,7 @@ Moved: rexlib phase: see rex/rust/ (`rex/rust/PLAN.md` section 1).
  kikolib (pure Python, py3-none-any)          rexlib-py / lib-runtime-rex (pure Python, py3-none-any)
    factory: kind "server","http","sse",...        providers.default_http() -> KernelHttp | StdlibHttp
    impl "kernel" (probe = kikokernel loads)       wire.sse -> kernel parser | Python parser
-   impl "stdlib"  (today's code = fallback)       core.native -> kernel fs | _fallback.py
+   impl "stdlib"  (today's code = fallback)       core.native -> rex-fs (rex crate) | _fallback.py
         \                                         /
          kikokernel  (ctypes wrapper, stdlib only; wheel "kiko-kernel", py3-none-<platform>)
               |
@@ -231,7 +232,8 @@ Risks (technical; decided here):
   never breaks rex silently, rex moves its pin in a reviewed rex `KIT:` commit.
 
 Questions for the owner (yes/no, one at a time):
-1. Scope: rexlib keeps its logic in Python and gets the Rust kernel only for transport, streaming and file search
-   (most of its 7,000 lines stay readable Python) - agreed?
+1. Scope: rexlib keeps its logic in Python and gets the Rust kernel only for transport and streaming; file search,
+   if native at all, comes from rex's own crate rex-fs after the R01 review (most of its 7,000 lines stay readable
+   Python) - agreed?
 2. Publishing: a new binary package `kiko-kernel` on PyPI under the owner's account (Linux and macOS wheels; BSD
    builds from source) - agreed?

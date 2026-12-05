@@ -4,7 +4,11 @@
 # Kit files and their sha256, paths relative to the kiko repo root (CRLF read as LF; rust/Cargo.toml = only its
 # [lints*]/[profile.release] part). Every file under a kit path must be listed here (check_kit.py); this list is
 # changed only by the reviewer in a "KIT:" commit (check_kit.py --update), which then becomes the new KIT_BASE.
-32a7d3e3843a14272dd3f96a12d5a2391baf12eb4ad3e59b1264d8a18abe485d  .github/workflows/kernel-gates.yml
+d94040ab407ca0e97eb6e1591399fc7d59b742fb0b3200eb087a5fa51246b6e3  .github/workflows/kernel-gates.yml
+c69a5d06d96f3329aaf13da7f592e34065ef1ba29c6d667c0be6e5766c1c9fd1  .github/workflows/kiko-lite-pypi.yml
+a34851d797de20bf9565e2904090ba97ae169127bb26fae5bb9bbe6506360f1d  .github/workflows/kikolib-pypi.yml
+e8f91a686b969eb92c7f57c9da3dc5f2947600f7f4887f8c9688cd56ca246f6e  .github/workflows/tests.yml
+c063faf39e4a6f57f83fbb1c4ecda89ebd5734cbd1c6a23d7fedeadd6674ecda  .github/workflows/win-tray.yml
 388715a34dc505e2392b023a2c8d08f8e1f2c168d464fb9dbc624663dd97f3f6  gateway/tests/kiko/test_kikolib_stdlib_only.py
 cfd0771fd2074c34bb269304f53ac6ee8121d77b8226f105569d47bc1598477c  rust/Cargo.toml
 1d6c6108abaa149fb4e1025a71ba728251dd829152552501440b92d4b6b01f45  rust/LICENSE
@@ -19,26 +23,27 @@ c475346318ee55a48162922518bb9b4a4384194f1567627f7a2775cfbd4b77e3  rust/container
 9f1b25191f8c636f1f64f9ba9ed6857f527ce85ed6e0cf9f56e73072e8726f3c  rust/container/stop.sh
 fed2fda85b75d7fad0584eada594c54255e340e2905234cdfde4222a6fcbd592  rust/container/team.env
 ac9404a07495bc1d36e1f434759dc9d2f15afd0a19b0aa320bcbb6e025809552  rust/docs/HOME-RUN.md
-bc3760d201d7716ae2352a1f006cfd1d663e452026b721b64f8606c911cdccca  rust/docs/PLAN-LIB.md
+d81eef7fb13d5fc69695b0a3bcef3b7f62bd9b578c45160f69e993a8c33231f1  rust/docs/PLAN-LIB.md
 db33daae2da7fefff81c88c5e910710b7b97c7b77c9f6f6850d690af61718ee6  rust/docs/PLAN.md
 757d0a1c44ddba248536f015522a428d76c88a4d16a80323000bd79b1ac9f157  rust/docs/READING-GUIDE.md
 adffc45c68e16a6ee90b96a036f51e2c38f6cbda993a880ebd0270a1a4772fe7  rust/docs/RULES.md
 a1f3013ef25ac00f55f98c0d808a136b2d952d4ad06f8c3e6924fccd59f687b5  rust/include/kiko_kernel.h
-1d8ebf7fdf2d18794811bb29834a69b25810d7ba01478760f332f6b4b1e86592  rust/lib-kit/HANDOFF.md
-5acce0b6427ecedd57084390cf89b53fc6ce0ab62cc663d3ed8657445f7a1a30  rust/lib-kit/RULES-N.md
-55e85a76d18f188d3c3eab76793a37934f8a3dc0feeaa58f8b337772ab627651  rust/lib-kit/STEPS.md
+c47ca42b16fd072d1ec0da10219397d8fb3b5b10980e76eab15404e235a17e38  rust/lib-kit/HANDOFF.md
+f57c624d7bbc6a70656823085e5bcdb27c19bb62c361f6635dccd3cdad027800  rust/lib-kit/RULES-N.md
+354583f930a8685ad0447b87beded03b8e91da0324e8bca94889093cf9d64e39  rust/lib-kit/STEPS.md
 3970b2679f7a86a2f9b361d6d8735b9c36178e1407cbd85f30c934a939da192e  rust/lib-kit/budgets.toml
 82613dec0cde764eb7f7f6d825a5dbe5c5c44c5465797ca7b1d2f6ae98d548da  rust/lib-kit/reviews/README.md
-d20c0db931f30089b15196695ac7e843f06d3469681b73ff018920807c42f020  rust/lib-kit/tools/check_audit.py
+49eaad01fda72e2f5abf1e1f78d532c2aab041da73198052151864902fa27e8a  rust/lib-kit/tools/check_audit.py
 bf6b9a7e8c29eef54907238ccb2a92e8197f4052738ce5b87ebb581bdad35b80  rust/lib-kit/tools/check_ci.py
-424a085bf4ab99134b29454005dc8a635589abdf94d03d672dfe8b23029638fc  rust/lib-kit/tools/check_kit.py
-44f80f1146e9d352a96112ddd1e98d8f14258621c00896275865306c3fc10513  rust/lib-kit/tools/check_rules.py
-cc6651b3c47b0725373dadd97d56a760a9a71dfc39d5c11e2107c38d37f8223a  rust/lib-kit/tools/gate.sh
+878ca8175b1a7439143e18157f77e0115cab9ae5232f0cc2a55459dc28b9119e  rust/lib-kit/tools/check_kit.py
+ddfa34918df49d9a46b1cbd5123de99050529fe6ed4f33ba14e0cd996876d126  rust/lib-kit/tools/check_rules.py
+b46b8a337075986c74402671a5a984785459afe6e5d8779d879b0082dbc2eb1f  rust/lib-kit/tools/gate.sh
 d7ce096189b99b47f38902893984eed4dd5888a682379ec4850b59d22a220e46  rust/service/kernel.toml
 5b96f362466b1d2ad192a874fe4c964cf88308b36b0dcf4f80d104130f1511ac  rust/service/kiko-kernel.service
 dc20bc7381eb3b68667e55a51feb8afafca9129dda73003e3a8a5b04edeeb2b7  rust/service/kiko_kernel
 702c68ea35545a445a1921b150e14cd681ed466d77cbb45276c855179b0309b6  rust/service/net.kiko.kernel.plist
 2c9764501fe0540108a209349531fa7674ff9ffb96490f307d2783446449c4c8  rust/tests/curl/lib.sh
+12aae41419bf2e723fba5461c1c60753ce11b22f263d91792fd1b2b53e695355  rust/tests/golden/baseline-counts.json
 e2e6753066dd68f80ade12d3f512c58c19324dee5da42ee24bf533fcf8a5f6f9  rust/tests/golden/retry_after.json
 76131f7c248bb276803c86bdb57c8a3d11fd1372546b7e7d75d7e11f8629ec90  rust/tests/golden/retry_rules.json
 2b70d450c3d15e83251376fced1efcc3fb2f6b387c42d1a7682f45b4f08d0e8d  rust/tests/golden/sse_encode.json
@@ -48,7 +53,7 @@ f69df63d6a1c06c53e3028f269d636039a34d5a93ac5bb735ff4f0beda94a340  rust/tests/gol
 dae0b91ae91817ddb7ebfb30abf349808b3e0c2e9c2bdbad5bad6365cbaaeca1  rust/tests/golden/tls/server.pem
 e239ac6e561bd493ebc1f100924427ebacaf5030d189121b37b44c51cabab69b  rust/tests/golden/tls/test-ca.pem
 4e362e9ce55891bc5f56d0d87f61d6948305f82e8faf309373d9385d2837d62a  rust/tests/golden/tokens.json
-99f305e6da0c9d4a30f2d6171f9a5951d764e15f1892704169aa99e5e6e33779  rust/tests/lib/check.sh
+3799897850dc49cf58e65da165f00e666a84b9bcd6edee2062a9ce07db05f60a  rust/tests/lib/check.sh
 2b3c54a21f12d3d83de423923a1f942ff681d1409b4779e42b89143b3f0803c5  rust/tests/mock_upstream.py
 744955416745f5ecded822201bfb7f61a98e490074e4d570a6b5be19bf66f294  rust/tests/py/kktest.py
 5ed0629db31baabd1ed7de312dbc25c100ee25fd479682603c2884143ce0d258  rust/tests/py/test_s01_abi.py

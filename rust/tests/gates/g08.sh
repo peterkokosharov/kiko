@@ -15,6 +15,6 @@
 #   S08.3: `KIKO_KERNEL_LIB=/nonexistent` -> stdlib + exactly one DEBUG line, no WARNING
 #   S08.4: `test_kikolib_stdlib_only.py` GREEN unchanged
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+cd "$(git rev-parse --show-toplevel)/rust"
 echo "NOT IMPLEMENTED: tests/gates/g08.sh"
 exit 1

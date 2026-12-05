@@ -1,0 +1,7 @@
+{
+  "_comment": "KIT-OWNED (H2). Minimum passed tests per suite of the base gate (container/convict-gate S14), read by lib-kit/tools/check_rules.py --counts in gate.sh section 2. A suite = the output lines after the section header that starts with 'section' up to the next '== ' header; passed = sum of 'N passed' plus 'Ran N tests'. Fewer than min_passed = RED (tests lost, filtered or neutralised). Values of 2026-12-05 counted from the tree at the kit commit (15 #[test] in src/, 52 unittest methods in tests/py); the reviewer confirms them against the first CI run on rust-lib and raises them in KIT commits as accepted steps add tests (never lowers them without a written reason in reviews/).",
+  "suites": {
+    "cargo_test": {"section": "== cargo test", "min_passed": 15},
+    "python_unittest": {"section": "== python tests", "min_passed": 52}
+  }
+}

@@ -16,6 +16,6 @@
 #   S03.4: (kit) `check_rules.py --step S03` prints `RULES: OK` (N1 is active from here)
 #   S03.5: (kit) `check_audit.py --step S03`: no open high/medium row
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+cd "$(git rev-parse --show-toplevel)/rust"
 echo "NOT IMPLEMENTED: tests/gates/g03.sh"
 exit 1

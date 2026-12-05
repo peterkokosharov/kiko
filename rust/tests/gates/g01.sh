@@ -18,6 +18,6 @@
 #   S01.6: (kit) `check_audit.py --step S01`: every finding has exactly one row; fixed rows name a commit that is
 #       an ancestor of HEAD and a test that exists
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+cd "$(git rev-parse --show-toplevel)/rust"
 echo "NOT IMPLEMENTED: tests/gates/g01.sh"
 exit 1

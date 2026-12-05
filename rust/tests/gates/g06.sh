@@ -14,6 +14,6 @@
 #   S06.2: `cargo test` and `tests/py` GREEN inside Alpine
 #   S06.3: kikolib tests touched by S08/S09 run on musl (until S08 exists: the kernel Python tests)
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+cd "$(git rev-parse --show-toplevel)/rust"
 echo "NOT IMPLEMENTED: tests/gates/g06.sh"
 exit 1

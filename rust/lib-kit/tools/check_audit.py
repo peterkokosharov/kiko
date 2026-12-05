@@ -6,14 +6,19 @@
 
 What and why: a status table is easy to fill with "fixed" words. Here every finding of bug-pickle.md and
 deev-seek-v4.1.md must have exactly one row, and a "fixed" row must name a commit that really is in this branch
-and a test that really exists in the tree.
+and a test that really exists in the tree, and that commit must itself touch that test file (a fix without its test
+proves nothing). The reviewer pre-fills the table in a "KIT:" commit; the implementer flips rows.
 Row format (one per finding; header and |---| rows are ignored):
     | C1 | fixed | <commit sha, 7-40 hex> | <test file>::<test name> |
     | L3 | open  | S03 | <why, which step> |
+    | M11 | kit   | - | <why: the kit (rules, gates, CI) covers it> |
+    | M7 | owner | - | <why: an owner decision, outside the steps> |
+A commit cannot name its own sha: mark the row `open | SNN | ...` in the fixing commit, then flip it to
+`fixed | <that sha> | ...` in the next commit of the step (code or review fix).
 <test file> is relative to rust/ or to the repo root; <test name> must be defined there (Rust `fn name`,
 Python `def name`, shell `name()`), or be a check id `SNN.k` that the file runs with `check SNN.k --`.
 Usage (from anywhere): python3 -I lib-kit/tools/check_audit.py --step SNN
-From S03 on no high or medium finding may be open. Last line "AUDIT: OK" or "AUDIT: RED"; exit 0 / 1. Stdlib only.
+From S03 on no high or medium finding may be open (kit and owner rows are not open). Last line "AUDIT: OK" or "AUDIT: RED"; exit 0 / 1. Stdlib only.
 """
 import re
 import subprocess
@@ -50,8 +55,10 @@ def _row_errors(fid: str, status: str, ref: str, detail: str, step: int) -> list
         if SEVERITY[fid] in ("high", "medium") and step >= STRICT_FROM:
             return [f"{fid}: {SEVERITY[fid]} finding still open"]
         return []
+    if status in ("kit", "owner"):
+        return [] if ref == "-" and detail else [f"{fid}: {status} rows need '| {status} | - | why |'"]
     if status != "fixed":
-        return [f"{fid}: status must be 'fixed' or 'open', not '{status}'"]
+        return [f"{fid}: status must be fixed, open, kit or owner, not '{status}'"]
     out = []
     if not re.fullmatch(r"[0-9a-f]{7,40}", ref) or not _git_ok("cat-file", "-e", f"{ref}^{{commit}}"):
         out.append(f"{fid}: commit '{ref}' does not exist")
@@ -63,7 +70,15 @@ def _row_errors(fid: str, status: str, ref: str, detail: str, step: int) -> list
         out.append(f"{fid}: test '{detail}' (file::name) not found")
     elif not _defined(path, name):
         out.append(f"{fid}: test '{name}' is not defined in {file_}")
+    elif not out and path.resolve().relative_to(REPO.resolve()).as_posix() not in _touched(ref):
+        out.append(f"{fid}: commit {ref} does not touch {file_} (the fixing commit must carry its test)")
     return out
+
+
+def _touched(ref: str) -> set[str]:
+    out = subprocess.run(["git", "diff-tree", "--no-commit-id", "--name-only", "-r", "--root", ref], cwd=REPO,
+                         capture_output=True, text=True)
+    return set(out.stdout.split())
 
 
 def check(step: int) -> list[str]:

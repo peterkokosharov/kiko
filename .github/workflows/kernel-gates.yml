@@ -30,7 +30,7 @@ jobs:
       - name: Tools (system libcurl, Rust stable with clippy and rustfmt)
         run: |
           sudo apt-get update
-          sudo apt-get install -y libcurl4-openssl-dev curl binutils python3
+          sudo apt-get install -y build-essential pkg-config libcurl4-openssl-dev curl binutils python3
           rustup toolchain install stable --profile minimal --component clippy --component rustfmt
           rustup default stable
           python3 --version

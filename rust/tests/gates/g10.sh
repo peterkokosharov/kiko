@@ -15,6 +15,6 @@
 #   S10.3: SIGTERM mid-stream -> exit 0, no traceback
 #   S10.4: canary key `test-key-canary-0001` never in stderr or logs
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+cd "$(git rev-parse --show-toplevel)/rust"
 echo "NOT IMPLEMENTED: tests/gates/g10.sh"
 exit 1

@@ -15,6 +15,6 @@
 #       test under `timeout 3`)
 #   S05.3: `grep` proves no `signal(`/`sigaction` in `src/`
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+cd "$(git rev-parse --show-toplevel)/rust"
 echo "NOT IMPLEMENTED: tests/gates/g05.sh"
 exit 1
