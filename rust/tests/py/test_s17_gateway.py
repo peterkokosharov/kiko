@@ -24,7 +24,8 @@ class Gateway(unittest.TestCase):
             cfg = os.path.join(tmp, "kernel.toml")
             with open(cfg, "w", encoding="utf-8") as f:
                 f.write('[server]\nhost = "127.0.0.1"\nport = 0\ndrain_seconds = 1\n'
-                        '[upstream]\nbase_url = "http://127.0.0.1:9/v1"\ntimeout_seconds = 3\n')
+                        '[upstream]\nbase_url = "http://127.0.0.1:9/v1"\ntimeout_seconds = 3\n'
+                        '[retry]\nattempts = 1\n')
             env = dict(os.environ, KIKO_UPSTREAM_KEY="k", PYTHONPATH=str(kktest.ROOT / "python"),
                        KIKO_KERNEL_LIB=str(kktest.lib_path()), PYTHONDONTWRITEBYTECODE="1")
             p = subprocess.Popen([sys.executable, "-u", "-m", "kikokernel.gateway", "--config", cfg],

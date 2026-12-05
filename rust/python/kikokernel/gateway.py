@@ -104,8 +104,8 @@ class Gateway:
         stream = bool(obj.get("stream"))
         headers = self._up_headers() + [("Content-Type", "application/json")]
         if not stream:
-            # POST is not idempotent: no automatic retry (a retry could duplicate upstream work and cost)
-            r = self.cli.send("POST", self.base_url + "/chat/completions", headers=headers, body=body, timeout_ms=self.timeout_ms)
+            # the kernel retries a POST only when the upstream did not process it (429/502/503/504/529, connect failed)
+            r = self.cli.send("POST", self.base_url + "/chat/completions", headers=headers, body=body, timeout_ms=self.timeout_ms, retry=self.retry)
             resp_body = r.read_all(); status = r.status; r.free()
             req.respond(status, resp_body, [("Content-Type", "application/json")])
             return
@@ -113,7 +113,7 @@ class Gateway:
         req.stream_begin(200, [("Content-Type", "text/event-stream"), ("Cache-Control", "no-cache")])
         r = None
         try:
-            r = self.cli.send("POST", self.base_url + "/chat/completions", headers=headers, body=body, timeout_ms=self.timeout_ms, ping_to=req)
+            r = self.cli.send("POST", self.base_url + "/chat/completions", headers=headers, body=body, timeout_ms=self.timeout_ms, retry=self.retry, ping_to=req)
             while True:
                 chunk = r.read()
                 if not chunk:

@@ -118,6 +118,26 @@ fn over_budget(start: std::time::Instant, delay_ms: u64, budget_ms: u32) -> bool
     elapsed >= budget_ms as u64 || elapsed.saturating_add(delay_ms) > budget_ms as u64
 }
 
+fn is_idempotent(method: &str) -> bool {
+    matches!(method.to_ascii_uppercase().as_str(), "GET" | "HEAD" | "OPTIONS" | "PUT" | "DELETE")
+}
+
+/// Statuses where the upstream did not process the request (rate limit, overloaded, gateway trouble).
+/// Only these are retried for a non-idempotent method such as POST; other statuses (408, 409, 500 ...) may
+/// mean the work was done or started.
+const NOT_PROCESSED: [u16; 5] = [429, 502, 503, 504, 529];
+
+fn status_retryable(method: &str, pol: &crate::retry::Policy, status: u16) -> bool {
+    pol.retry_on.contains(&status) && (is_idempotent(method) || NOT_PROCESSED.contains(&status))
+}
+
+/// Transport errors worth a retry. For POST only a failed connect (-3: refused, reset, DNS) qualifies: that
+/// happened before any request byte was sent. A timeout (-5) or lost connection (-6) after the send leaves
+/// the outcome unknown, so a POST is never retried then.
+fn error_retryable(method: &str, code: i32) -> bool {
+    if is_idempotent(method) { matches!(code, -6..=-3) } else { code == -3 }
+}
+
 fn resp_retry_delay_ms(resp: &crate::client::Response, pol: &crate::retry::Policy, attempt: u32) -> u64 {
     let mut delay_ms = crate::retry::backoff_delay_ms(pol, attempt);
     if let Some((_, v)) = (0..resp.header_count()).filter_map(|i| resp.header(i)).find(|(k, _)| k.eq_ignore_ascii_case("retry-after")) {
@@ -163,7 +183,7 @@ pub unsafe extern "C" fn kk_http_send(
             match (*c).inner.send(request) {
                 Ok(mut resp) => {
                     let status = resp.status();
-                    let retryable = pol.retry_on.contains(&status);
+                    let retryable = status_retryable(&method, &pol, status);
                     let has_more = attempt + 1 < pol.attempts;
                     if retryable && has_more {
                         let delay_ms = resp_retry_delay_ms(&resp, &pol, attempt);
@@ -181,7 +201,7 @@ pub unsafe extern "C" fn kk_http_send(
                 }
                 Err((msg, code)) => {
                     last_err = Some((msg, code));
-                    let retryable = matches!(code, -6..=-3) && attempt + 1 < pol.attempts;
+                    let retryable = error_retryable(&method, code) && attempt + 1 < pol.attempts;
                     if !retryable { break; }
                     let delay_ms = crate::retry::backoff_delay_ms(&pol, attempt);
                     if over_budget(start, delay_ms, pol.budget_ms) { break; }
