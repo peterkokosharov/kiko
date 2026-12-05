@@ -26,10 +26,13 @@
 #       runs the tests in a child process and writes the XML itself; never as a script). check_junit.py gets the
 #       sha256 the parent printed on its last line and the named files: every test case must come from them.
 #   python3 -X dev -W error -m pytest -q FILE[::NAME] [...]   FILE = an existing tests/py/test_gNN_*.py or
-#       ../gateway/tests/kiko/test_gNN_*.py. First `pytest --co -q` lists the node ids (run/collect-<id>.txt), then
-#       the run: $PY -X dev -W error -I -m pytest -q -p no:cacheprovider --import-mode=append -c <kit>/lib-kit/
-#       pytest.ini --rootdir .. --junitxml=run/junit-<id>-<rand>.xml FILES, with PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
-#       and no PYTEST_ADDOPTS/PYTEST_PLUGINS; the XML must hold exactly the collected test cases.
+#       ../gateway/tests/kiko/test_gNN_*.py. Run through the same runner: run_unittest.py --pytest FILES; the child
+#       calls pytest.main() (-c <kit>/lib-kit/pytest.ini, --rootdir .., --import-mode=append, no cacheprovider, no
+#       plugin autoload, no PYTEST_ADDOPTS/PYTEST_PLUGINS) with a kit plugin that sends the plan and every test
+#       report as signed records; pytest's own XML is never written or read (round 3: atexit + os._exit(0)).
+#     Both runs are killed after [runs] check_timeout_s of lib-kit/budgets.toml (cargo too, via `timeout`, where the
+#     system has it; a nested gate is limited by its own checks); a test that leaves a process holding the
+#     runner's pipes is RED.
 #     Both Python shapes need, in the XML (lib-kit/tools/check_junit.py): written by this run (not older than a stamp
 #     made before it), real test names, >= 1 passed test case, no failure, error or skip; and exit 0.
 #   cargo test [ARGS] --test gNN_NAME [...]   ARGS only from: --release --locked --offline -q --quiet; at least one
@@ -89,6 +92,14 @@ _check_py() {
   esac
 }
 
+# _check_limit CMD...: run CMD under `timeout` ([runs] check_timeout_s of lib-kit/budgets.toml) when the system has
+# it (a hung cargo test must not hang the gate batch); Python checks time out inside run_unittest.py.
+_check_limit() {
+  local s
+  s="$(sed -n 's/^check_timeout_s *= *\([0-9][0-9]*\).*/\1/p' "$_check_kit/lib-kit/budgets.toml" | head -n 1)"
+  if [ -n "$s" ] && command -v timeout > /dev/null 2>&1; then timeout -k 10 "$s" "$@"; else "$@"; fi
+}
+
 _check_rand() { od -An -N8 -tx1 /dev/urandom | tr -d ' \n'; }
 
 # _check_shape ID CMD...: print the kind (unittest|pytest|cargo|gate) and return 0, or print the reason and return 1.
@@ -112,7 +123,7 @@ _check_judge() {
 
 # _check_run KIND ID OUT CMD...: run an allowed command the kit's way; exit 0 only if it passed. Sets _check_kind.
 _check_run() {
-  local kind="$1" id="$2" out="$3" bin junit stamp collect rc crc=0 sha f
+  local kind="$1" id="$2" out="$3" bin junit stamp rc sha f
   local files=()
   shift 3
   mkdir -p run
@@ -123,47 +134,36 @@ _check_run() {
     unittest|pytest)
       bin="$(_check_py)" || { echo "no python binary (KIKO_PY or python3)" > "$out"; return 1; }
       shift 5
+      local mode=()
       if [ "$kind" = pytest ]; then
         shift 3
-        for f in "$@"; do files+=(--file "$f"); done
-        collect="run/collect-$id.txt"; rm -f "$collect"
-        ( env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 "$bin" -X dev -W error -I -m pytest \
-            --co -q -p no:cacheprovider --import-mode=append -c "$_check_kit/lib-kit/pytest.ini" --rootdir .. "$@" ) \
-          < /dev/null > "$collect" 2>&1 || crc=$?
-        ( env -u PYTEST_ADDOPTS -u PYTEST_PLUGINS PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 "$bin" -X dev -W error -I -m pytest \
-            -q -p no:cacheprovider --import-mode=append -c "$_check_kit/lib-kit/pytest.ini" --rootdir .. \
-            --junitxml="$junit" "$@" ) < /dev/null > "$out" 2>&1
-        rc=$?
-        [ "$crc" = 0 ] || { echo "RED: pytest --co (collection) exited $crc" >> "$out"; [ "$rc" != 0 ] || rc=1; }
-        _check_judge "$out" python3 -I "$_check_kit/lib-kit/tools/check_junit.py" "$junit" --min-passed 1 \
-          --kind pytest "${files[@]}" --collected "$collect" --fresh "$stamp" || { [ "$rc" != 0 ] || rc=1; }
-        [ "$crc" = 0 ] || _check_kind=other
-      else
-        for f in "$@"; do files+=(--file "$f"); done
-        ( "$bin" -X dev -W error -I "$_check_kit/lib-kit/tools/run_unittest.py" --junitxml "$junit" "$@" ) \
-          < /dev/null > "$out" 2>&1
-        rc=$?
-        # the parent's last line; the child's lines are relayed with "> " in front, so they cannot match
-        sha="$(tail -n 1 "$out" | sed -n 's/^RUN_UNITTEST: .* sha256=\([0-9a-f]\{64\}\)$/\1/p')"
-        [ -n "$sha" ] || { echo "RED: no RUN_UNITTEST line with the sha256 of the XML as the runner's last line" \
-          >> "$out"; sha=none; [ "$rc" != 0 ] || rc=1; }
-        _check_judge "$out" python3 -I "$_check_kit/lib-kit/tools/check_junit.py" "$junit" --min-passed 1 \
-          --kind unittest "${files[@]}" --sha256 "$sha" --fresh "$stamp" || { [ "$rc" != 0 ] || rc=1; }
-        [ "$sha" != none ] || _check_kind=other
-      fi ;;
+        mode=(--pytest)
+      fi
+      for f in "$@"; do files+=(--file "${f%%::*}"); done
+      ( "$bin" -X dev -W error -I "$_check_kit/lib-kit/tools/run_unittest.py" --junitxml "$junit" \
+          ${mode[@]+"${mode[@]}"} "$@" ) < /dev/null > "$out" 2>&1
+      rc=$?
+      # the parent's last line; the child's lines are relayed with "> " in front, so they cannot match
+      sha="$(tail -n 1 "$out" | sed -n 's/^RUN_UNITTEST: .* sha256=\([0-9a-f]\{64\}\)$/\1/p')"
+      [ -n "$sha" ] || { echo "RED: no RUN_UNITTEST line with the sha256 of the XML as the runner's last line" \
+        >> "$out"; sha=none; [ "$rc" != 0 ] || rc=1; }
+      _check_judge "$out" python3 -I "$_check_kit/lib-kit/tools/check_junit.py" "$junit" --min-passed 1 \
+        --kind unittest "${files[@]}" --sha256 "$sha" --fresh "$stamp" || { [ "$rc" != 0 ] || rc=1; }
+      [ "$sha" != none ] || _check_kind=other ;;
     cargo)
       bin="$(_check_real cargo)" || { echo "cargo not found" > "$out"; return 1; }
       case "${bin##*/}" in cargo|rustup|cargo.exe|rustup.exe) ;; *) echo "cargo resolves to $bin" > "$out"; return 1 ;; esac
       shift
-      ( "$bin" "$@" ) < /dev/null > "$out" 2>&1
+      ( _check_limit "$bin" "$@" ) < /dev/null > "$out" 2>&1
       rc=$?
+      [ "$rc" != 124 ] || echo "RED: timed out after [runs] check_timeout_s of lib-kit/budgets.toml" >> "$out"
       _check_judge "$out" python3 -I "$_check_kit/lib-kit/tools/check_junit.py" --cargo "$out" \
         || { [ "$rc" != 0 ] || rc=1; } ;;
     gate)
       bin="$(_check_real bash)" || return 1
       case "${bin##*/}" in bash|bash.exe) ;; *) echo "bash resolves to $bin" > "$out"; return 1 ;; esac
       shift
-      ( "$bin" "$@" ) < /dev/null > "$out" 2>&1
+      ( "$bin" "$@" ) < /dev/null > "$out" 2>&1      # each of its own checks has the timeout
       rc=$? ;;
   esac
   return "$rc"

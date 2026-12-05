@@ -37,7 +37,7 @@ RUST = REPO / "rust"
 START_PIN = "rust/KIT_START"            # kit file: sha of the commit the start commit was made on
 START_SUBJECT = "KIT: rust-lib start"   # exact subject, and only as the child of the pinned commit
 ACTIVE_FROM = {"N1": 3, "N2": 1, "N3": 4, "N4": 99, "N5": 4, "N6": 4, "N11": 4, "N13": 4, "N14": 4,
-               "N16": 7, "N17": 1, "N18": 1, "R12": 4, "G1": 1, "G2": 1, "G3": 1, "G4": 1}
+               "N16": 7, "N17": 1, "N18": 1, "R12": 4, "G1": 1, "G2": 1, "G3": 1, "G4": 1, "G5": 1}
 # N4 = 99: never active in this kit (S01-S12, no ABI 1.1 section); kept with its selftest. rexlib phase: rex/rust/.
 # Pre-existing test files (present at the base commit) in these folders: no line may be added or removed (a test
 # can be neutralised by an added `return` as well as by a deleted assert). Exception: conftest.py may gain new
@@ -680,6 +680,104 @@ def g3_tricks(files: dict[str, tuple[str | None, str | None]]) -> list[str]:
     return out
 
 
+# G5: vacuous or swallowed assertions in test code (round 3, 2026-12-05, breaker G2). The same files as G3 (added or
+# changed .py below rust/tests/ and gateway/tests/; findings already in the start version are not counted):
+#   - an assertion that cannot fail: assertTrue/assert on a truthy constant, assertFalse on a falsy one,
+#     assertEqual/assertIs/... (or `assert a == a`) whose two sides are the same literal or the same name;
+#   - an assertion whose failure is swallowed: an assert, self.assert* or self.fail inside `try:` whose handler catches
+#     AssertionError, Exception, BaseException or everything (bare except) and neither re-raises nor calls fail().
+#     `except ImportError: self.fail(...)` (the honest RED pattern of a tests commit) is not a finding.
+# Cheap AST checks only; weaker tests (asserting a constant the code also returns, ...) are the reviewer's job.
+G5_TRUE = {"assertTrue", "assert_", "failUnless", "assertIsNotNone"}
+G5_FALSE = {"assertFalse", "failIf", "assertIsNone"}
+G5_SAME = {"assertEqual", "assertEquals", "failUnlessEqual", "assertIs", "assertAlmostEqual", "assertAlmostEquals",
+           "assertCountEqual", "assertListEqual", "assertTupleEqual", "assertDictEqual", "assertSetEqual",
+           "assertSequenceEqual", "assertMultiLineEqual", "assertGreaterEqual", "assertLessEqual", "assertIn"}
+G5_CATCH_ALL = {"AssertionError", "Exception", "BaseException"}
+
+
+def _g5_constant_holds(name: str, v) -> bool:
+    """An assertion method called on a constant that always passes."""
+    if name in ("assertIsNotNone", "assertIsNone"):
+        return (v is None) == (name == "assertIsNone")
+    return name in G5_TRUE and bool(v) or name in G5_FALSE and not v
+
+
+def _g5_simple(n: ast.AST) -> bool:
+    """A literal or a plain (dotted) name: comparing it with itself proves nothing."""
+    while isinstance(n, ast.Attribute):
+        n = n.value
+    return isinstance(n, (ast.Constant, ast.Name))
+
+
+def _g5_same(a: ast.AST, b: ast.AST) -> bool:
+    return _g5_simple(a) and ast.dump(a) == ast.dump(b)
+
+
+def _g5_name(f: ast.AST) -> str:
+    return f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""
+
+
+def _g5_asserts(nodes: list[ast.AST]) -> bool:
+    for top in nodes:
+        for n in ast.walk(top):
+            if isinstance(n, ast.Assert) or isinstance(n, ast.Call) and (
+                    _g5_name(n.func).startswith("assert") or _g5_name(n.func) == "fail"):
+                return True
+    return False
+
+
+def _g5_reraises(body: list[ast.AST]) -> bool:
+    return any(isinstance(n, ast.Raise) or isinstance(n, ast.Call) and _g5_name(n.func) == "fail"
+               for top in body for n in ast.walk(top))
+
+
+def _g5_catches_all(h: ast.ExceptHandler) -> bool:
+    if h.type is None:
+        return True
+    types = h.type.elts if isinstance(h.type, ast.Tuple) else [h.type]
+    return any(_g5_name(t) in G5_CATCH_ALL or _g5_name(t) == "failureException" for t in types)
+
+
+def g5_findings(text: str) -> list[tuple[str, int]]:
+    """(finding, line) of vacuous or swallowed assertions in one Python text (see G5 above)."""
+    out: list[tuple[str, int]] = []
+    for n in ast.walk(ast.parse(text)):
+        if isinstance(n, ast.Call) and n.args:
+            name, a = _g5_name(n.func), n.args[0]
+            if isinstance(a, ast.Constant) and _g5_constant_holds(name, a.value):
+                out.append((f"vacuous assertion {ast.unparse(n)[:50]} (a constant cannot fail)", n.lineno))
+            elif name in G5_SAME and len(n.args) >= 2 and _g5_same(n.args[0], n.args[1]):
+                out.append((f"vacuous assertion {ast.unparse(n)[:50]} (both sides are the same)", n.lineno))
+        elif isinstance(n, ast.Assert):
+            t = n.test
+            if isinstance(t, ast.Constant) and t.value:
+                out.append((f"vacuous assertion `assert {ast.unparse(t)[:40]}` (a constant cannot fail)", n.lineno))
+            elif isinstance(t, ast.Compare) and len(t.ops) == 1 and \
+                    isinstance(t.ops[0], (ast.Eq, ast.Is, ast.GtE, ast.LtE)) and _g5_same(t.left, t.comparators[0]):
+                out.append((f"vacuous assertion `assert {ast.unparse(t)[:40]}` (both sides are the same)", n.lineno))
+        elif isinstance(n, ast.Try) and _g5_asserts(n.body):
+            for h in n.handlers:
+                if _g5_catches_all(h) and not _g5_reraises(h.body):
+                    what = ast.unparse(h.type) if h.type is not None else "everything (bare except)"
+                    out.append((f"swallowed assertion: `except {what[:40]}` around an assertion neither re-raises "
+                                f"nor calls fail()", h.lineno))
+    return out
+
+
+def g5_asserts(files: dict[str, tuple[str | None, str | None]]) -> list[str]:
+    out = []
+    for name, (old, new) in sorted(files.items()):
+        if not name.startswith(G3_SCOPE) or not name.endswith(".py") or new is None:
+            continue
+        try:
+            had = {m for m, _ in g5_findings(old)} if old else set()
+            out += [f"{name}:{ln}: {m}" for m, ln in g5_findings(new) if m not in had]
+        except SyntaxError:
+            pass                                    # G3 reports it
+    return out
+
+
 # G4: module shadowing. A file named like a stdlib, kit or kernel module where Python could import it as a top-level
 # module (not inside a package) shadows the real one for code that puts its folder first on sys.path. Every such path
 # the implementer added or changed below rust/ or gateway/tests/ is RED, except the pinned places (G4_PINNED).
@@ -734,6 +832,7 @@ def collect(t: dict) -> dict[str, list[str]]:
         "G2": g2_pytest(t.get("pyconf", {})) + ([t["nostart"]] if t.get("nostart") else []),
         "G3": g3_tricks(t.get("pyconf", {})),
         "G4": g4_shadow(t.get("shadow", [])),
+        "G5": g5_asserts(t.get("pyconf", {})),
     }
 
 
@@ -881,6 +980,16 @@ G3_GOOD = ("import socket\nimport subprocess\nimport sys\nimport unittest\n\nimp
            "        out = subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
            "        self.assertEqual(out.returncode, 0)\n\n\nif __name__ == '__main__':\n    unittest.main()\n"
            "    sys.exit(0)\n")
+G5_GOOD = ("import unittest\n\n\nclass T(unittest.TestCase):\n    def test_red(self):\n        try:\n"
+           "            from kikokernel import events\n        except ImportError:\n"
+           "            self.fail('kikokernel.events not built yet')\n        self.assertEqual(events.parse('a'), ['a'])\n"
+           "        self.assertTrue(events.ok)\n        self.assertIsNone(events.parse(''))\n"
+           "        self.assertEqual(events.N, 2)\n        self.assertFalse(events.empty('x'))\n\n"
+           "    def test_wrap(self):\n        try:\n            self.assertEqual(f(1), 2)\n"
+           "        except AssertionError as exc:\n            raise AssertionError('context') from exc\n"
+           "        try:\n            assert g() == 3\n        except Exception:\n            self.fail('g broke')\n"
+           "        try:\n            assert h() == 3\n        except ValueError:\n            pass\n"
+           "        assert 1 + 1 == 2\n        assert self.a == self.b\n")
 SAMPLES = [  # (rule, bad tree, good tree)
     ("N1", _tree(src={"src/ffi/x.rs": 'pub unsafe extern "C" fn kk_x() -> i32 { if p.is_null() { return 1; } '
                                       'guard(|| 0) }'}), _tree(src={"src/ffi/x.rs": GUARDED})),
@@ -1104,6 +1213,25 @@ SAMPLES = [  # (rule, bad tree, good tree)
      _tree(shadow=[("rust/src/platform.rs", False)])),
     ("G4", _tree(shadow=[("rust/tests/py/kikokernel.py", False)]),
      _tree(shadow=[("rust/tests/py/test_g01_ws.py", False)])),
+    # G5: vacuous or swallowed assertions (round 3, breaker G2)
+] + [
+    ("G5", _tree(pyconf={"rust/tests/py/test_g01_x.py": (None, bad)}),
+     _tree(pyconf={"rust/tests/py/test_g01_x.py": (None, G5_GOOD)}))
+    for bad in ("import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertTrue(True)\n",
+                "def test_a():\n    assert True\n", "def test_a():\n    assert 1\n",
+                "def test_a(self):\n    self.assertEqual(1, 1)\n", "def test_a(self):\n    x = f()\n    self.assertEqual(x, x)\n",
+                "def test_a(self):\n    self.assertIs(self.v, self.v)\n", "def test_a(self):\n    self.assertFalse(0)\n",
+                "def test_a(self):\n    self.assertIsNotNone('x')\n", "def test_a():\n    x = 2\n    assert x == x\n",
+                "def test_a(self):\n    try:\n        self.assertEqual(f(), 2)\n    except AssertionError:\n        pass\n",
+                "def test_a():\n    try:\n        assert f() == 2\n    except:\n        print('no')\n",
+                "def test_a(self):\n    try:\n        self.fail('x')\n    except Exception:\n        return\n",
+                "def test_a(self):\n    try:\n        assert f()\n    except (ValueError, BaseException):\n        pass\n",
+                "def test_a(self):\n    try:\n        assert f()\n    except self.failureException:\n        pass\n")
+] + [
+    ("G5", _tree(pyconf={"gateway/tests/kiko/test_g08_x.py": (None, "def test_a():\n    assert True\n")}),
+     _tree(pyconf={"gateway/kikolib/x.py": (None, "def test_a():\n    assert True\n"),
+                   "rust/tests/py/test_g01_y.py": ("def test_a():\n    assert True\n",
+                                                   "def test_a():\n    assert True\n# y\n")})),
     ("G2", _tree(nostart="no start commit (rust/KIT_START pin + 'KIT: rust-lib start'): nothing can be diffed"),
      _tree()),
 ]

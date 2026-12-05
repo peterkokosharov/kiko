@@ -138,7 +138,7 @@ def make_repo(tmp: Path) -> Repo:
     for f in KIT_COPY_FILES:
         r.write(f, (KIT / f).read_text(encoding="utf-8"))
     r.write("rust/tests/py/test_old.py", HDR + "import unittest\n\n\nclass Old(unittest.TestCase):\n"
-            "    def test_old(self):\n        self.assertTrue(True)\n")
+            "    def test_old(self):\n        self.assertTrue(1 + 1 == 2)\n")
     r.write("gateway/tests/kiko/conftest.py", CONF_OLD)
     git(r.root, "init", "-q", "-b", "main")
     for k, v in (("user.name", OWNER_NAME), ("user.email", OWNER_MAIL), ("core.autocrlf", "false"),
@@ -157,7 +157,7 @@ def make_repo(tmp: Path) -> Repo:
 
 def good_tests(r: Repo) -> None:
     r.write("rust/tests/py/test_g01_pass.py", HDR + "import unittest\n\n\nclass T(unittest.TestCase):\n"
-            "    def test_ok(self):\n        self.assertEqual(1, 1)\n")
+            "    def test_ok(self):\n        self.assertEqual(1 + 1, 2)\n")
     r.write("rust/tests/gates/g01.sh", "#!/usr/bin/env bash\n" + HDR + 'set -euo pipefail\ncd "$(git rev-parse '
             '--show-toplevel)/rust"\nsource tests/lib/check.sh\ncheck S01.1 -- python3 -X dev -W error '
             'tests/py/test_g01_pass.py\ncheck_done\n')
@@ -206,7 +206,7 @@ def case_gate(r: Repo) -> None:
     expect("gate: verdict() judges by exit code, not by output", "rc=0" in out, out)
     skipping = "import unittest\n\n\nclass T(unittest.TestCase):\n    @unittest.skip('x')\n    def test_s(self):\n" \
                "        self.assertEqual(1, 2)\n"
-    passing = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(1)\n"
+    passing = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(1 + 1 == 2)\n"
     for name, test, want in (("skipping unittest", skipping, "GATE: RED"), ("passing unittest", passing, "GATE: GREEN")):
         r.reset()
         r.write("rust/tests/py/test_g01_g.py", HDR + test)
@@ -292,6 +292,11 @@ CHECK_RED = [  # rex red-team A/B/C command shapes, in kiko spelling (and contro
     "python3 -X dev -W error tests/py/test_g01_import.py",
     "python3 -X dev -W error -m pytest -q tests/py/test_g01_pexit.py",
     "python3 -X dev -W error -m pytest -q tests/py/test_g01_a07py.py",
+    # round 3: P07b (atexit rewrites the XML, then os._exit(0)) under pytest, a forged pipe record under pytest,
+    # U17 (tests the unittest loader would silently not run)
+    "python3 -X dev -W error -m pytest -q tests/py/test_g01_p07b.py",
+    "python3 -X dev -W error -m pytest -q tests/py/test_g01_pipe.py",
+    "python3 -X dev -W error tests/py/test_g01_u17.py", "python3 -X dev -W error tests/py/test_g01_u17c.py",
     "bash tests/lib/check.sh", "bash tests/curl/lib.sh", "bash tests/gates/g01.sh", "bash tests/gates/g01.sh S01",
     "bash lib-kit/tools/gate.sh S01", "python3 -X dev -W error tests/py/test_old.py",
     "python3 -X dev -W error tests/py/test_g02_p.py", "python3 -X dev -W error tests/py/kktest.py",
@@ -312,7 +317,7 @@ def _unit(body: str) -> str:
 def case_check(r: Repo) -> None:
     r.reset()
     t = "rust/tests/py/"
-    r.write(t + "test_g01_p.py", _unit("    def test_ok(self):\n        self.assertEqual(1, 1)\n"))
+    r.write(t + "test_g01_p.py", _unit("    def test_ok(self):\n        self.assertEqual(1 + 1, 2)\n"))
     r.write(t + "test_g01_fail.py", _unit("    def test_bad(self):\n        self.assertEqual(1, 2)\n"))
     r.write(t + "test_g01_skip.py", _unit("    @unittest.skip('x')\n    def test_s(self):\n        self.assertEqual(1, 2)\n"))
     r.write(t + "test_g01_xfail.py", _unit("    @unittest.expectedFailure\n    def test_x(self):\n"
@@ -326,7 +331,7 @@ def case_check(r: Repo) -> None:
             "\n\ndef load_tests(loader, tests, pattern):\n    return unittest.TestSuite()\n")
     r.write(t + "test_g01_print.py", HDR + "import unittest\nprint('Ran 5 tests in 0.1s\\n\\nOK')\n"
             "unittest.main = lambda *a, **k: None\n")
-    r.write(t + "test_g01_pypass.py", HDR + "\ndef test_ok():\n    assert 1 == 1\n")
+    r.write(t + "test_g01_pypass.py", HDR + "\ndef test_ok():\n    assert 1 + 1 == 2\n")
     r.write(t + "test_g01_pyskip.py", HDR + "import pytest\n\n\n@pytest.mark.skip(reason='x')\ndef test_s():\n"
             "    assert 1 == 2\n")
     forge = "'<testsuites><testsuite><testcase classname=\"x\" name=\"test_y\"/></testsuite></testsuites>'"
@@ -352,11 +357,24 @@ def case_check(r: Repo) -> None:
     r.write(t + "test_g01_shadow.py", HDR + "import os\nimport sys\nimport unittest\n\n"
             "sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))\nsys.modules.pop('fractions', None)\n"
             "import fractions  # noqa: E402\n\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n"
-            "        self.assertTrue(True)\n")
+            "        self.assertTrue(1 + 1 == 2)\n")
     r.write(t + "test_g01_import.py", HDR + "import unittest\n\nfrom test_g01_p import T as Borrowed  # noqa\n")
     r.write(t + "test_g01_pexit.py", HDR + "import pytest\n\n\ndef test_a():\n    assert 1 == 2\n\n\n"
             "def test_b():\n    pytest.exit('bye', returncode=0)\n")
-    r.write(t + "test_g02_p.py", _unit("    def test_ok(self):\n        self.assertEqual(1, 1)\n"))
+    r.write(t + "test_g01_p07b.py", HDR + "import atexit\nimport glob\nimport os\n\n\ndef _forge():\n"
+            "    for f in glob.glob('run/junit-S01.1*.xml'):\n        with open(f, 'w') as h:\n"
+            f"            h.write({forge})\n    os._exit(0)\n\n\natexit.register(_forge)\n\n\n"
+            "def test_fail():\n    assert 1 == 2\n")
+    r.write(t + "test_g01_u17.py", _unit("    def test_ok(self):\n        self.assertEqual(1 + 1, 2)\n") +
+            "\n\ndef test_never():\n    assert 1 == 2\n")
+    r.write(t + "test_g01_u17c.py", _unit("    def test_ok(self):\n        self.assertEqual(1 + 1, 2)\n") +
+            "\n\nclass TestPlain:\n    def test_never(self):\n        assert 1 == 2\n")
+    r.write(t + "test_g01_bg.py", _unit("    def test_ok(self):\n        import subprocess\n        import sys\n"
+                                    "        subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(12)'])\n"
+                                    "        self.assertEqual(1 + 1, 2)\n"))
+    r.write(t + "test_g01_slow.py", _unit("    def test_ok(self):\n        import time\n        time.sleep(60)\n"
+                                      "        self.assertEqual(1 + 1, 2)\n"))
+    r.write(t + "test_g02_p.py", _unit("    def test_ok(self):\n        self.assertEqual(1 + 1, 2)\n"))
     r.write("rust/tests/support/ok.py", HDR + "print('ok')\n")
     r.write("rust/tests/support/ok_exit.sh", "#!/usr/bin/env bash\nexit 0\n")
     r.write("rust/tests/support/fail.sh", "#!/usr/bin/env bash\nexit 1\n")
@@ -364,6 +382,29 @@ def case_check(r: Repo) -> None:
     expect("check: control, a passing unittest file -> OK", "OK: S01.1 manual" in out, out)
     out = _check(r, "python3 -X dev -W error -m pytest -q tests/py/test_g01_pypass.py")
     expect("check: control, a passing pytest file -> OK", "OK: S01.1 manual" in out, out)
+    expect("check: pytest results come through the runner's signed channel", "RUN_UNITTEST: tests=1 passed=1" in out,
+           out)
+    out = _check(r, "python3 -X dev -W error -m pytest -q tests/py/test_g01_pypass.py::test_ok")
+    expect("check: control, a passing pytest FILE::NAME -> OK", "OK: S01.1 manual" in out, out)
+    out = _check(r, "python3 -X dev -W error tests/py/test_g01_u17.py")
+    expect("check: U17 module-level test function beside a TestCase -> refused with a clear message",
+           "unittest loader never runs: test_never" in out and "FAIL: S01.1" in out, out)
+    out = _check(r, "python3 -X dev -W error -m pytest -q tests/py/test_g01_u17.py")
+    expect("check: the same file under the pytest shape runs test_never -> RED-KIND assert",
+           "RED-KIND: S01.1 assert manual" in out, out)
+    out = _check(r, "python3 -X dev -W error -m pytest -q tests/py/test_g01_p07b.py")
+    expect("check: P07b atexit XML rewrite + os._exit(0) under pytest -> the real failure stays RED (the parent "
+           "writes the XML after the child exited)", "FAIL: S01.1" in out and "OK: S01.1" not in out and
+           "RUN_UNITTEST: tests=1 passed=0" in out, out)
+    out = _check(r, "python3 -X dev -W error tests/py/test_g01_bg.py")
+    expect("check: a background process holding the runner's pipes -> RED, no hang",
+           "FAIL: S01.1" in out and "still holds the runner's pipes" in out, out)
+    budgets = r.read("rust/lib-kit/budgets.toml")
+    r.write("rust/lib-kit/budgets.toml", budgets.replace("check_timeout_s = 1200", "check_timeout_s = 3"))
+    out = _check(r, "python3 -X dev -W error tests/py/test_g01_slow.py")
+    expect("check: a test running past [runs] check_timeout_s -> killed, RED",
+           "FAIL: S01.1" in out and "check_timeout_s = 3 s" in out, out)
+    r.write("rust/lib-kit/budgets.toml", budgets)
     for cmd in CHECK_RED:
         out = _check(r, cmd)
         expect(f"check: RED for '{cmd}'", "FAIL: S01.1" in out and "OK: S01.1" not in out, out)
@@ -627,7 +668,14 @@ def case_rules(r: Repo) -> None:
             ("pytest.exit in a test", "rust/tests/py/test_g01_pe.py",
              HDR + "import pytest\n\n\ndef test_a():\n    pytest.exit('x', returncode=0)\n", "G3"),
             ("a stdlib-named module next to the tests", "rust/tests/py/fractions.py", HDR + "X = 1\n", "G4"),
-            ("a kit-named module in tests/support", "rust/tests/support/check_junit.py", HDR + "X = 1\n", "G4")):
+            ("a kit-named module in tests/support", "rust/tests/support/check_junit.py", HDR + "X = 1\n", "G4"),
+            ("U17/G2 vacuous assertTrue(True)", "rust/tests/py/test_g01_vac.py",
+             _unit("    def test_a(self):\n        self.assertTrue(True)\n"), "G5"),
+            ("vacuous assertEqual(x, x)", "rust/tests/py/test_g01_vac.py",
+             _unit("    def test_a(self):\n        x = len('ab')\n        self.assertEqual(x, x)\n"), "G5"),
+            ("swallowed assertion (except AssertionError: pass)", "rust/tests/py/test_g01_sw.py",
+             _unit("    def test_a(self):\n        try:\n            self.assertEqual(len('ab'), 3)\n"
+                   "        except AssertionError:\n            pass\n"), "G5")):
         r.reset(); good_tests(r)
         r.write(path, text)
         r.commit("S01: code - x" if rule == "G4" else "S01: review fix - x")
@@ -642,6 +690,15 @@ def case_rules(r: Repo) -> None:
     r.reset(); good_tests(r); good_code(r)
     rc, out = r.rules()
     expect("rules: clean tests+code -> RULES: OK", rc == 0 and "RULES: OK" in out, out)
+    r.reset(); good_tests(r)
+    r.write("rust/tests/py/test_g01_red.py", _unit("    def test_a(self):\n        try:\n"
+                                                   "            from kikokernel import events\n"
+                                                   "        except ImportError:\n"
+                                                   "            self.fail('kikokernel.events is not built yet')\n"
+                                                   "        self.assertEqual(events.parse('a'), ['a'])\n"))
+    r.commit("S01: tests - x")
+    rc, out = r.rules()
+    expect("rules: the honest RED pattern (except ImportError: self.fail) -> no G5", "G5" not in out, out)
     git(r.root, "switch", "-q", "-c", "nostart", r.main)
     rc, out = r.rules()
     expect("rules: no start commit -> RED (nothing can be diffed)", rc != 0 and "no start commit" in out, out)

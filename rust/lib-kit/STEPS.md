@@ -37,13 +37,17 @@ steps R01-R09; it uses this kernel only through its C ABI and the `kikokernel` w
    for EVERY new commit of the push the gate of the step named in its subject, from the trusted KIT_BASE copy of
    the kit (the newest `kiko-kit-*` tag on that commit's history), on Linux. A tests commit must be RED only
    because its named tests fail on assertions (an ImportError, a SyntaxError or a missing symbol is not such a
-   RED: write the test so it asserts, e.g. `self.assertTrue(hasattr(lib, "kk_x"))` first). Your `run/` logs are for you; the reviewer
+   RED: write the test so it asserts, e.g. `self.assertTrue(hasattr(lib, "kk_x"))` first, or
+   `except ImportError: self.fail(...)` around the import). Your `run/` logs are for you; the reviewer
    never trusts them. Never write "verified", "passed" or "GREEN" anywhere unless the gate printed it in that run.
 4. Python tests run as `python3 -X dev -W error` (N12), judged from the JUnit XML the kit writes; no `pytest_*`
    name, star import, `sitecustomize.py`, `.pth` or pytest config in any file you add or change (G2); no runtime
    tricks in test code (G3: `os._exit`, `sys.exit` outside the `__main__` block, `pytest.exit`, `globals()`,
    `exec`, `sys.modules`, runner patches, `sys.path.insert`, `run/` or JUnit paths); no file named like a stdlib,
-   kit or kernel module (G4). Budgets only from `lib-kit/budgets.toml` (stdlib `tomllib`),
+   kit or kernel module (G4); assertions that can fail (G5: no `assertTrue(True)`, `assert True`,
+   `assertEqual(x, x)`, no `except AssertionError`/`Exception`/bare `except` swallowing an assertion). A unittest
+   file holds only `unittest.TestCase` tests (a module-level `def test_*` would never run: the file is refused).
+   One check runs at most `[runs] check_timeout_s`; leave no background process behind. Budgets only from `lib-kit/budgets.toml` (stdlib `tomllib`),
    never a number limit in a script (N14). `SKIPPED:` lines only as `budgets.toml [skips]` allows (all empty).
    Any skip/xfail/ignore marker in test output makes the gate RED (N18).
 5. **Your helpers** (mock routes, proxies, golden generators, small scripts) go to `tests/support/`.

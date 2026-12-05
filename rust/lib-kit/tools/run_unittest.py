@@ -21,8 +21,19 @@ the process with os._exit(0) (A07), and a test patched the runner's result class
           shadow a stdlib or kit module; after loading and at the end it checks that no stdlib/kit module and no
           pinned kernel module (kktest, kikokernel, mock_upstream) was loaded from a wrong place inside the tree.
           Its result class lives inside a function (not reachable as a module attribute).
+  pytest  (round 3, 2026-12-05: an atexit handler rewrote pytest's own XML and left with os._exit(0)) the same
+          parent/child pair runs pytest: the child calls pytest.main() with a plugin object (defined inside the
+          child function) that sends the collected items as the plan and every test report as a signed record;
+          pytest's own XML is never written or read. Plugin autoload, PYTEST_ADDOPTS/PYTEST_PLUGINS are off; the
+          kit's empty lib-kit/pytest.ini, --rootdir .., --import-mode=append, -p no:cacheprovider.
+  unittest files that hold tests the unittest loader would not run (a module-level `def test_*`, a `Test*` class
+          that is not a TestCase) are refused: those tests would silently never run (round 3, U17).
+  timeout the child runs at most [runs] check_timeout_s of lib-kit/budgets.toml (its whole process group is
+          killed after that); after the child exits, a process it left behind that still holds the runner's pipes is
+          RED instead of hanging the gate (round 3: a gate batch hung ~30 min on Windows).
 Usage:  python3 -X dev -W error -I lib-kit/tools/run_unittest.py --junitxml OUT FILE.py [FILE.py ...]
         python3 -X dev -W error -I lib-kit/tools/run_unittest.py --junitxml OUT --discover DIR
+        python3 -X dev -W error -I lib-kit/tools/run_unittest.py --junitxml OUT --pytest FILE.py[::NAME] [...]
 Run from rust/ of the tree under test (FILE and DIR relative to it). The last line of the parent's output is
 "RUN_UNITTEST: tests=T passed=P not-passed=B sha256=<sha256 of OUT>"; tests/lib/check.sh hands that sha256 to
 check_junit.py, so a file rewritten after the parent wrote it is RED. Each <testcase> carries file="<FILE>".
@@ -46,6 +57,17 @@ PINNED = {"kktest": "tests/py/kktest.py", "mock_upstream": "tests/mock_upstream.
 KIT_NAMES = {"run_unittest", "check_junit", "check_rules", "check_kit", "check_audit", "check_ci", "selftest_kit",
              "pytest", "_pytest", "pluggy"}
 KINDS = ("failure", "error", "skipped", "xfail", "xpass")
+KIT_RUST = Path(__file__).resolve().parents[2]
+PIPE_GRACE_S = 5          # after the child exited: how long a left-behind holder of the pipes may delay us
+
+
+def _budget(name: str, default: int) -> int:
+    import tomllib
+    try:
+        with open(KIT_RUST / "lib-kit" / "budgets.toml", "rb") as f:
+            return int(tomllib.load(f).get("runs", {}).get(name, default))
+    except (OSError, ValueError, tomllib.TOMLDecodeError):
+        return default
 
 
 # ---- shared ---------------------------------------------------------------------------------------------------
@@ -116,8 +138,28 @@ def _load_files(files: list[str], root: Path):
         if hasattr(module, "load_tests"):
             problems.append((raw, "defines load_tests (it can replace the test list; N18)"))
             continue
+        hidden = _hidden_tests(module, unittest)
+        if hidden:
+            problems.append((raw, f"holds tests the unittest loader never runs: {', '.join(hidden[:5])} (a module-level "
+                                  f"test function or a Test* class that is not a unittest.TestCase); put every test "
+                                  f"in a unittest.TestCase class, or run the file with the pytest shape"))
+            continue
         suite.addTests(loader.loadTestsFromModule(module))
     return suite, problems
+
+
+def _hidden_tests(module, unittest) -> list[str]:
+    """Names pytest would collect as tests but the unittest loader skips (they would silently never run)."""
+    out = []
+    for name, obj in vars(module).items():
+        if getattr(obj, "__module__", None) != module.__name__:
+            continue
+        if name.startswith("test") and callable(obj) and not isinstance(obj, type):
+            out.append(name)
+        elif name.startswith("Test") and isinstance(obj, type) and not issubclass(obj, unittest.TestCase) and \
+                any(k.startswith("test") for k in vars(obj)):
+            out.append(name)
+    return out
 
 
 def _flatten(suite) -> list:
@@ -153,8 +195,12 @@ def child(res_name: str, key_name: str, rest: list[str]) -> int:
         while data:
             data = data[os.write(res_fd, data):]
 
-    import unittest
     root = Path.cwd()
+    if rest[0] == "--pytest":
+        code = child_pytest(send, rest[1:], root)
+        os.close(res_fd)
+        return code
+    import unittest
     if rest[0] == "--discover":
         top = os.path.abspath(rest[1])
         sys.path.append(top)                  # discover inserts at sys.path[0] only if absent
@@ -206,6 +252,56 @@ def child(res_name: str, key_name: str, rest: list[str]) -> int:
           "skipped": len(result.skipped), "xfail": len(result.expectedFailures),
           "xpass": len(result.unexpectedSuccesses), "problems": [("modules", p) for p in _module_problems(root)]})
     os.close(res_fd)
+    return 0
+
+
+def child_pytest(send, rest: list[str], root: Path) -> int:
+    """Run pytest in this (child) process; every outcome goes through send() (signed), nothing through files."""
+    import pytest
+    plan: list[list[str]] = []
+    problems: list[tuple[str, str]] = []
+    counts = {k: 0 for k in KINDS}
+    started: set[str] = set()
+    sent: list[bool] = []
+
+    def rel(path) -> str:
+        return os.path.relpath(str(path), str(root)).replace(os.sep, "/")
+
+    class _Records:
+        def pytest_collectreport(self, report):
+            if report.failed:
+                problems.append((str(report.nodeid or "collection"), str(report.longrepr)[-500:]))
+
+        def pytest_collection_finish(self, session):
+            plan.extend([item.nodeid, rel(item.path)] for item in session.items)
+            send({"t": "plan", "tests": plan, "problems": problems})
+            sent.append(True)
+
+        def pytest_runtest_logreport(self, report):
+            kind = None
+            if report.when == "call":
+                if hasattr(report, "wasxfail"):
+                    kind = "xpass" if report.passed else "xfail"
+                else:
+                    kind = {"passed": "pass", "failed": "failure", "skipped": "skipped"}[report.outcome]
+            elif report.failed:
+                kind = "error"
+            elif report.skipped:
+                kind = "xfail" if hasattr(report, "wasxfail") else "skipped"
+            if kind is None:
+                return
+            started.add(report.nodeid)
+            if kind != "pass":
+                counts[kind] += 1
+            detail = str(report.longrepr)[-2000:] if report.longrepr else ""
+            send({"t": "res", "id": report.nodeid, "owner": report.nodeid, "kind": kind, "detail": detail})
+
+    args = ["-q", "-p", "no:cacheprovider", "--import-mode=append", "-c", str(KIT_RUST / "lib-kit" / "pytest.ini"),
+            "--rootdir", "..", *rest]
+    pytest.main(args, plugins=[_Records()])
+    if not sent:
+        send({"t": "plan", "tests": [], "problems": problems or [("collection", "pytest collected nothing")]})
+    send({"t": "end", "run": len(started), **counts, "problems": [("modules", p) for p in _module_problems(root)]})
     return 0
 
 
@@ -271,7 +367,12 @@ def write_xml(out: Path, outcomes, loads, problems) -> str:
         rows.append(("kit.runner", "?", "error", "; ".join(problems)))
     counts = {"failure": 0, "error": 0, "skipped": 0}
     for test_id, f, kind, detail in rows:
-        cls, _, name = test_id.rpartition(".")
+        if "::" in test_id:            # a pytest node id: path/test_x.py::Class::test_name[param]
+            path, _, name = test_id.rpartition("::")
+            parts = path.split("::")
+            cls = ".".join([parts[0].removesuffix(".py").replace("/", ".").strip(".")] + parts[1:])
+        else:
+            cls, _, name = test_id.rpartition(".")
         case = ET.SubElement(suite, "testcase", classname=cls, name=name, file=f)
         tag = {"xfail": "failure", "xpass": "failure"}.get(kind, kind)
         if tag in counts:
@@ -294,27 +395,65 @@ def _relay(stream) -> None:
         sys.stdout.flush()
 
 
+def _kill_tree(proc) -> None:
+    """Kill the child and everything it started (POSIX: its own process group; Windows: taskkill /T)."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            import signal
+            os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        pass
+    proc.kill()
+
+
 def parent(out: Path, rest: list[str]) -> int:
     out.unlink(missing_ok=True)
     key = secrets.token_bytes(32)
     res_r, res_w = os.pipe()
     key_r, key_w = os.pipe()
     kw, names = _inherit([res_w, key_r])
+    if os.name != "nt":
+        kw["start_new_session"] = True     # one process group: a timeout kills everything the tests started
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTEST_ADDOPTS", "PYTEST_PLUGINS")}
+    env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
     cmd = [sys.executable, "-I", "-X", "dev", "-W", "error", str(Path(__file__).resolve()), "--child", *names, *rest]
-    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kw)
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+                            **kw)
     os.close(res_w)
     os.close(key_r)
     os.write(key_w, key.hex().encode())
     os.close(key_w)
-    relay = threading.Thread(target=_relay, args=(proc.stdout,), daemon=True)
-    relay.start()
-    data = b""
-    with os.fdopen(res_r, "rb") as f:
-        while chunk := f.read(65536):
-            data += chunk
-    code = proc.wait()
-    relay.join()
-    proc.stdout.close()
+    chunks: list[bytes] = []
+
+    def _read() -> None:
+        with os.fdopen(res_r, "rb") as f:
+            while chunk := f.read(65536):
+                chunks.append(chunk)
+
+    readers = [threading.Thread(target=_relay, args=(proc.stdout,), daemon=True),
+               threading.Thread(target=_read, daemon=True)]
+    for t in readers:
+        t.start()
+    limit = _budget("check_timeout_s", 1200)
+    late = []
+    try:
+        code = proc.wait(timeout=limit)
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        code = proc.wait()
+        late.append(f"the test process ran longer than [runs] check_timeout_s = {limit} s of lib-kit/budgets.toml "
+                    f"and was killed")
+    for t in readers:
+        t.join(timeout=PIPE_GRACE_S)
+    if any(t.is_alive() for t in readers):
+        _kill_tree(proc)          # POSIX: the whole session; Windows: what is still linked to the child
+        late.append("a process started by the tests still holds the runner's pipes after the test process ended "
+                    "(background process left behind)")
+    if not readers[0].is_alive():
+        proc.stdout.close()
+    data = b"".join(chunks)
     records, bad = [], []
     for raw in data.split(b"\n"):
         if not raw:
@@ -324,8 +463,11 @@ def parent(out: Path, rest: list[str]) -> int:
             bad.append("a result record without the run's key (written by test code?)")
             continue
         records.append(json.loads(payload))
-    files = None if rest[0] == "--discover" else rest
-    outcomes, loads, problems = judge(records, sorted(set(bad)), code, files)
+    if rest[0] == "--discover":
+        files = None
+    else:
+        files = [f.split("::")[0] for f in (rest[1:] if rest[0] == "--pytest" else rest)]
+    outcomes, loads, problems = judge(records, sorted(set(bad)) + late, code, files)
     sha = write_xml(out, outcomes, loads, problems)
     for name, why in loads:
         print(f"ERROR: {name}: {why}")
@@ -342,11 +484,14 @@ def main(argv: list[str]) -> int:
     if len(args) >= 4 and args[0] == "--child":
         return child(args[1], args[2], args[3:])
     if len(args) < 3 or args[0] != "--junitxml":
-        print("usage: run_unittest.py --junitxml OUT (FILE.py ... | --discover DIR)")
+        print("usage: run_unittest.py --junitxml OUT (FILE.py ... | --discover DIR | --pytest FILE.py[::NAME] ...)")
         return 2
     out, rest = Path(args[1]), args[2:]
     if rest[0] == "--discover" and (len(rest) != 2 or not Path(rest[1]).is_dir()):
         print("usage: run_unittest.py --junitxml OUT --discover DIR")
+        return 2
+    if rest[0] == "--pytest" and len(rest) < 2:
+        print("usage: run_unittest.py --junitxml OUT --pytest FILE.py[::NAME] ...")
         return 2
     return parent(out, rest)
 

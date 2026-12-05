@@ -61,10 +61,16 @@ kikolib only; the rexlib phase has its own kit in the rex repo (rexlib phase: se
    or `../gateway/tests/kiko/test_gNN_*.py`, no other option), `cargo test [--release --locked --offline -q
    --quiet] --test gNN_NAME...` (at least one `--test`, no `--lib`), or `bash tests/gates/gNN.sh` with no arguments
    once the reviewer froze it (RULES-N.md G1). Kit library scripts (`tests/lib/*.sh`, `tests/curl/lib.sh`,
-   `lib-kit/**`) are never check commands. The kit runs the tests itself (`-I`, unittest through
-   `lib-kit/tools/run_unittest.py` in a child process, pytest with `-c lib-kit/pytest.ini` after a `--co` run, JUnit
-   XML with a random name in `run/`) and a check is OK only if exactly the named tests ran, at least one passed and
-   nothing failed, errored or was skipped. Test code must not end the process, patch the runner, bind names
+   `lib-kit/**`) are never check commands. The kit runs the tests itself (`-I`; unittest AND pytest through
+   `lib-kit/tools/run_unittest.py` in a child process that sends every outcome as a signed record, pytest with
+   `-c lib-kit/pytest.ini` and a kit plugin, pytest's own XML never used; the kit writes the JUnit XML with a random
+   name in `run/`) and a check is OK only if exactly the named tests ran, at least one passed and nothing failed,
+   errored or was skipped. A unittest file (first shape) may hold only `unittest.TestCase` tests: a module-level
+   `def test_*` or a plain `class Test*` would never run there, so the file is refused (put it in a TestCase, or use
+   the pytest shape). One check runs at most `[runs] check_timeout_s` of `lib-kit/budgets.toml`; a test that
+   leaves a background process holding the runner's pipes is RED. Assertions must be able to fail (G5: no
+   `assertTrue(True)`, `assert True`, `assertEqual(x, x)`; no `except AssertionError`/`Exception`/bare `except`
+   around an assertion without re-raising or `self.fail`). Test code must not end the process, patch the runner, bind names
    dynamically or touch `run/` (G3: no `os._exit`, `sys.exit` outside the `__main__` block, `pytest.exit`,
    `globals()`, `exec`, `eval`, `__import__`, `importlib`, `sys.modules`, `sys.path.insert`, `sys.argv` in tests). Shell and curl checks are therefore
    Python tests that call your support script (`subprocess`), never `bash tests/support/x.sh`.
@@ -72,7 +78,8 @@ kikolib only; the rexlib phase has its own kit in the rex repo (rexlib phase: se
    it must be RED because the code is missing, and ONLY because the named tests fail on assertions (unittest
    `self.assert*`/`self.fail`, pytest `assert`; a Rust test target that does not compile yet also counts): an
    ImportError, SyntaxError, missing ctypes symbol or any other error is not an honest RED, so assert first (e.g.
-   `self.assertTrue(hasattr(lib, "kk_x"), "kk_x missing")`). Check with `bash lib-kit/tools/gate.sh SNN --expect-red`
+   `self.assertTrue(hasattr(lib, "kk_x"), "kk_x missing")`, or `try: from kikokernel import x` /
+   `except ImportError: self.fail("x not built yet")`). Check with `bash lib-kit/tools/gate.sh SNN --expect-red`
    (last line `GATE: RED as expected ...`). Commit `SNN: tests - <what>`, push. The CI run succeeds only if the
    gate was RED that way (the workflow runs `gate.sh --expect-red`; a GREEN gate, or a RED from anything else, fails
    the run).
@@ -187,6 +194,14 @@ attempts.
   already holds a fixing commit that touches its test, `open | SNN` for the step that fixes it, `kit` or `owner`
   for findings the kit covers or the owner decides. `check_audit.py` (S01.6, S03.5) checks every row; a `fixed` row
   must cite a commit of the branch that touches the cited test file.
+- **Reviewer-checked by design (no tool refuses them; round 3, 2026-12-05).** (1) A `SNN: tests` commit that is RED
+  through `try: import ...` / `except ImportError: self.fail(...)` is the intended honest pattern (it turns a
+  missing module into an assertion failure); the reviewer checks the import is the step's missing code, not a typo
+  or a module that will never exist, and that the test asserts real behaviour after the import. (2) An audit row
+  (`docs/AUDIT-STATUS.md`, H6) may cite a weak test: `check_audit.py` checks only that a `fixed` row's commit touches
+  the cited test file; the reviewer opens that test and checks it would fail without the fix. (3) Weak assertions
+  that G5 cannot see (a constant the code also returns, an assertion on the mock instead of the code, an assertion
+  on a value computed by the test itself) are a REJECT finding.
 - Deep reviews (fresh Opus, code not conclusions): after S00 (this kit), S04 (FFI safety), S07 (portability,
   TLS), S10 (parity, COMPAT), S12 (phase B release audit). Tags only after those audits; the owner makes them.
 - After the S12 audit the reviewer names the accepted kiko commit to the rex kit (`rex/rust/KERNEL.pin`, a rex
@@ -231,23 +246,31 @@ Last `docs/WORKLOG.md` line says where: `SNN | ... | local gate: GREEN ...`, `SN
   and the runner's objects in the PARENT are out of reach. But the tests run in the same process as the CHILD's
   runner: test code can still find the child's result object or its signing key in memory (gc, frames, the pipe
   fd) and record a pass for its own failing tests, or patch unittest itself. The end counts are cross-checked
-  against unittest's own lists, which stops the simple patches only. The same holds for pytest (one process: a
-  hook-free test can still rewrite the JUnit file or the collected list in memory; the file name is random, and the
-  collected list comes from a separate `--co` run). G3 refuses the known spellings statically (os._exit,
+  against unittest's own lists, which stops the simple patches only. pytest runs the same way (round 3: an atexit
+  handler that rewrote pytest's own XML and then called `os._exit(0)` made a check OK): a kit plugin in the child
+  sends the collected items as the plan and every test report as a signed record, pytest's XML is never written,
+  and the child's end record comes after `pytest.main()` returned, so an early exit is RED. Inside that process a
+  test can still patch pytest's report objects or the plugin in memory, and a conftest.py hook registered after the
+  plugin sees reports first (G2 refuses new `pytest_` hooks statically). G3 refuses the known spellings statically (os._exit,
   sys.modules, globals(), exec, importlib, frame/gc walks, runner patches, run/ paths); dynamic spellings
   (`getattr(__builtins__, ...)`-style indirection built from strings, ctypes) still pass. The reviewer reads every
   added test and support file.
 - A test can read the gate nonce from `/proc/<gate pid>/fd` or the environment of a parent process on Linux;
   executor code can patch the Python installation or the trusted copy in `$RUNNER_TEMP` while the gate runs (the
   digest catches changes to kit files, not to the interpreter) or leave a background process behind (a background
-  process that rewrites a unittest JUnit file after the runner wrote it is caught by the sha256 check only if it
-  writes before check_junit.py reads); a `cargo test` binary prints its own "test result:" line, so cargo checks,
+  process that rewrites a JUnit file after the runner wrote it is caught by the sha256 check only if it writes before
+  check_junit.py reads; one that still holds the runner's pipes is RED after a 5 s grace and is killed with the
+  child's process group on Linux/macOS, but on Windows `taskkill /T` reaches only processes still linked to a living
+  parent, so an orphan can live on until it ends; each Python check is killed after `[runs] check_timeout_s`,
+  cargo too where `timeout` exists); a `cargo test` binary prints its own "test result:" line, so cargo checks,
   their RED-KIND and the cargo base-gate count trust text the tests could print.
 - `--expect-red` trusts the JUnit `<failure>` text for "assertion" (unittest: failureException; pytest: message
   `assert ...`/`AssertionError`), and accepts a cargo compile error of the named test target as an honest RED (a
   Rust test cannot compile before its code exists). The reviewer still checks that the RED lines are the step's
   missing code.
-- Static rules are text/AST scans: dynamic tricks can bind hooks or skip work without matching a pattern.
+- Static rules are text/AST scans: dynamic tricks can bind hooks or skip work without matching a pattern. G5
+  finds only the cheap vacuous forms (constant, same literal or name on both sides) and swallowed assertions in a
+  `try` directly; an assertion swallowed by a helper function or a context manager passes.
 - The protection of `.github/` and of the `kiko-kit-*` tags depends on the GitHub settings of section 6 (the owner's
   tag ruleset, no Workflows permission for the executor token); the kit cannot check those settings itself.
 - N17 guards only test files that existed at the start commit (and files frozen at an ACCEPT); a step's own new

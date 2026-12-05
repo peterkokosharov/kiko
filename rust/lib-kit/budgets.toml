@@ -24,6 +24,7 @@ soak_extra_fds = { target = 0, red = 2, better = "lower", how = "/proc/<pid>/fd 
 overhead_ms = { target = 5, red = 10, better = "lower", how = "curl -w %{time_total} median of 200 non-stream calls via gateway minus direct to mock, loopback", step = "S11" }
 
 [runs]
+check_timeout_s = 1200     # one check (a test file run, cargo test, a nested gate) at most; then killed, RED
 flake_repeats = 3          # the final gate (S11) runs every curl/gate script this many times (N13)
 soak_requests = 1000
 concurrent_streams = 20
