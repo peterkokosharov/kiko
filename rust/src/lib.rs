@@ -22,6 +22,8 @@ pub mod server;
 pub mod sse;
 /// Token estimate fallback.
 pub mod tokens;
+/// One curl transfer (thread body, callbacks).
+pub mod transfer;
 /// WebSocket.
 pub mod ws;
 
