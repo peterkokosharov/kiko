@@ -125,7 +125,7 @@ def suite_unittest(name, folder, top=None):
 
 
 def suite_tray_python(py):
-    """tray/python is the Python package 'tray' (its tests do `import tray.config`): stage a copy under that name."""
+    """tray/python is the Python package 'tray' (its tests do `from tray import winapp`): stage a copy under that name."""
     r = Result("tray-python (pytest)", "pytest tray/python/tests  (tray/python staged as package 'tray')")
     stage = Path(tempfile.mkdtemp(prefix="kiko_traytest_"))
     try:
@@ -153,7 +153,6 @@ def suite_gateway(py):
     _, out = run(cmd, cwd=ROOT / "gateway", env=env)
     parse_junit(r, xml, out)
     shutil.rmtree(xml.parent, ignore_errors=True)
-    r.note = ("the vendored LiteLLM test tree under gateway/tests (everything except tests/kiko) is not run")
     return r
 
 

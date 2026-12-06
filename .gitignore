@@ -11,3 +11,5 @@ CMakeFiles/
 build/
 dist/
 *.deb
+
+test-results.txt

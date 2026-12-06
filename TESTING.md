@@ -11,9 +11,9 @@ python tools/run_tests.py
 ```
 
 It prints a summary and writes `test-results.txt` in the repository root (date in UTC, git commit, OS, and per
-suite: command, passed / failed / skipped / stale, then `OVERALL: PASS` or `FAIL`). Suites that cannot run on the
+suite: command, passed / failed / skipped, then `OVERALL: PASS` or `FAIL`). Suites that cannot run on the
 machine are listed as `not run here: <reason>` and do not make the result red. Exit code 0 = nothing failed.
-The checked-in `test-results.txt` is the result of the last run on the author's Windows machine; CI uploads a
+The file is not checked in (it is in `.gitignore`); `tools/run_tests.py` produces it locally on each run, and CI uploads a
 fresh one per OS as an artifact (Actions > run > Artifacts > `test-results-<os>`).
 
 ## Prerequisites
