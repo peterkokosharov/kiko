@@ -1,6 +1,6 @@
 # kiko-tray build matrix
 
-One repository, five thin platform clients. Source only is committed; binaries, build folders,
+One repository, five thin platform clients (Windows and GTK3 supported; Qt6, macOS and TQt3 experimental). Source only is committed; binaries, build folders,
 local databases and keys are not.
 
 | Laptop | OS / desktop | Port | Build command | Tests | Status | Commit |

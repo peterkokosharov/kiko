@@ -1,9 +1,9 @@
 # Building kiko-tray (native)
 
 One top-level `tray/CMakeLists.txt` (CMake >= 3.16). The platform layer is picked automatically.
-The GTK3 build was verified on Linux Mint 22.3 Cinnamon (6/6 tests). The other four ports were not
-compiled by the author (no compiler on the authoring machine): expect to fix small compile errors on
-the first build and report them. See `docs/BUILD-MATRIX.md`.
+Supported ports: Windows (`tray/win`) and GTK3 (`tray/gtk3`, built on Linux Mint 22.3 Cinnamon and in CI). The Qt6,
+macOS and TQt3 ports are experimental: they were not compiled by the author, so expect to fix small compile errors
+on the first build and report them. See `docs/BUILD-MATRIX.md`.
 
 Common options: `-DKT_BUILD_GUI=OFF` (core + tests only, no toolkit needed), `-DKT_BUILD_TESTS=OFF`,
 `-DKT_FETCH_CJSON=OFF`, `-DKT_GUI=gtk|qt` (Linux).
@@ -81,12 +81,6 @@ line, mode 0600); the default port 4000 is used unless you start the binary from
 (`build/kiko-tray.app/Contents/MacOS/kiko-tray`). The sample LaunchAgent plist needs the absolute path to
 kiko-lite and absolute log paths (launchd does not expand `~` or `$HOME`): replace the two
 `REPLACE_WITH_HOME` placeholders with your home folder, for example `/Users/you`.
-
-## Python tray manifests (not touched)
-
-`pyproject.toml` and `installer.cfg` still list pystray and Pillow for the old Python tray. They need
-owner approval to change: drop `pystray` and `Pillow` from `dependencies` (pyproject) and from
-`[Include] packages` (installer.cfg) when the native tray replaces the Python one.
 
 ## CI build (Windows tray)
 

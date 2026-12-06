@@ -15,9 +15,9 @@ kiko doctor
 No sudo for the install itself; keys go into the desktop keyring. For `.deb` packages:
 
 ```bash
-bash packaging/build-deb.sh           # gateway -> kiko_0.3.0_all.deb
-bash packaging/build-tray-gtk3-deb.sh # GTK3 tray -> kiko-tray-gtk3_0.1.0_amd64.deb
-sudo apt install -y ./dist/kiko_0.3.0_all.deb ./dist/kiko-tray-gtk3_0.1.0_amd64.deb
+bash packaging/build-deb.sh           # gateway -> kiko_0.4.0_all.deb
+bash packaging/build-tray-gtk3-deb.sh # GTK3 tray -> kiko-tray-gtk3_0.4.0_amd64.deb
+sudo apt install -y ./dist/kiko_0.4.0_all.deb ./dist/kiko-tray-gtk3_0.4.0_amd64.deb
 ```
 
 Windows portable install (no admin, everything in `%USERPROFILE%\apps`):
@@ -34,34 +34,52 @@ See [`docs/clients/README.md`](docs/clients/README.md) for the index of tested C
 
 kiko talks **only the OpenAI chat-completions format** to upstream providers; the client fronts (Anthropic
 `/v1/messages` for Claude Code, `/v1/chat/completions`, `/v1/responses`, the Gemini-CLI front) stay. Gemini goes
-through its OpenAI-compatible endpoint. The **native Gemini API was removed in the next version (planned 0.4.0)**;
+through its OpenAI-compatible endpoint. The **native Gemini API was removed in 0.4.0**;
 the last version with it is **0.3.0** (last tag before the change: `backup-before-depath-20261126`). The future
 C/OpenWrt kiko supports only the OpenAI format. Details: [`CHANGELOG.md`](CHANGELOG.md) and
 [`docs/design/2026-11-28-openai-only-upstream.md`](docs/design/2026-11-28-openai-only-upstream.md).
+
+## What is in 0.4.0
+
+Supported:
+
+- **Gateway:** `gateway/kiko_lite` (the proxy, Python 3.12+, standard library only) with `kiko_runtime_lib`
+  (the `kiko-lite` command and its supervisor).
+- **kikolib 0.3.2** (`gateway/kikolib`, a separate PyPI package, Python 3.11+, standard library only). Its next
+  minor release, 0.4.0, will come with a native Rust version of some components, usable on Linux and FreeBSD
+  through the native variant.
+- **Windows tray** (`tray/win`, native C on the shared core `tray/common`) and the **GTK3 tray** (`tray/gtk3`,
+  Linux Mint / Cinnamon; also built as a `.deb`).
+- Install and packaging: `tools/win` (Windows portable install), `packaging/build-deb.sh`.
+
+Experimental (written, not proven on a real machine, no CI build or no tests): the Qt6 tray (`tray/qt6`), the
+macOS tray (`tray/mac`), the TQt3 applet (`tray/tqt3`), the Rust kernel (`rust/`, built and gated on a home
+Linux box, used by nothing in the gateway yet) and the embedded C proxy `embedded/` (libkiko library with unit
+tests; the `kiko-wrt` daemon does not build yet).
 
 ## Components
 
 | Folder | What |
 |---|---|
-| `gateway/` | AI proxy (`kiko_lite` + `kikolib`) — Python, stdlib only |
-| `web/` | Admin web UI — Python, stdlib only |
-| `spy/` | Live log viewer — Python, stdlib only |
-| `tray/` | System tray front-end (see below) |
-| `embedded/` | kiko-wrt, a C11 proxy for OpenWrt built on libkiko (plan only), see [embedded/](embedded/README.md) |
+| `gateway/` | AI proxy (`kiko_lite` + `kikolib`) - Python, stdlib only |
+| `web/` | Admin web UI - Python, stdlib only (not shipped in a package yet) |
+| `spy/` | Live log viewer - Python, stdlib only (not shipped in a package yet) |
+| `tray/` | System tray front-ends (see below) |
+| `rust/` | kiko-kernel, a Rust shared library with a C ABI - experimental, see [rust/](rust/README.md) |
+| `embedded/` | libkiko (C library) and kiko-wrt (C11 proxy for OpenWrt) - experimental, see [embedded/](embedded/README.md) |
 
 ## Tray
 
-| Folder | What |
-|---|---|
-| `tray/python/` | pystray + Pillow tray (private venv on Windows: `tray-py`) |
-| `tray/tk/` | Tk 9 tray, stdlib only (Windows: `tray-tk`); shared logic in `tray/wincore/` |
-| `tray/common/` | Shared C11 core (state machine, HTTP, icon) |
-| `tray/win/` | Windows — Win32 + Shell_NotifyIconW |
-| `tray/gtk3/` | Linux Mint/Cinnamon — GTK3 |
-| `tray/qt6/` | KDE Plasma — Qt6 |
-| `tray/tqt3/` | Q4OS/Trinity — TQt3 |
-| `tray/tk/` | Any platform — Python tkinter, stdlib only |
-| `tray/mac/` | macOS — NSStatusItem |
+| Folder | Status | What |
+|---|---|---|
+| `tray/common/` | supported | Shared C11 core (state machine, HTTP, icon) |
+| `tray/win/` | supported | Windows - Win32 + Shell_NotifyIconW (the reference) |
+| `tray/gtk3/` | supported | Linux Mint/Cinnamon - GTK3 |
+| `tray/tk/` + `tray/wincore/` | supported (Windows, `tray-tk`) | Tk 9 tray, stdlib only; shared logic in `tray/wincore/` |
+| `tray/python/` | comparison variant | pystray + Pillow tray for Windows (private venv: `tray-py`) |
+| `tray/qt6/` | experimental | KDE Plasma - Qt6, never built |
+| `tray/mac/` | experimental | macOS - NSStatusItem, never built |
+| `tray/tqt3/` | experimental | Q4OS/Trinity - TQt3 applet, never built |
 
 ## Testing
 

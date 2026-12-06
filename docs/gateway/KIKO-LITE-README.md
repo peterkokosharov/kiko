@@ -8,7 +8,7 @@ a cooldown, records usage and cost in SQLite, and enforces a monthly spending ca
 
 ## Requirements
 
-- Python 3.11 or newer (`kikolib` refuses to import on older versions).
+- Python 3.12 or newer (kiko-lite needs 3.12; `kikolib` alone needs 3.11).
 - Linux (Debian 12, Linux Mint, Q4OS) or Windows. No pip install is needed.
 - An API key for at least one provider.
 

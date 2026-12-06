@@ -2,7 +2,7 @@
 
 Purpose: Cocoa (Objective-C, ARC) view of kiko-tray: NSStatusItem, NSMenu, launchctl control of a user LaunchAgent.
 
-State: stale (written without a Mac, never built)
+State: experimental (written without a Mac, never built)
 Evidence:
 - `git log -1 -- tray/mac` = 4c579f5 2026-11-28 "Edit models window ... not compiled yet". 4 .m files, 836 lines
   plus Info.plist.in.
@@ -14,7 +14,7 @@ What works:
 
 Missing / known gaps:
 - No Export / Import and no Add/Edit/Delete model: `mac_view.m:329` sets only `show_models_edit`.
-- No README; no tests; no login-item autostart.
+- README.md (added in 0.4.0) says "experimental"; no tests; no login-item autostart.
 
 Docs accuracy: accurate where it speaks
 - `docs/TEST-PLAN-MACOS.md` and BUILD-MATRIX say "unverified", which is true.

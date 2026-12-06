@@ -17,10 +17,11 @@ Export / Import / Doctor window (`gtk_exchange.c`) and `main` (`gtk_main.c`). Th
 client, JSON, icon drawing and dialog models live in `tray/common/` and are shared with the Windows,
 macOS and Qt ports.
 
-The sources were written by NVIDIA Nemotron 3 Ultra (see the `AI models:` header lines). Status: the
-docs disagree whether it was ever run on a real Mint desktop (`docs/BUILD.md` says verified, the test plan says
-untested); treat the GUI as untested until the manual plan [`docs/TEST-PLAN-MINT.md`](../../docs/TEST-PLAN-MINT.md)
-has been walked through. The Linux CI job proves that it builds and that the core tests pass.
+The sources were written by NVIDIA Nemotron 3 Ultra (see the `AI models:` header lines). Status: **supported**.
+The tray icon, menu and dialogs ran on Linux Mint 22.3 Cinnamon (`docs/BUILD-MATRIX.md`, row mint-01); the Edit
+models, Export / Import and Doctor windows added on 2026-12-05 have not yet been walked through by hand with
+[`docs/TEST-PLAN-MINT.md`](../../docs/TEST-PLAN-MINT.md). The Linux CI job proves that it builds and that the core
+tests pass. Known gaps against the Windows tray: no Delete key, no double-click to edit, no DPI handling.
 
 ## Linux dependencies
 

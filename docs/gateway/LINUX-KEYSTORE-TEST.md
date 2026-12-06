@@ -34,7 +34,7 @@ Run the whole document on each machine. Nothing is installed by the kit itself.
 
 ## 2. Prerequisites
 
-Work in the repo / bundle root (the folder that contains `kikolib/` and `tools/`). Python 3.11+ is required, stdlib only.
+Work in the repo / bundle root (the folder that contains `kikolib/` and `tools/`). Python 3.12+ is required (the keystore check itself runs on 3.11), stdlib only.
 
 ### 2.1 Common (both machines)
 
@@ -44,7 +44,7 @@ ls kikolib/keystore.py tools/linux_keystore_check.py
 python3 --version
 ```
 
-Expected: both files listed; Python 3.12 or 3.13 (3.11 or newer passes).
+Expected: both files listed; Python 3.12 or 3.13 (3.12 or newer is the supported floor).
 
 Run the session from the desktop itself (a terminal window inside the graphical session), not over SSH. If you are on SSH, see section 8.1.
 

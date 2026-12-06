@@ -22,13 +22,13 @@ Missing / known gaps:
 - No CI job and not covered by tools/run_tests.py; no golden check against kikolib
 - Package build (openwrt/Makefile) is an untested skeleton; install line commented out
 
-Docs accuracy: wrong (README), partly stale (docs)
-- README.md:34-35 "Plan only. No code yet." vs 11 libkiko .c modules, a 507-line test file, kiko_wrtd.c
+Docs accuracy: README fixed in 0.4.0 ("experimental"), partly stale (docs)
+- README.md "Status" now says what exists (libkiko modules, test file, the daemon draft that does not build).
 - README.md:11-13 says native Gemini translation is superseded, but docs/SPEC.md:13,83-148,241-255 still
   specify the gemini provider type and mapping; libkiko/tests/mock_upstream.py:93 still serves a Gemini path
 - docs/STATUS.md is the project's own log (not edited here); newer than README, but its "Branch pushed"
   hashes and /tmp paths are session-local, and its "all ok" milestones are unreproducible per FIXES
-- Root README.md:50 repeats "plan only"
+- Root README.md lists embedded/ as experimental (0.4.0)
 
 Duplicates / overlaps:
 - service/kiko-wrt.{init,config} and openwrt/files/kiko-wrt.{init,config} are byte-identical (cmp)
@@ -36,7 +36,7 @@ Duplicates / overlaps:
 
 Next steps:
 1. Add the missing http_post_stream, a kiko_wrtd CMake target and a gate script (FIXES WRT-01)
-2. Update README "Status" to the real state; drop or mark the Gemini sections of SPEC.md
+2. (README done in 0.4.0) drop or mark the Gemini sections of SPEC.md
 3. Delete one copy of the service files; add CI for libkiko tests
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log

@@ -7,6 +7,9 @@ Reader: the local coding agent on the owner's Q4OS 6 machine (Debian Trixie, TDE
 Goal: finish the owner's almost-working TQt kiko-UI, a standalone tray-icon program, without touching the panel.
 Anything not verified from the source is marked "(check on the machine)".
 
+Note (0.4.0): the TQt3 applet is experimental, and "kiko-full" (the LiteLLM-based full proxy) no longer exists in
+the repository; passages about it below are historical. Only the kiko-lite backend is current.
+
 ## RULES (read them before every step)
 
 1. Do only the current step. Never start the next step on your own.

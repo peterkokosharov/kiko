@@ -1,27 +1,19 @@
 # STATUS - tray/python/tests
 
-Purpose: unit tests for both trays in tray/python (old: config, control, backend, roles, logs, dialogs; new:
-test_winapp.py).
+Purpose: unit tests of the Windows pystray tray (`winapp.py`). The tests of the old pystray tray were removed in 0.4.0.
 
-State: partial
+State: done
 Evidence:
-- git log -1: b0a80ca 2026-11-26 "tests: use the temp dir instead of a /tmp literal (Sonar S5443)"
-- 6 test files; tests/__init__.py registers tray/python as package "tray".
+- One test file, `test_winapp.py`; `tests/__init__.py` registers `tray/python` as the package `tray`.
 
 What works:
-- 77 tests OK, 5 skipped - ran `python -I -m unittest discover -s tray/python/tests -t tray/python` with
-  PYTHONPATH=tray/wincore and PYTHONDONTWRITEBYTECODE=1 (nothing written).
+- Run `python -I -m unittest discover -s tray/python/tests -t tray/python` with `PYTHONPATH=tray/wincore` (the runner,
+  `tools/run_tests.py`, stages the package alias and sets the path). Not re-run in this documentation pass.
 
 Missing / known gaps:
-- Most tests cover the old tray and dialogs (unreachable code); only test_winapp.py covers the tray tray-py installs.
-- Needs PYTHONPATH=tray/wincore; tools/run_tests.py:149 sets it.
+- Needs `PYTHONPATH=tray/wincore`.
+- The icon test skips without Pillow.
 
-Docs accuracy: accurate
-- README "What an LLM does" command is right once the wincore path is set.
+Docs accuracy: accurate - the README "What an LLM does" command is right once the wincore path is set.
 
-Duplicates / overlaps: none found.
-
-Next steps:
-1. Drop the old-tray tests if the old tray is removed.
-
-Audited: 2026-12-06, read-only; evidence = file:line / git log
+Audited: 2026-12-06 (refreshed after the 0.4.0 clean-up); evidence = file:line / git log

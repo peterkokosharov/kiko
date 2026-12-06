@@ -1,44 +1,33 @@
 # STATUS - gateway (root files)
 
-Purpose: folder of the kiko gateway. Live code is the subfolders kiko_lite, kiko_runtime_lib, kikolib; the loose
-files at this level are leftovers of an earlier LiteLLM-based gateway (the "0.2.0 era").
+Purpose: folder of the kiko gateway. Live code is in the subfolders kiko_lite, kiko_runtime_lib, kikolib (each with its
+own STATUS sidecar), plus tools, kiko-lite-dist, demos, examples and tests.
 
-State: partial (live packages inside; root files stale)
+State: done (0.4.0 clean-up; the LiteLLM-era root files are gone)
 Evidence:
-- `git log -1 -- gateway/` = 6f3ce68 2026-12-05 (a KIT commit under tests, not the root files)
-- root files last real change: 2026-11-24 (install.sh, installer.cfg, kiko.service, kiko-config.yaml,
-  kiko-sample.yaml); `kiko_build.py` only got header edits on 2026-12-04 (a813e0a)
+- Removed in 0.4.0 (commit 6ed4164): `kiko_build.py`, `installer.cfg`, `install.sh`, `kiko.service`, `deb/` and the
+  vendored LiteLLM tests. `git ls-files gateway` shows only the live folders and two sample files.
 
 What works:
-- Nothing at the root is part of a current build. The .deb is made by `packaging/build-deb.sh:40-43` (copies
-  kikolib, kiko_lite, kiko_runtime_lib), the PyPI wheel by `gateway/tools/kiko_lite_dist.py`, the portable zip by
-  `gateway/tools/kiko_lite_bundle.py`. Not one of them reads a root file (checked with git grep outside docs/tests).
+- Nothing at the root is part of a build. The .deb is made by `packaging/build-deb.sh` (copies kikolib, kiko_lite,
+  kiko_runtime_lib), the PyPI wheel by `gateway/tools/kiko_lite_dist.py`, the portable zip by
+  `gateway/tools/kiko_lite_bundle.py`. The live systemd unit is `gateway/tools/kiko-lite.service`.
+- Not re-run in this pass: the build scripts.
 
-Missing / known gaps (stale or dead):
-- `kiko_build.py:20-25` VERSION 0.2.0, builds kiko-w/-l/-p zips from `releases/` (folder does not exist) and
-  `kiko-sample.yaml`; header uses an `LLM:` line (not the `AI models:` rule). Dead.
-- `installer.cfg:6-8` entry point `litellm.proxy.kiko_server:run_server`, packages fastapi/uvicorn/uvloop, files
-  `commands.txt` (absent) and `releases\kiko-w-0.2.0.zip` (absent). Dead.
-- `kiko.service:6` ExecStart `/usr/bin/python3.12 /usr/local/bin/kiko --config %h/.kircho/kiko-config.yaml`;
-  `install.sh:9` runs `kiko --init-db` and pip-installs `kiko-*.whl`. Dead; the live unit is
-  `gateway/tools/kiko-lite.service`.
-- `kiko-config.yaml`, `kiko-sample.yaml`: LiteLLM `model_list` / `litellm_params` format; the live gateway uses
-  `kiko.toml` + SQLite (`kiko_runtime_lib/README.md`, home rule). `kiko-config.yaml:5` names another product's CLI.
-- `.pytest_cache/` exists on disk (untracked); `dist/` is git-ignored (`.gitignore:12`) and empty of tracked files.
-- No README at this level; a reader cannot tell which subfolder is live.
+Missing / known gaps:
+- `kiko-config.yaml` and `kiko-sample.yaml` stay: they are real-format samples used by the tests
+  (`test_kiko_lite_cli.py`, `test_kikolib_yaml_utils.py`) and by `kiko import`. They are in the old LiteLLM-style
+  YAML shape that `kiko import` reads once; the live gateway keeps its settings in `kiko.toml` + SQLite
+  (`kiko_runtime_lib/README.md`). `kiko-config.yaml:5` names another product's CLI.
+- `dist/` is git-ignored and empty; no README at this level (this file is the map).
 
-Docs accuracy: partly stale
-- `docs/design/2026-12-04-lib-kiko.md` calls `gateway/pyproject.toml` a stale fork file; it is not tracked any more
-  (the note itself is out of date).
-- `docs/gateway/DEV.md`, `docs/gateway/STRIP-MANIFEST.md` still describe the LiteLLM layout (see docs audit).
+Docs accuracy: accurate
+- `docs/gateway/DEV.md` and `STRIP-MANIFEST.md` (LiteLLM layout) were removed with the code they described.
 
-Duplicates / overlaps: `kiko_build.py` + `deb/` vs `packaging/build-deb.sh` + `tools/kiko_lite_bundle.py`;
-`kiko.service`/`install.sh` vs `tools/kiko-lite.service`/`tools/install-service.sh`.
+Duplicates / overlaps: three distribution routes (`tools/kiko_lite_dist.py` wheel, `tools/kiko_lite_bundle.py` zip,
+`packaging/build-deb.sh`) with different kikolib sources (see tools/STATUS.md).
 
 Next steps:
-1. Remove (or move to an `archive/` note) kiko_build.py, installer.cfg, install.sh, kiko.service, kiko-config.yaml,
-   kiko-sample.yaml and `deb/`, after checking `tests/kiko/test_kiko_portable_build.py` and `test_linux_packaging.py`
-   (they mention the legacy names).
-2. Add a 10-line `gateway/README.md` pointing to kiko_lite, kiko_runtime_lib, kikolib, tools.
+1. Decide whether the two YAML samples move to `gateway/examples/` (the tests name them by path; change both together).
 
-Audited: 2026-12-06, read-only; evidence = file:line / git log
+Audited: 2026-12-06 (refreshed after the 0.4.0 clean-up); evidence = file:line / git log

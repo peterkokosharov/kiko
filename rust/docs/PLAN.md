@@ -4,8 +4,8 @@
 
 # PLAN - kiko-kernel: the Rust system core of the kiko gateway (shared library + Python via ctypes)
 
-Status: plan + ready kit, no code yet. Built by the convict team (section 13) on the owner's home Linux box.
-All paths here are relative to this folder, which later moves to `kiko-src/rust/` unchanged.
+Status: experimental. Steps S01-S13 are built (see `WORKLOG.md`); the gateway does not use the kernel yet. Built by the
+convict team (section 13) on the owner's home Linux box. All paths here are relative to this folder (`rust/`).
 
 ## 1. Goal
 A light "kernel" for the kiko gateway: the system-level, hot-path parts of kikolib (Python) rewritten in Rust as

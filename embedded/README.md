@@ -3,7 +3,7 @@
 kiko embedded, binary `kiko-wrt`: a small OpenAI-compatible LLM proxy written in C for OpenWrt routers (and plain Linux).
 Plain C (C11), final; C++ was considered and rejected (libstdc++ not on default images, size).
 
-It is the little sibling of **kiko**, a Python LiteLLM-style gateway. It runs on the home router,
+It is the little sibling of **kiko**, a Python gateway with LiteLLM-style model routing. It runs on the home router,
 keeps the provider API keys there, and lets LAN clients (rex, Layka, Sisi, Lassie, opencode, ...) talk
 OpenAI Chat Completions to one local endpoint. It forwards to:
 
@@ -32,8 +32,13 @@ The keystore comes from kiko-identity (C).
 
 ## Status
 
-**Plan only.** No code yet. Phase 0 (measuring the real kiko at home) comes first, then Phase 1 (libkiko),
-Phase 2 (the kiko-wrt proxy on libkiko) and Phase 3 (hardening, packaging, release).
+**Experimental.** What exists: libkiko, an early static C library (buf, str, json, log, retry, sse, tokens, posix,
+keystore, http1 and an HTTP client; the server and http headers are stubs) with a unit-test file
+(`libkiko/tests/test_main.c`), an OpenWrt SDK smoke script, and a daemon draft (`src/kiko_wrtd.c`,
+`src/health_server.c`) that does **not build** yet (it calls `kiko_http_post_stream`, which is not written).
+`src/main.c` is a placeholder. No CI job builds it and `tools/run_tests.py` does not run it. Phase 0 (measuring
+the real kiko) is only partly done. Next: finish libkiko, then the kiko-wrt proxy on it, then hardening and
+packaging. See `docs/FIXES-2026-12-05.md`.
 
 ## Documents
 

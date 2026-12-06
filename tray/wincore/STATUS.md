@@ -24,8 +24,8 @@ Missing / known gaps:
 Docs accuracy: accurate
 - Root README tray table (README.md:57) names it as the shared logic of tray/tk; it lacks its own row.
 
-Duplicates / overlaps: tray/common (C core) does the same job for native trays; tray/python/control.py (old tray)
-has its own start/stop code.
+Duplicates / overlaps: tray/common (C core) does the same job for native trays; the old pystray tray
+(with its own start/stop code) was removed in 0.4.0.
 
 Next steps:
 1. Add a one-line README.md or a row in the root tray table.

@@ -310,6 +310,8 @@ change since 0.2.x); 0.3.1 is clean-up with no behaviour change; 0.3.2 adds the 
 (nothing else changes behaviour; a new module adds API, so it is a patch release). A consumer on 0.2.1 that does not import `yaml_lite`
 can move to 0.3.2 by re-copying.
 
+kikolib 0.4.0 will come with a native Rust version of some components, usable on Linux and FreeBSD through the native variant.
+
 ## Limits
 
 - HTTP/1.1 only: no HTTP/2, no TLS in the server (put it behind a reverse proxy), no chunked request bodies.

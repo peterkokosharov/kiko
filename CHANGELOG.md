@@ -4,10 +4,27 @@
 
 # Changelog
 
-kiko has no release tags yet; the package version is the one in `packaging/build-deb.sh` (0.3.0 until now).
-Release tags so far exist only for the libraries (`kikolib-v0.2.1`, `pkgkit-v0.1.0`).
+kiko 0.4.0 is the first cleaned-up version; the package version is the one in `packaging/build-deb.sh`
+(0.4.0 now, 0.3.0 before). Library tags: `kikolib-v0.2.0`, `v0.2.1`, `v0.3.1`, `v0.3.2`, `pkgkit-v0.1.0`
+(kikolib stays 0.3.2; its own 0.4.0 is planned).
 
-## Unreleased (next version, planned 0.4.0)
+## 0.4.0
+
+### Removed: the LiteLLM-era leftovers
+
+- The old full proxy files in `gateway/` (`kiko_build.py`, `installer.cfg`, `install.sh`, `kiko.service`, `deb/`),
+  the vendored LiteLLM test tree in `gateway/tests/` (about 4,000 files), the dead full-proxy test modules and
+  fixtures, the old pystray tray in `tray/python` (`winapp.py` and its launcher remain as the `tray-py` variant)
+  and the old tray root files. `tools/run_tests.py` no longer has a "stale" bucket: every failure counts.
+- Docs of the old fork: `docs/gateway/DEV.md`, `STRIP-MANIFEST.md`, the LiteLLM-era diagrams and `INVENTORY.md`.
+
+### Changed: versions and docs
+
+kiko, the `.deb` packages, the trays and the Windows resources are 0.4.0; Python floor 3.12 (the `.deb` depends on
+`python3 (>= 3.12)`). kikolib is a separate package and stays 0.3.2 (Python 3.11+); its 0.4.0 will come with a native
+Rust version of some components. The front pages of `rust/` and `embedded/` now say what exists (experimental); the
+Qt6, macOS and TQt3 trays are marked experimental, the Windows and GTK3 trays supported. The embedded C sources got
+the `AI models:` header line.
 
 ### Added: one install procedure; test ports
 

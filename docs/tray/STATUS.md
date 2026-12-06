@@ -10,7 +10,7 @@ What works:
 - Screenshots match the dialogs present in tray/win (win_edit.c, win_model.c, win_exchange.c, win_delete.c); images not opened.
 
 Missing / known gaps:
-- The guide is for GTK3 while the screenshots show the Windows tray; tray/gtk3/README.md says treat the GUI as untested.
+- The guide is for GTK3 while the screenshots show the Windows tray; tray/gtk3/README.md (0.4.0) says the GTK3 tray is supported, with the newer windows not yet walked through by hand.
 - No guide for qt6, mac, tqt3 (they have no Edit models implementation that compiled).
 
 Docs accuracy: partly stale

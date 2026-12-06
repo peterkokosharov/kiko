@@ -7,7 +7,7 @@ Evidence:
 - com.kiko.lite.plist: placeholders `/ABSOLUTE/PATH/TO/kiko-lite` (:14), `REPLACE_WITH_HOME` (:21-22).
 
 What works:
-- Template is syntactically a plist; never loaded on a Mac (tray/mac "not compiled yet"). Not verified.
+- Template is syntactically a plist; never loaded on a Mac (tray/mac is experimental, never compiled). Not verified.
 
 Missing / known gaps:
 - No install step in tools; the tray is said to load it (:6) but the mac tray never compiled.

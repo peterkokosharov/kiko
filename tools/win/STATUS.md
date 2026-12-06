@@ -29,8 +29,7 @@ Docs accuracy: partly stale
 - Tray users get: tray-tk by default; tray (native zip) needs win-kiko-tray.zip from CI; tray-py is a comparison variant.
 - The rex-at-HEAD dependency is not stated in INSTALL.md step list (only in docstring).
 
-Duplicates / overlaps: legacy tray/pyproject.toml, tray/installer.cfg, tray/kiko_build_tray.py (old pystray
-packaging) are not referenced here.
+Duplicates / overlaps: the legacy tray/pyproject.toml, tray/installer.cfg and tray/kiko_build_tray.py were removed in 0.4.0.
 
 Next steps:
 1. State the rex-repo requirement in INSTALL.md.

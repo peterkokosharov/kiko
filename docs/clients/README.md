@@ -27,4 +27,4 @@ key out of files.
 
 Sources:
 - Test runs in C:\private\clients-test\ (aider, goose, gemini), 2026-11-30.
-- docs/KIKO-AND-CLI.md and docs/gateway/DEV.md (repo, 2026-11-30).
+- docs/KIKO-AND-CLI.md (repo, 2026-11-30).

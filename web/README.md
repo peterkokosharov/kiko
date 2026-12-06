@@ -21,7 +21,7 @@ preview port 4080.) A non-loopback `--host` needs the names used in the browser 
 separated). The DB is the one of kiko-lite (`--db`, `KIKO_DB_PATH`, `[database] path`, else `kiko.db` in the
 config folder).
 
-Login: the admin password (one user). It is the same hash (`webui_admin_hash` setting) the old `web-ui/` uses.
+Login: the admin password (one user). It is the hash in the `webui_admin_hash` setting.
 On a first start the password is `admin` (only "first start: login with the default password, then change it" is
 printed). A session that logged in with the default password is redirected to `/password` from every page (only
 `/password` and logout work) until it is changed. `python -m web` refuses to start on a non-loopback `--host` while

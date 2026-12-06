@@ -31,9 +31,7 @@ Missing / known gaps:
   among the local or origin branches (`git branch -a`); the `kernel.yml` it mentions for macOS/BSD (S12) is absent.
 - Local `run/` (ignored, `.gitignore:2`) holds stale S01 junit/stamp files from 2026-12-05; not tracked.
 
-Docs accuracy: wrong on the front page, partly stale elsewhere
-- `README.md:10` and `docs/PLAN.md:7` "plan + ready kit, no code yet" vs real code in `src/` and `python/`.
-- `README.md` last paragraph "meant to move into the kiko repository" - it already lives here as `rust/`.
+Docs accuracy: front page fixed in 0.4.0 (README and PLAN.md say "experimental"), partly stale elsewhere
 - README "backlog S01-S14" / "the failing S01 test": S01-S13 are built; tests S15-S18 (client/server fixes,
   gateway, POST retry) appear in neither PLAN.md nor STEPS.md; PLAN.md shows `src/client/` (folder) but the code has
   `src/client.rs` + `src/transfer.rs`.
@@ -48,7 +46,7 @@ Duplicates / overlaps: `tests/mock_upstream.py` and `embedded/libkiko/tests/mock
 
 Next steps:
 1. Owner decides: kernel replaces kikolib on Unix (then start lib-kit S01) or stays a prototype.
-2. Fix the README/PLAN status text (AUDIT row M10 is an owner item) in a way the kit check allows.
+2. (done in 0.4.0) README/PLAN status text now says "experimental"; AUDIT row M10 is an owner item.
 3. Create branch `rust-lib` or change the CI trigger before any kit run.
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log

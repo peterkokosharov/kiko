@@ -1,6 +1,6 @@
 # kiko-lite
 
-kiko-lite is a small "model router" for the home. It is written in plain Python (standard library only, Python 3.11+),
+kiko-lite is a small "model router" for the home. It is written in plain Python (standard library only, Python 3.12+),
 starts in well under a second and needs about 36 MB of memory.
 
 The idea: a client such as **Claude Code**, or the owner's multi-agent system, does not ask for a vendor
@@ -172,8 +172,8 @@ Source folders in the exported tree:
 |---|---|
 | [kikolib/](../../../kikolib/) | the small standard-library toolkit (http, server, retry, keystore, ...) |
 | [kiko_lite/](../../../kiko_lite/) | the app: gateway, resolver, providers, SQLite, CLI |
-| [tests/kiko/](../../../tests/kiko/) | tests (the folder also holds older kiko-full tests) |
+| [tests/kiko/](../../../tests/kiko/) | tests |
 | [tools/](../../../tools/) | helper scripts |
-| [docs/](../../../docs/) | older developer docs (mostly about kiko-full) |
+| [docs/](../../../docs/) | install, client and design docs |
 
 Status: kiko-lite is young. Anything marked "planned" in these pages is not built yet.

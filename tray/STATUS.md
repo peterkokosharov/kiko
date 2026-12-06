@@ -1,9 +1,10 @@
 # STATUS - tray (root)
 
 Purpose: desktop tray front-ends for the kiko gateway. One native C core (`common/`) plus one thin view per
-platform (`win`, `gtk3`, `qt6`, `mac`, `tqt3`), and separate Python trays (`python`, `tk`, `wincore`; own STATUS files).
+platform (`win`, `gtk3` supported; `qt6`, `mac`, `tqt3` experimental), and separate Python trays (`python`, `tk`,
+`wincore`; own STATUS files).
 
-State: partial (Windows is the reference; gtk3 follows; three ports never built)
+State: partial (Windows is the reference; gtk3 follows; qt6, mac and tqt3 are experimental, never built)
 Evidence:
 - `git log -1 -- tray` = 5f903a4 2026-12-05; CMake last changed 56ee529 2026-12-05 (gtk3 port).
 - `tray/CMakeLists.txt` picks win / mac / gtk (default) / qt by platform; tqt3 is a separate project.
@@ -39,12 +40,8 @@ Exact gtk3 gaps against win/ (ported 2026-12-05, 56ee529):
 5. No automated test of the GTK layer; docs disagree whether it ran (README untested vs BUILD.md "verified 6/6").
 6. gtk3/docs/GTK3-TRAY.md has nothing on the three new windows.
 
-Old root files (all dead or duplicate):
-- `kiko_tray_linux.c` (195 lines, GtkStatusIcon, own `g_kiko_pid`): duplicate of gtk3/; last change 6f0290e
-  (initial import 2026-11-09); referenced by nothing (grep) except its own comment; not in CMake.
-- `kiko_tray.py` does `from tray.app import KikoTray` (module is `tray/python/app.py`); `pyproject.toml:20` wheel
-  includes only `kiko_tray.py`, so the wheel cannot run. `installer.cfg`, `kiko_build_tray.py` (version 0.1.0)
-  belong to that scaffold. All last changed e09efb4/6f0290e. `tools/win/STATUS.md` records the same finding.
+Old root files: `kiko_tray_linux.c`, `kiko_tray.py`, `pyproject.toml`, `installer.cfg`, `kiko_build_tray.py` and the old
+pystray tray in `python/` were removed in 0.4.0 (commit 6ed4164). `python/` keeps only `winapp.py` + `launcher.py`.
 
 What works:
 - Windows CI build and Linux CI build + core ctest are green by design (not re-run here: no cmake or compiler).
@@ -54,18 +51,17 @@ Missing / known gaps:
 - No autostart and no copy-token in any native port.
 - tqt3 has its own service control and reads SQLite directly (second code path).
 
-Docs accuracy: partly stale
-- Root README tray table lists `tray/tk/` twice and omits `tray/wincore/`.
-- `docs/BUILD.md:4` "6/6 tests" vs 10 registered (`CMakeLists.txt:176`); `docs/GUI-LAYER.md:100` "not compiled" for gtk3;
-  `docs/GUI-LAYER.md:128` paths `native/*`.
-- `docs/BUILD-MATRIX.md` says "five thin platform clients", but the Edit/Export features were added after its rows.
+Docs accuracy: accurate after the 0.4.0 pass
+- Root README tray table lists every folder once, with its status; qt6, mac and tqt3 READMEs say "experimental".
+- `docs/BUILD.md`, `BUILD-MATRIX.md`, `GUI-LAYER.md` and `gtk3/README.md` agree on the gtk3 status.
+- `docs/BUILD.md:4` "6/6 tests" is not repeated any more; CMake registers 10 tests (`CMakeLists.txt:176`).
+- `docs/gateway/Q4OS-TRAY-PLAN.md` is a plan for the experimental TQt3 applet (historical parts marked).
 
-Duplicates / overlaps: pystray set + python/tk trays + win/ for Windows; kiko_tray_linux.c + gtk3 + qt6 + tqt3 for Linux.
+Duplicates / overlaps: python/tk trays + win/ for Windows; gtk3 + qt6 + tqt3 for Linux.
 
 Next steps:
-1. Delete or archive `kiko_tray_linux.c`, `kiko_tray.py`, `pyproject.toml`, `installer.cfg`, `kiko_build_tray.py`.
-2. Make BUILD.md, BUILD-MATRIX.md and gtk3/README agree on gtk3 status after one manual run of TEST-PLAN-MINT.md.
-3. Decide for qt6 / mac / tqt3: build once and add CI, or mark experimental in README.
-4. Close the gtk3 gaps above (Delete key, double-click first).
+1. One manual run of `docs/TEST-PLAN-MINT.md` for the gtk3 Edit models / Export windows.
+2. Decide for qt6 / mac / tqt3: build once and add CI, or keep them experimental.
+3. Close the gtk3 gaps above (Delete key, double-click first).
 
-Audited: 2026-12-06, read-only; evidence = file:line / git log
+Audited: 2026-12-06 (refreshed after the 0.4.0 clean-up); evidence = file:line / git log

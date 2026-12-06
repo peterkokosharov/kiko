@@ -97,7 +97,7 @@ and reads the files itself (the core never touches the file system).
 | Layer | Rendering | Notes |
 |---|---|---|
 | Win32 `win/win_edit.c`, `win/win_exchange.c` | report ListView with `LVS_EX_CHECKBOXES` (the box = Enabled); Roles and Key are plain text cells: the first click (or Enter) focuses one (yellow, 2px border), a second click / Enter / F2 opens ONE editor - the roles popup (ticks are committed by Enter or a click outside, Esc drops them) or an edit field for the key reference; a drawn key glyph (green present, red missing, grey none), Last check, a drawn Ping button per row and "Ping all"; the status reason is the row tooltip and the line under the table; Export / Import window with the standard file dialogs | built on Windows; the new cell focus / editors / Ping / Export-Import UI not yet clicked through by hand (test plan rows 24-26) |
-| GTK3 `gtk3/gtk_edit.c` | GtkGrid, GtkCheckButton, GtkMenuButton + modal GtkPopover with GtkCheckButtons | not compiled on a GTK machine yet |
+| GTK3 `gtk3/gtk_edit.c` | GtkGrid, GtkCheckButton, GtkMenuButton + modal GtkPopover with GtkCheckButtons | built in CI (job `gtk3-tray`); the Edit models window has not been walked through by hand on Mint |
 | Qt6 `qt6/qt_edit.cpp` | QTableWidget, QToolButton + QMenu holding one QWidgetAction with QCheckBoxes (menu stays open) | not compiled yet; no Q_OBJECT |
 | TQt3 `tqt3/src/kiko_models_panel.*` | TQGrid of TQCheckBox / TQPushButton, pop-up TQListView with TQCheckListItems; menu item "Edit models..." in the applet; the applet links the C core (`kt_core` in its CMake) and runs the presenter | not compiled yet |
 | macOS `mac/mac_edit.m` | NSGridView, NSButton check boxes, transient NSPopover with check boxes | not compiled yet |

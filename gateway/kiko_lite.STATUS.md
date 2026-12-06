@@ -29,8 +29,8 @@ Missing / known gaps:
 - No README in the folder; the user-facing text is `docs/gateway/KIKO-LITE-README.md`.
 
 Docs accuracy: partly stale
-- `docs/gateway/KIKO-LITE-README.md:11` says Python 3.11+; the PyPI package needs 3.12
-  (`kiko-lite-dist/pyproject.toml:20`), kikolib 3.11 (`kikolib/pyproject.toml:20`), the .deb 3.10.
+- Python floor aligned in 0.4.0: `docs/gateway/KIKO-LITE-README.md`, the PyPI package and the .deb all say 3.12
+  (`kiko-lite-dist/pyproject.toml:20`, `build-deb.sh`); kikolib alone stays 3.11 (`kikolib/pyproject.toml:20`).
 - The module docstrings (`app.py:5-33`, `providers/__init__.py:5-22`) match the code (OpenAI-only upstream).
 - `docs/design/2026-11-28-openai-only-upstream.md` is marked "design" but the Gemini adapter is gone.
 
@@ -39,6 +39,6 @@ exists: `test_kikolib_yaml_utils.py`); status page `kiko_lite/ui.py` vs `web/` a
 
 Next steps:
 1. Decide and record whether the model dialog is released. 2. Split app.py / db.py / cli.py or lower the
-   allow-list. 3. Verify the [memory] provider URLs. 4. Align the Python floor across README, wheel, .deb.
+   allow-list. 3. Verify the [memory] provider URLs.
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log

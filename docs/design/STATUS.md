@@ -17,7 +17,7 @@ Missing / known gaps:
 - No design note carries a built/not built table beyond its first lines; later phases are not tracked.
 
 Docs accuracy: partly stale
-- 2026-12-04-lib-kiko.md calls `gateway/pyproject.toml` "a stale litellm-fork file"; that file is no longer tracked.
+- 2026-12-04-lib-kiko.md calls `gateway/pyproject.toml` "a stale litellm-fork file"; that file is gone (dated plan, left as written).
 - 2026-11-28-openai-only-upstream.md header says "design"; it is built. Mark as implemented.
 - 2026-11-28-kiko-runtime-lib.md header says "design"; the library exists. Mark as implemented.
 - backends-and-routing title says "(LiteLLM style)": naming only, not the old fork.

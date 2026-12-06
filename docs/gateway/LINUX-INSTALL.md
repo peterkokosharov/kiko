@@ -6,11 +6,11 @@ Goal: unpack one zip, add your API keys, start kiko-lite, and use Claude Code wi
 Gemini flash-lite and NVIDIA Nemotron Ultra behind it. Nothing is installed: no pip, no venv, no litellm.
 Everything below is typed in a terminal as your normal user (never as root).
 
-## 1. Check Python (needs 3.11 or newer)
+## 1. Check Python (needs 3.12 or newer)
 
     python3 --version
 
-Linux Mint 22.3 has 3.12, Q4OS 6 has 3.13. Both are fine. If you see 3.10 or lower, stop and ask for help.
+Linux Mint 22.3 has 3.12, Q4OS 6 has 3.13. Both are fine. If you see 3.11 or lower, stop and ask for help.
 
 ## 2. Unpack the zip
 

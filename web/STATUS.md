@@ -17,18 +17,17 @@ Missing / known gaps:
 - Ships in no package: not in the .deb, the Windows installer targets, or the kiko-lite wheel. Only a repo clone has it.
 - Three web front-ends exist: web/ (admin), gateway/kiko_lite/ui.py (`/ui` status page), spy/ (live logs). No doc
   says which one is the intended long-term UI.
-- README.md still refers to the old `web-ui/` (removed from the repo).
 - First-start default password `admin` (README.md:21-26) is mitigated by a forced change, but it is a default.
 
 Docs accuracy: partly stale
-- README names `web-ui/` as a comparison point; the folder no longer exists.
+- README no longer mentions the removed `web-ui/` (fixed in 0.4.0).
 - Header line uses `LLM:` instead of the `AI models:` rule (README.md:3, ui.py:3); tools/check_ai_header.py accepts both.
 
 Duplicates / overlaps: gateway/kiko_lite/ui.py (status page) and spy/ (log viewer) cover parts of the same ground.
 
 Next steps:
 1. Decide: package web (and spy) with the .deb and the Windows installer, or mark them source-only.
-2. Remove the `web-ui/` wording from README.md.
+2. (done in 0.4.0) the `web-ui/` wording is gone from README.md.
 3. Unify the header line format.
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log

@@ -18,7 +18,7 @@ What works:
 Missing / known gaps:
 - GEMINI.md:14 says `:countTokens` is served; no such route exists (app.py:1213-1218 has only generateContent and streamGenerateContent)
 - GEMINI.md:14 says translation uses LiteLLM google_genai adapters; gemini_front.py has no litellm import and converts itself (gemini_front.py:5-8)
-- GEMINI.md:44-60 describes an adapter "not built"; the Gemini routes now exist, so the section is stale
+- GEMINI.md no longer links to the removed docs/gateway/DEV.md (0.4.0). GEMINI.md:44-60 describes an adapter "not built"; the Gemini routes now exist, so the section is stale
 - Root README.md:31 index list omits OpenCode, which docs/clients/README.md lists
 
 Docs accuracy: partly stale

@@ -13,9 +13,8 @@ What works:
 
 Missing / known gaps:
 - Not covered by run_tests: rust/, embedded/, tray/qt6, tray/mac, tray/tqt3 (no suite names them).
-- "stale" classifier (run_tests.py:30-33) turns 142 tests that need litellm/fastapi or removed web-ui/dist files into
-  non-failures. They are listed in test-results.txt, but the run reads green. test-results.txt is from 54a9355
-  (2026-11-29), not HEAD.
+- The "stale" classifier was removed in 0.4.0 (ef83436): every error or failure counts. `test-results.txt` is still
+  from before the clean-up (54a9355, 2026-11-29); regenerate it with a full run.
 - check_ai_header.py:38-45 accepts `LLM:` as well as `AI models:`, so the older header never fails; headers are mixed.
 - KIKOLIB_PYPI = "0.3.1" (run_tests.py:182) vs source HEAD 0.3.2.
 - tools/win/install.py:110-120 copies claude_cli_gateway.py, cgw/ and procutil.py from a separate repository at git
@@ -23,8 +22,8 @@ Missing / known gaps:
 - tools/win/kiko_target.py:23 installs kikolib from PyPI `>=0.3.1,<0.4`, while the .deb copies the source tree: the
   two systems can run different kikolib builds.
 
-Docs accuracy: partly stale
-- README.md:18-20 gives .deb 0.3.0 while the runtime library inside is 0.4.0 (see packaging/STATUS.md).
+Docs accuracy: accurate
+- README.md gives .deb 0.4.0, matching `packaging/build-deb.sh`.
 
 Duplicates / overlaps: tools/win/{winlnk,install,uninstall}.py overlap packaging/pkgkit; the Windows installer does not use pkgkit.
 

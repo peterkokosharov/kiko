@@ -26,7 +26,7 @@ Missing / known gaps:
 - `kiko_lite_bundle.py:24` and `:54` still talk about litellm fixtures of the repo conftest (true, see tests).
 
 Docs accuracy: partly stale - no README in the folder; the usage docstrings in the files are accurate.
-`docs/gateway/DEV.md` still describes the old build.
+`docs/gateway/DEV.md` (old build) was removed in 0.4.0.
 
 Duplicates / overlaps: three distribution routes (wheel, zip, .deb) with different kikolib sources.
 

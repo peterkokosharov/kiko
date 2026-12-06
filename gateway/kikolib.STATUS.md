@@ -22,7 +22,7 @@ Missing / known gaps:
 - Non-streaming bodies and SSE data lines are not size-capped (README "Size limits"); no TLS abort test.
 - Windows install takes `kikolib>=0.3.1,<0.4` from PyPI (`tools/win/kiko_target.py:23`) while the .deb copies this
   source (0.3.2): the two systems can run different builds. Whether 0.3.2 is on PyPI: not verified (no network).
-- requires-python >=3.11 (`pyproject.toml:20`) vs .deb `Depends: python3 (>= 3.10)` (packaging/build-deb.sh).
+- requires-python >=3.11 (`pyproject.toml:20`); the .deb now needs python3 >= 3.12 (kiko-lite), so it is not a conflict.
 
 Docs accuracy: partly stale
 - README "Modules" table lists 14 modules and omits `websocket`, which `__init__.py` `__all__` exports and the

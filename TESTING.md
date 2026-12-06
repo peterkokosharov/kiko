@@ -20,7 +20,7 @@ fresh one per OS as an artifact (Actions > run > Artifacts > `test-results-<os>`
 
 | | Windows 10/11 | Linux / Mint | macOS |
 |---|---|---|---|
-| Python 3.10+ (3.12 recommended) with `venv` | python.org or any install; `python` on PATH | `sudo apt install python3 python3-venv` | `brew install python` |
+| Python 3.12+ with `venv` | python.org or any install; `python` on PATH | `sudo apt install python3 python3-venv` | `brew install python` |
 | git | yes (`git archive` is used by one test, commit lookup) | `sudo apt install git` | Xcode CLT |
 | C core tests: CMake 3.16+ and a C compiler | Visual Studio Build Tools 2022 ("Desktop development with C++") or MinGW-w64, plus CMake | `sudo apt install build-essential cmake` | `xcode-select --install`, `brew install cmake` |
 | GTK3 tray build (optional, Linux only) | - | `sudo apt install pkg-config libgtk-3-dev libxapp-dev` | - |
@@ -56,7 +56,7 @@ elsewhere.
 |---|---|---|
 | `ai-header-check` | every file with an `Author:` header also has an `AI models:` / `LLM:` line (`tools/check_ai_header.py`) | `python -I tools/check_ai_header.py` |
 | `windows tools (unittest)` | `tools/win/`: portable install / uninstall, kikolib copy and manifest, the kiko target (private venv with kikolib, offline: a small wheel built from `gateway/kikolib` with `zipfile`; `--auth` / `--no-auth`), kiko-chain (venv Python, fallback to `../kikolib`, `kiko-chain.json`), `.lnk` creation, the AI-header checker. Stdlib `unittest`; takes about 6-8 minutes (real subprocesses and venvs) | `python -I -m unittest discover -s tools/win/tests` |
-| `tray-python (pytest)` | `tray/python/`: tray state logic, backend, roles, logs, dialogs. No GUI toolkit needed. The folder is the Python package `tray`, so the runner copies it to a temp dir under that name | see note below |
+| `tray-python (pytest)` | `tray/python/`: the Windows pystray tray (`winapp.py`). No GUI toolkit needed for the tests. The folder is the Python package `tray`, so the runner copies it to a temp dir under that name | see note below |
 | `gateway ... (pytest)` | `gateway/tests/kiko`: kiko_lite app and routes, failover, Anthropic/OpenAI/Gemini/Responses fronts, kikolib (http, retry, server, websocket, keystore, yaml, WinHTTP), web admin UI, spy. About 9 minutes on Windows | `cd gateway` then `PYTHONPATH=<repo>:<repo>/gateway python -m pytest tests/kiko --continue-on-collection-errors` (use `;` instead of `:` in PYTHONPATH on Windows) |
 | `kiko-lite vs kikolib from PyPI (pytest)` | the kiko-lite tests of the bundle zip (git HEAD) against **kikolib 0.3.1 from PyPI**, the lowest version the Windows installer accepts. The runner builds the zip with `gateway/tools/kiko_lite_bundle.py`, removes its `kikolib/`, makes a throwaway venv in a temp folder, installs `kikolib==0.3.1` and pytest from PyPI and runs `pytest tests/kiko` in the unpacked zip. When PyPI cannot be reached (connection, DNS, proxy or TLS errors in the pip output) it reports `not run here: PyPI not reachable (no network?)`; when PyPI answers but the pinned `kikolib==0.3.1` does not install, the suite FAILS; with uncommitted changes in bundled files it reports `not run here: bundle not built` | `python tools/run_tests.py --only lite-pypi` |
 | `tray C core (ctest)` | `tray/common/tests`: JSON, HTTP client, secret masking, ini parser, utilities and icon drawing, presenter state machine, socket test. No GUI toolkit | `cmake -S tray -B build -DKT_BUILD_GUI=OFF` then `cmake --build build --config Release` then `ctest --test-dir build -C Release --output-on-failure` |
@@ -65,17 +65,13 @@ Notes:
 
 - The runner is the supported way to run the gateway and tray-python suites; their exact invocation is in
   `suite_gateway` and `suite_tray_python` in `tools/run_tests.py` (a few lines each).
-- **Stale tests:** part of `gateway/tests/kiko` still targets the old full proxy: it needs `litellm` /
-  `fastapi` / `kiko_tk` (not installed, not part of the stdlib-only `kiko_lite`) or files that no longer exist
-  (`gateway/web-ui/`, `gateway/dist/`). The runner does not count those as failures; it counts them in the
-  `stale:` column of `test-results.txt`. A stale number that grows means more tests lost their target:
-  fix or delete them. The large vendored LiteLLM test tree in `gateway/tests/` (everything except
-  `tests/kiko`) is not run; it needs the full LiteLLM stack, keys and network, and is not part of kiko.
+- **No hidden failures:** every pytest error or failure counts as a failure; there is no "stale" bucket. The old
+  full-proxy tests and the vendored LiteLLM test tree were removed in 0.4.0.
 - Some tests are Windows-only (WinHTTP, Credential Manager) and report as skipped on Linux/macOS.
 - GTK3 tray GUI layer: only compiled in CI (job `gtk3-tray`), not unit-tested. Build it yourself with
   `cmake -S tray -B build && cmake --build build -j && ctest --test-dir build --output-on-failure` after
   installing the GTK3 packages above. Details: [`tray/gtk3/README.md`](tray/gtk3/README.md).
-- Windows, macOS and Qt tray GUI layers are built only by `win-tray.yml` (Windows). macOS and Qt are unverified.
+- The Windows tray is built by `win-tray.yml`. The Qt6, macOS and TQt3 trays are experimental: no CI job builds them.
 
 ## What red means and where to look
 

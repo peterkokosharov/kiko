@@ -23,7 +23,7 @@ git clone https://github.com/peterkokosharov/kiko.git ~/kiko
 cd ~/kiko
 bash packaging/build-deb.sh
 sudo apt install -y libsecret-tools curl          # package dependencies
-sudo dpkg -i dist/kiko_0.3.0_all.deb
+sudo dpkg -i dist/kiko_0.4.0_all.deb
 kiko install
 ```
 

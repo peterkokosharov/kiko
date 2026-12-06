@@ -27,7 +27,7 @@ by `/kiko/v1/*`. A gateway that predates this module still degrades gracefully: 
 
 ### GET /kiko/v1/status
 ```json
-{"api_version":1,"version":"0.3.0","state":"ok","uptime_s":3601,"pid":4242,
+{"api_version":1,"version":"0.4.0","state":"ok","uptime_s":3601,"pid":4242,
  "db_path":"C:\\Users\\me\\.kiko\\kiko.db","models_enabled":5}
 ```
 

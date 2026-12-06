@@ -2,7 +2,7 @@
 
 Purpose: TDE (Trinity) kicker panel applet in TQt3 for Q4OS; a separate CMake project.
 
-State: partial (own code base; latest changes never compiled)
+State: experimental (own code base; latest changes never compiled)
 Evidence:
 - `git log -1 -- tray/tqt3` = 7f7dd0b 2026-11-28 "Edit models window on the shared C core - not compiled yet".
 - Own `tqt3/CMakeLists.txt`; its `kt_core` takes only some common files (:73-76). No CI job.
@@ -17,7 +17,7 @@ Missing / known gaps:
 - `compat_headers/` is a large set of generated tq*.h forwarding headers committed to the repo.
 - `tests/bin/{build-tests,run-tests}` are committed with CRLF line endings (bash will fail on them).
 
-Docs accuracy: partly stale
+Docs accuracy: partly stale (README now opens with "experimental")
 - README "The 11 fixes" is a history list, not user docs; README.bg-latin.md is the original in Latin letters.
 - CMake and source headers use `LLM:` instead of the repo's `AI models:` line.
 

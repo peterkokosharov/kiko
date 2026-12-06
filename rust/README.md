@@ -10,8 +10,11 @@ The Rust system core of the kiko gateway: one shared library (`libkiko_kernel.so
 configuration and the gateway logic and drives the library through `ctypes`. Runs as a service (systemd, FreeBSD
 rc.d, launchd). Unix only; no Windows, no UI.
 
-**Status: plan + ready kit, no code yet.** The code is to be written by a "convict team" of agents on a home
-Linux box; see:
+**Status: experimental.** Steps S01-S13 of the plan are built and were gated on a home Linux box (about 3,800 lines
+of Rust in `src/`, a C ABI, a prototype Python binding in `python/kikokernel/`); the size measures (S14) and later
+fixes are recorded in `docs/`. Nothing in the kiko gateway uses it yet, it is not part of any package or of
+`tools/run_tests.py`, and `Cargo.toml` is 0.1.0. The lib-kit round (kikolib on the kernel) has not started.
+Everything was written by agents. See:
 
 - [docs/PLAN.md](docs/PLAN.md) - goal, kikolib inventory (port vs stay), architecture, dependencies, C ABI, Python
   API, tests, budgets, backlog S01-S14, platforms, install layout, run protocol, go/no-go, decisions
@@ -25,7 +28,7 @@ Linux box; see:
 - `service/` - systemd unit, FreeBSD rc.d script, launchd plist, sample `kernel.toml`
 - `tests/` - mock upstream, golden files from kikolib, Python/curl test helpers, the failing S01 test
 
-This folder is meant to move into the kiko repository as `kiko-src/rust/`; nothing in it depends on where it lives.
+This folder is `rust/` of the kiko repository; nothing in it depends on where it lives.
 
 ## License
 

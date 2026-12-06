@@ -23,8 +23,8 @@ Missing / known gaps:
 Docs accuracy: partly stale
 - `docs/BUILD-MATRIX.md` Windows row does not mention Edit / Export; `docs/TEST-PLAN-WINDOWS.md` not checked.
 
-Duplicates / overlaps: tray/tk and tray/python (Python Windows trays) and the pystray set at tray root do the
-same job; win/ is the only one that CI builds as a tray product.
+Duplicates / overlaps: tray/tk and tray/python (Python Windows trays) do the same job; win/ is the only one that CI
+builds as a tray product. (The old pystray set at the tray root was removed in 0.4.0.)
 
 Next steps:
 1. Walk TEST-PLAN-WINDOWS.md on a real desktop and record the result in BUILD-MATRIX.

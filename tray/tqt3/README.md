@@ -1,5 +1,8 @@
 # kiko TDE Panel Applet
 
+**Status: experimental.** Never built or run by the author (no TQt3 here), no CI job. The supported trays are Windows
+(`tray/win`) and GTK3 (`tray/gtk3`).
+
 A TDE (Trinity Desktop Environment) kicker panel applet (TQt3) that controls the kiko-lite proxy server.
 The Bulgarian original (Latin letters) is kept in `README.bg-latin.md`.
 

@@ -60,7 +60,7 @@ A cheap home router can run kiko-lite as an always-on service.
 | Item | Value |
 |---|---|
 | System | OpenWrt |
-| Python | python3 3.11, 3.13 or 3.14 (kiko-lite needs 3.11+) |
+| Python | python3 3.12, 3.13 or 3.14 (kiko-lite needs 3.12+) |
 | Space | 128 MB or more flash, 256 MB or more RAM, or a USB stick |
 | Service | `procd` init script |
 | Keys | env or `.env` next to the DB (no desktop key store on a router) |

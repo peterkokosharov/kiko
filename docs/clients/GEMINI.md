@@ -11,7 +11,7 @@ Gemini CLI is Google's terminal agent (Node.js). It speaks only Google's native 
 redirected: the `@google/genai` SDK and the CLI read `GOOGLE_GEMINI_BASE_URL` (bundle of 0.71.1 has a "gateway" auth
 type for it). Verdict: **no adapter has to be written.** kiko's gateway already serves
 `POST /v1beta/models/<m>:generateContent`, `:streamGenerateContent` and `:countTokens` and translates them to the
-OpenAI/Claude side with LiteLLM's `litellm.google_genai.adapters` (see docs/gateway/DEV.md, "Gemini").
+OpenAI/Claude side with LiteLLM's `litellm.google_genai.adapters`.
 
 Verified 2026-11-30: Gemini CLI 0.71.1 + portable Node 26.13.1 + kiko + model `haiku`. No Google login.
 - Test A (`-p .` with the prompt on stdin): answered "Здравей! 👋". Pass.
@@ -78,5 +78,5 @@ Delete `tools\gemini-cli-0.71.1`, `tools\node-26.13.1` (if nothing else uses it)
 
 Sources:
 - Gemini CLI 0.71.1 bundle (`node_modules/@google/gemini-cli/bundle`: `GOOGLE_GEMINI_BASE_URL`, `getAuthTypeFromEnv`, `validateAuthMethod`), read 2026-11-30.
-- docs/gateway/DEV.md, "Gemini" routes (repo, 2026-11-30); LiteLLM source paths named above (from memory, MIT).
+- LiteLLM source paths named above (from memory, MIT).
 - Test output in C:\private\clients-test\gemini\testA.out and testB.out, 2026-11-30.

@@ -19,7 +19,7 @@ Docs accuracy: partly stale
 - en/README.md has 2 LiteLLM mentions; ARCHITECTURE/CODE-TOUR/MODEL-CLASSES have none (checked by search).
 - html/ may predate the 2026-11-28 edits; not regenerated here.
 
-Duplicates / overlaps: ARCHITECTURE overlaps docs/gateway/dev/index.html (the LiteLLM-era version).
+Duplicates / overlaps: none (the LiteLLM-era dev page was removed in 0.4.0).
 
 Next steps:
 1. Translate the missing parts of bg/README.md and bg/MODEL-CLASSES.md (translator task).

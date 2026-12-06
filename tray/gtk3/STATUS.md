@@ -22,11 +22,11 @@ Missing / known gaps (against win/):
 - No translation; Wayland and GNOME Shell untested.
 
 Docs accuracy: partly stale
-- README says "treat the GUI as untested"; `docs/BUILD.md:4` says verified on Mint 22.3 (6/6 tests); BUILD-MATRIX
-  says "works". README says 7 ctest tests; CMake has 10 (`CMakeLists.txt:176`).
-- `docs/GUI-LAYER.md:100` says "not compiled on a GTK machine yet".
+- README, BUILD.md, BUILD-MATRIX and GUI-LAYER now agree (0.4.0): supported; icon, menu and dialogs ran on Mint 22.3;
+  the Edit models / Export windows are built in CI but not yet walked through by hand (`docs/TEST-PLAN-MINT.md`).
+- README says 7 ctest tests; CMake has 10 (`CMakeLists.txt:176`).
 
-Duplicates / overlaps: legacy `tray/kiko_tray_linux.c` (dead, see tray/STATUS.md); tqt3 and qt6 do the same on
+Duplicates / overlaps: tqt3 and qt6 (experimental) do the same on
 other desktops.
 
 Next steps:
