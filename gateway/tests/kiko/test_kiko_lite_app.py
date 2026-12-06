@@ -335,7 +335,7 @@ def test_stream_text(env):
                                 chunk(usage={"prompt_tokens": 8, "completion_tokens": 2}), "[DONE]"])
     evs = env.events(req())
     assert names(evs)[0] == "ping"
-    body = evs[1:]
+    body = [e for e in evs[1:] if e[0] != "ping"]  # extra keep-alive pings may arrive at any time
     assert names(body) == ["message_start", "content_block_start", "content_block_delta", "content_block_delta",
                            "content_block_stop", "message_delta", "message_stop"]
     assert text_of(body) == "Hello"

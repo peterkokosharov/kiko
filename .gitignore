@@ -13,3 +13,4 @@ dist/
 *.deb
 
 test-results.txt
+.guard-deny.txt

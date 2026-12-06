@@ -54,16 +54,27 @@ def test_package_metadata_and_all_modules_import():
         importlib.import_module(f"kikolib.{name}")
 
 
-# Names of the author's private projects and machines must not ship in the public package. The words are built
-# from pieces so this file itself does not contain them. KIKO_IDENTITY (upper case) stays: it is the Windows
-# Credential Manager target shared with the kiko tray; the lower-case secret-tool attribute (unchanged since
-# the first version) is only built from pieces in keystore.py.
-_PRIVATE = [
-    "kir" + "cho", "ro" + "ni", "arch" + "eo", "lay" + "ka", "strel" + "ka", "zm" + "ey", "od" + "oo",
-    "tef" + "ter", "ewo" + "ods", "arn" + "old", "A" + "1", "a1" + "-llm", "py_" + "tvision", "py-" + "vision",
-    "r" + "ex", "si" + "si", "las" + "sie",
-]
-_PRIVATE_RE = re.compile(r"(?i)\b(" + "|".join(re.escape(w) for w in _PRIVATE) + r")\b")
+# Private project, employer and machine names must not ship in the public package. The deny words are NOT listed
+# here: put one regex per line (blank lines and `#` comments are ignored) in an optional untracked local file, the
+# path being in env KIKO_GUARD_DENY_FILE (default: `.guard-deny.txt` in the repository root, git-ignored). Without
+# the file only the generic checks below run. KIKO_IDENTITY (upper case) stays: it is the Windows Credential
+# Manager target shared with the kiko tray; the lower-case secret-tool attribute (unchanged since the first
+# version) is only built from pieces in keystore.py.
+import os
+
+_DENY_FILE = Path(os.environ.get("KIKO_GUARD_DENY_FILE") or KIKOLIB.parents[1] / ".guard-deny.txt")
+
+
+def _load_deny_words(path=_DENY_FILE):
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    return [ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
+
+
+_PRIVATE = _load_deny_words()
+_PRIVATE_RE = re.compile(r"(?i)\b(" + "|".join(_PRIVATE) + r")\b") if _PRIVATE else re.compile(r"(?!x)x")
 _CASED_RE = re.compile("kiko" + "-identity")  # lower-case attribute literal (built from pieces in keystore.py)
 _PATH_RE = re.compile(r"(?i)\b[a-z]:[\\/]+users\b|/home/[a-z]|/users/[a-z]|a1" + r"bg\d")
 
@@ -86,8 +97,14 @@ def test_no_private_words_in_package():
     assert not hits, hits
 
 
-def test_private_word_scan_catches_a_planted_word():
-    assert _PRIVATE_RE.search("shared with " + "kir" + "cho" + " too")
+def test_private_word_scan_catches_a_planted_word(tmp_path):
+    f = tmp_path / "deny.txt"
+    f.write_text("# comment\n\nsecretproj\nfoo+bar\n", encoding="utf-8")
+    words = _load_deny_words(f)
+    assert words == ["secretproj", "foo+bar"]
+    rx = re.compile(r"(?i)\b(" + "|".join(words) + r")\b")
+    assert rx.search("shared with SecretProj too")
+    assert not rx.search("secretprojects are fine")
+    assert _load_deny_words(tmp_path / "missing.txt") == []
     assert _PATH_RE.search("C:" + "\\Users\\x")
     assert _CASED_RE.search("lookup " + "kiko" + "-identity" + " NAME")
-    assert not _PRIVATE_RE.search("regex and arnoldish are fine")
