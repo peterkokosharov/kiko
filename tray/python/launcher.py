@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 
 def prepare() -> Path | None:
     """Make ``tray.*`` and ``kiko_tray_core`` importable; returns the app folder (None in the repo)."""
-    if (HERE / "tray" / "app.py").is_file():  # staged
+    if (HERE / "tray" / "winapp.py").is_file():  # staged
         sys.path.insert(0, str(HERE))
         return HERE
     spec = importlib.util.spec_from_file_location("tray", HERE / "__init__.py", submodule_search_locations=[str(HERE)])

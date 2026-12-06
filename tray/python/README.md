@@ -9,9 +9,7 @@
 - `winapp.py`, `launcher.py`, `requirements.txt`: the Windows tray of the shared contract (icon colour from
   `/health` on port 4000, Start/Stop chain, Copy API token) and its launcher. Shared logic is
   `tray/wincore/kiko_tray_core.py`.
-- `app.py`, `control.py`, `config.py`, `backend.py`, `roles.py`, `logs.py`, `dialogs/`: the older pystray
-  tray (starts a `kiko` executable from a YAML config); kept, with its tests.
-- `tests/`: unit tests of both (`tests/__init__.py` registers this folder as the package `tray`, so they run
+- `tests/`: unit tests of the tray (`tests/__init__.py` registers this folder as the package `tray`, so they run
   from the repo).
 
 ## What it is for

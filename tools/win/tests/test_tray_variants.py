@@ -122,7 +122,7 @@ class TrayPy(Base):
         self.assertEqual(rc, 0, out)
         cv.assert_called_once()
         d = self.apps / "kiko-tray-py"
-        for f in ("tray/winapp.py", "tray/app.py", "kiko_tray_core.py", "kiko_tray_py.pyw", "requirements.txt",
+        for f in ("tray/winapp.py", "kiko_tray_core.py", "kiko_tray_py.pyw", "requirements.txt",
                   "kiko-tray.ini", "venv/pyvenv.cfg"):
             self.assertTrue((d / f).exists(), f)
         self.assertFalse((d / "tray" / "launcher.py").exists())
