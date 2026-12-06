@@ -10,8 +10,8 @@ Gemini CLI is Google's terminal agent (Node.js). It speaks only Google's native 
 (`generateContent` / `streamGenerateContent`, function calls as `functionCall` / `functionResponse` parts). It can be
 redirected: the `@google/genai` SDK and the CLI read `GOOGLE_GEMINI_BASE_URL` (bundle of 0.71.1 has a "gateway" auth
 type for it). Verdict: **no adapter has to be written.** kiko's gateway already serves
-`POST /v1beta/models/<m>:generateContent`, `:streamGenerateContent` and `:countTokens` and translates them to the
-OpenAI/Claude side with LiteLLM's `litellm.google_genai.adapters`.
+`POST /v1beta/models/<m>:generateContent` and `:streamGenerateContent`. The translation to the Anthropic Messages
+body and back is done by kiko itself (`gateway/kiko_lite/gemini_front.py`); no third-party adapter is involved.
 
 Verified 2026-11-30: Gemini CLI 0.71.1 + portable Node 26.13.1 + kiko + model `haiku`. No Google login.
 - Test A (`-p .` with the prompt on stdin): answered "Здравей! 👋". Pass.
@@ -41,22 +41,13 @@ State is in `tools\gemini-cli-0.71.1\home` (`GEMINI_CLI_HOME`). Its `.gemini\set
 
 Run (Git Bash): `cmd //c "...\run-kiko.cmd --approval-mode yolo -p ." < prompt.txt` (stdin is the prompt).
 
-## If kiko had no Gemini routes: what an adapter must do
+## How the Gemini routes work
 
-(Not built; for reference.) Accept `POST /v1beta/models/{m}:generateContent` and `:streamGenerateContent?alt=sse`, key
-from header `x-goog-api-key`. Map: `systemInstruction` -> first `system` message; `contents[].role` `user`/`model`
--> `user`/`assistant`; `parts[].text` -> `content`; `parts[].inlineData` -> `image_url` data URI;
-`parts[].functionCall{name,args}` -> assistant `tool_calls[{id,function{name,arguments=JSON string}}]` (ids invented
-and kept to pair the reply); `parts[].functionResponse{name,response}` -> `role:"tool"` message with the same id;
-`tools[].functionDeclarations` -> `tools[{type:"function",function{name,description,parameters}}]` (Gemini schema
-types are UPPERCASE-tolerant; lowercase them and drop unsupported keys); `generationConfig` (`temperature`, `topP`,
-`maxOutputTokens`, `stopSequences`) -> the OpenAI equivalents; `toolConfig.functionCallingConfig.mode` ->
-`tool_choice`. Back: `choices[0].message` -> `candidates[0].content.parts`, `finish_reason` -> `finishReason`
-(`stop`->`STOP`, `length`->`MAX_TOKENS`), `usage` -> `usageMetadata{promptTokenCount,candidatesTokenCount,
-totalTokenCount}`. Streaming: each OpenAI delta -> one SSE `data:` JSON `GenerateContentResponse` (no `[DONE]`);
-tool-call argument fragments must be buffered until valid JSON before emitting a `functionCall` part. Reference
-code (MIT): LiteLLM `litellm/google_genai/adapters/` (`handler.py`, `transformation.py`, `streaming_iterator.py`)
-and `litellm/llms/vertex_ai/gemini/transformation.py` for the reverse direction.
+kiko-lite serves `POST /v1beta/models/{m}:generateContent` and `:streamGenerateContent?alt=sse` (key from header
+`x-goog-api-key`). `gateway/kiko_lite/gemini_front.py` converts the Gemini body (`contents`, `systemInstruction`,
+`tools.functionDeclarations`, `generationConfig`, `toolConfig`) to the Anthropic Messages body, runs the usual kiko
+pipeline (resolver, failover, cooldowns, billing, log) and converts the result back, streaming included. There is no
+`:countTokens` route.
 
 ## Quirks
 
@@ -78,5 +69,4 @@ Delete `tools\gemini-cli-0.71.1`, `tools\node-26.13.1` (if nothing else uses it)
 
 Sources:
 - Gemini CLI 0.71.1 bundle (`node_modules/@google/gemini-cli/bundle`: `GOOGLE_GEMINI_BASE_URL`, `getAuthTypeFromEnv`, `validateAuthMethod`), read 2026-11-30.
-- LiteLLM source paths named above (from memory, MIT).
 - Test output in C:\private\clients-test\gemini\testA.out and testB.out, 2026-11-30.
