@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Peter Kokosharov (see LICENSE)
+ * AI models: claude-sonnet-5-5
  *
  * http1.h - tiny HTTP/1.1 parsing helpers (no deps).
  */

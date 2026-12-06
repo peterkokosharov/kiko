@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Peter Kokosharov (see LICENSE)
+ * AI models: claude-sonnet-5-5
  *
  * json.h - small JSON helpers over json-c (parse with limits, typed getters, dump).
  */

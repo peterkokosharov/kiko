@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Peter Kokosharov (see LICENSE)
+ * AI models: claude-sonnet-5-5
  *
  * kiko-wrt minimal HTTP server (OpenWrt uloop/ustream skeleton).
  * Routes: GET /health, GET /v1/models. Proxy routes TODO.

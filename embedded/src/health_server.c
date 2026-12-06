@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Peter Kokosharov (see LICENSE)
+ * AI models: claude-sonnet-5-5
  *
  * Minimal uloop/ustream HTTP health server for OpenWrt (experimental skeleton).
  * Build in OpenWrt SDK (needs libubox + libustream).

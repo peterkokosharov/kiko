@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Peter Kokosharov (see LICENSE)
+ * AI models: claude-sonnet-5-5
  *
  * server.h - HTTP/1.1 server on uloop/ustream. Stub header (L10/L11).
  */
