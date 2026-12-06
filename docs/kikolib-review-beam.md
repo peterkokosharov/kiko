@@ -1,7 +1,7 @@
 # kikolib Review — Native Wrapping Philosophy
 
 Date: 2026-11-29  
-Scope: `/home/peterk/kiko/gateway/kikolib/` (17 modules, ~4,630 LOC)  
+Scope: `~/kiko/gateway/kikolib/` (17 modules, ~4,630 LOC)  
 Reviewer: beam-free
 
 ## 1. Summary

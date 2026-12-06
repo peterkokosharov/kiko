@@ -14,8 +14,8 @@ one small I/O backend per platform, chosen at build time.
 
 | Consumer | How it uses libkiko | What it needs most |
 |---|---|---|
-| **Layka** (C++ terminal coding agent, Windows + Linux) | links libkiko in-process (step 2 of its migration: one app instead of app + Python rex process) | non-blocking calls from the UI thread, streaming by callback, cancel, OS key store, OS TLS / proxy |
-| **lib_rex** (later, C++ agent loop) | calls libkiko for every model turn, often several in parallel (subagents) | same as Layka + concurrent requests on one gateway handle |
+| **Desktop clients** (C++ terminal coding agents, Windows + Linux) | link libkiko in-process (one app instead of app + Python process) | non-blocking calls from the UI thread, streaming by callback, cancel, OS key store, OS TLS / proxy |
+| **Agent loops** (later, C++) | call libkiko for every model turn, often several in parallel (subagents) | same as desktop clients + concurrent requests on one gateway handle |
 | **kiko-wrt** (OpenWrt daemon under procd) | links libkiko statically behind its own HTTP server | small size, flat RSS, single-threaded event-loop integration, 0600-file keys |
 
 Architecture fixed by the owner (not re-decided here): pure-C core without I/O; per-platform I/O backends
@@ -39,7 +39,7 @@ marked "not in v1". File references are to `gateway/` unless stated.
   v1 at no extra translation cost. Decision: keep kiko_lite's pivot so the C port is 1:1 with the tested
   Python and golden fixtures can be shared.
 - **R3** Requests and responses cross the API as **JSON text** (UTF-8 bytes + length), not as a C object
-  model. The caller (C++ Layka, C kiko-wrt) keeps its own JSON library; libkiko owns its parsing.
+  model. The caller (a C++ desktop client, C kiko-wrt) keeps its own JSON library; libkiko owns its parsing.
 - **R4** Non-stream result: one complete `chat.completion` (or Anthropic `message`) JSON with `usage`;
   `finish_reason` mapping as `chat_front._FINISH` (`end_turn->stop`, `max_tokens->length`,
   `tool_use->tool_calls`, `refusal->content_filter`).
@@ -81,7 +81,7 @@ marked "not in v1". File references are to `gateway/` unless stated.
   Gemini gets inline base64 only. libkiko **never fetches** a remote URL itself.
 - **R15** Toolshim (`kiko_lite/toolshim.py`): per model, opt-in, turn a tool call written as text
   (`<tool_call>`, `<TOOLCALL>`, `[TOOL_CALLS]`, `<|python_tag|>`, bare / fenced JSON) into a real tool call,
-  only for names in the request's tools. In v1 because Layka runs free models that need it.
+  only for names in the request's tools. In v1 because desktop clients run free models that need it.
 - **R16** Not in v1: Responses front (`responses_front.py`) and Gemini front (`gemini_front.py`) - kiko
   serves codex / Gemini CLI with them, no libkiko consumer needs them; embeddings; image generation; audio;
   files; batches; `n > 1`; logprobs; Anthropic as an upstream kind; prices / billing / monthly caps
@@ -156,7 +156,7 @@ marked "not in v1". File references are to `gateway/` unless stated.
 
 - **R37** Requests are **asynchronous**: `start` returns at once with a request handle; results arrive
   through callbacks; `cancel` per R26. A **blocking convenience call** exists for simple callers and tests.
-- **R38** Desktop (Layka, lib_rex): callable from the app's UI thread without blocking it; **several
+- **R38** Desktop clients: callable from the app's UI thread without blocking it; **several
   requests in flight on one gateway handle** from several threads; callbacks run on a backend thread by
   default, and the app may choose **pump mode** instead (callbacks only inside `kiko_gateway_pump()` called
   by the app thread) so a single-threaded C++ TUI needs no locks.
@@ -183,7 +183,7 @@ marked "not in v1". File references are to `gateway/` unless stated.
   < 8 MB (PLAN size targets). Desktop: libkiko core + backend <= 1 MB added to the executable when TLS comes
   from the OS (Windows); <= 2 MB when a TLS library is linked (Linux); idle RSS added <= 5 MB.
 - **N2 Flat memory.** RSS under a 1 GB stream stays flat (PLAN S10); per-request memory bounded by limits.
-- **N3 Portability matrix (v1):** Windows 10/11 x64 (MSVC-compatible ABI for Layka; built with zig cc),
+- **N3 Portability matrix (v1):** Windows 10/11 x64 (MSVC-compatible ABI for desktop clients; built with zig cc),
   Linux x64 glibc, OpenWrt 24.10 / 25.x musl on x86_64, MIPS (mipsel 24kc) and ARM (aarch64, arm_cortex-a7).
   Not in v1: macOS, Windows ARM64, Linux aarch64 desktop (no consumer yet; code must not prevent them).
 - **N4 Language.** C11, no compiler extensions in the core; public headers compile as C and as C++17
@@ -331,8 +331,8 @@ last 2 years, real users), builds with `zig cc`, no global mutable state or it c
    (Default if no: call the `secret-tool` program as kikolib does today.)
 2. **Scope of fronts:** v1 exposes only OpenAI chat + Anthropic Messages; the Responses (codex) and Gemini
    (Gemini CLI) fronts stay Python-only in kiko for now. Agreed? yes / no
-3. **Platforms:** is macOS needed in v1 (Layka on a Mac, e.g. a colleague's)? yes / no
-4. **Priority:** which consumer gets libkiko first? 1) Layka (desktop backends first), 2) kiko-wrt (router
+3. **Platforms:** is macOS needed in v1 (a desktop client on a Mac)? yes / no
+4. **Priority:** which consumer gets libkiko first? 1) desktop clients (desktop backends first), 2) kiko-wrt (router
    backend first, as PLAN), 3) both in parallel.
 5. **Ownership of fixtures:** may the shared golden fixtures (T1) live in the kiko repo and be the single
    source for both Python kikolib and C libkiko tests (Python tests change to read them)? yes / no

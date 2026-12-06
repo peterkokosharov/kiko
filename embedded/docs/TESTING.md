@@ -49,7 +49,7 @@ mock and drive it with `curl`.
   output stored next to each fixture (field by field, ignoring `id`/`created`).
 - Re-recording is repeated before each release to catch provider API drift.
 - Client checks: an opencode config pointed at kiko-wrt (mock behind it) runs a scripted chat with a tool
-  call; the other clients (rex, Layka, Sisi, Lassie) get a minimal scripted request each.
+  call; the other clients get a minimal scripted request each.
 
 ## 4. Fuzzing (desktop)
 
@@ -122,7 +122,7 @@ On the owner's OpenWrt router (version and arch noted in the release notes):
 4. `/v1/models` from a laptop lists the configured models; wrong token -> 401.
 5. One real non-stream and one real stream chat per provider (OpenAI, Gemini) from `curl`.
 6. One real tool-call round trip via opencode on Gemini and on OpenAI.
-7. Each LAN client (rex, Layka, Sisi, Lassie, opencode) completes one real conversation.
+7. Each LAN client (e.g. opencode) completes one real conversation.
 8. Pull the WAN cable mid-stream: client gets an error event, daemon keeps running.
 9. `uci set kiko-wrt.main.rate_rpm=2; uci commit; service kiko-wrt reload`; third request in a minute -> 429.
 10. Idle RSS and binary size recorded; `logread` contains no key or token text.

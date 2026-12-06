@@ -104,7 +104,7 @@ Collect (no keys, no prompt contents):
 2. Providers and models in kiko's config; aliases; fallbacks/retries used or not.
 3. Request features in use: streaming share, tools, images, `response_format`, `reasoning_effort`,
    `stream_options`, typical and max body size, max output tokens.
-4. Clients and their quirks (rex, Layka, Sisi, Lassie, opencode): tool call id length, whether they read
+4. Clients and their quirks (opencode and other OpenAI-compatible clients): tool call id length, whether they read
    `model` in responses, whether they need `/v1/models`.
 5. kiko's footprint: RSS idle and under load, start time, install size - the baseline kiko-wrt must beat.
 6. Record sanitized request/response pairs (OpenAI and Gemini, stream and non-stream, with tools) as
@@ -165,7 +165,7 @@ The old S2 (uclient spike), S3 (mock), S5 and S9 (HTTP server), S6 (upstream str
 | H2 | **Contract tests**: replay of P0-recorded real responses through the daemon; client compatibility checks (opencode config, tool call id lengths). | B | S10, S11 | Contract suite green; no real keys anywhere in the repo (`scripts/secret-scan.sh` clean). |
 | H3 | **Hardening**: ASan/UBSan/valgrind over all tests, key scrubbing tests, log audit, limit tests, integer-overflow review of all size math (proxy; libkiko was done in L13). | D | S10, S11 | Checklist in TEAM.md ticked with evidence per item. |
 | H4 | **Size and memory**: binary/package size, idle RSS, RSS under 8 streams; libkiko share re-measured; trim (flags, dead code). | A | H1 | Stripped binary < 300 KB, libkiko <= 80 KB, idle RSS < 8 MB; numbers table in README. |
-| H5 | **Docs**: README install/config, config reference, client setup (opencode, rex, Layka, Sisi, Lassie), troubleshooting, security notes. | C | H1 | A person with only the README installs it in Docker and gets a chat answer. |
+| H5 | **Docs**: README install/config, config reference, client setup (opencode and other clients), troubleshooting, security notes. | C | H1 | A person with only the README installs it in Docker and gets a chat answer. |
 | H6 | **Audit 1** (strongest-class auditor, all code since start incl. libkiko) + fixes by implementers. | A (+all for fixes) | L13, H2-H5 | Audit report in `docs/audits/`; every finding fixed or accepted with a reason by the owner. |
 | H7 | **Audit 2** (independent second auditor) + real-router smoke list (TESTING.md section 7). | A | H6 | Second report clean or fixed; router smoke list all green. |
 | H8 | **Release v0.1.0**: changelog, tag, packages archived with checksums. | A | H7 | Tag `v0.1.0`; `.ipk` and `.apk` with SHA-256 sums in `dist/`. |

@@ -53,7 +53,7 @@ From the repository root:
 ```
 cmake -S tray -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-ctest --test-dir build --output-on-failure     # the portable core tests (7)
+ctest --test-dir build --output-on-failure     # the portable core tests (10)
 ```
 
 Result: `build/kiko-tray`. `-DKT_BUILD_GUI=OFF` builds only the core and its tests (no GTK needed).

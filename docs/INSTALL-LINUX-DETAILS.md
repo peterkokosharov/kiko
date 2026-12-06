@@ -13,8 +13,8 @@ bash tray/tools/kiko install
 ```
 
 The first command asks for `NVIDIA_API_KEY` and `GEMINI_API_KEY` with echo turned off. Get them from
-https://build.nvidia.com/ and https://aistudio.google.com/apikey. Keys go into GNOME Keyring under
-`service=/peterk`, `key=<KEY>`, `username=<your login>` and are never written to a file or to git.
+https://build.nvidia.com/ and https://aistudio.google.com/apikey. Keys go into the GNOME Keyring (libsecret, one entry per key name, e.g. `NVIDIA_API_KEY`) and are never
+written to a file or to git.
 
 ## Option B — build and install the .deb
 

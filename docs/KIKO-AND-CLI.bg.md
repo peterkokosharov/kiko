@@ -1,7 +1,7 @@
 # kiko и CLI инструменти
 
 kiko е локален gateway на `127.0.0.1:4000`. CLI инструментите говоря с него вместо директно с API на доставчик.
-Клюовете на доставчиците остават в GNOME Keyring (`service=/peterk`, `key=<KEY>`, `username=<login>`), а management токенът на gateway-а — в `~/.kiko/api-token` (0600). Стойност на ключ не се пише в скрипт, конфиг или в този документ.
+Клюовете на доставчиците остават в GNOME Keyring (libsecret, по един запис за име на ключ), а management токенът на gateway-а — в `~/.kiko/api-token` (0600). Стойност на ключ не се пише в скрипт, конфиг или в този документ.
 
 Gateway-ът работи в `--no-auth` home режим на loopback. Клиентите въпреки това изискват токен, защото SDK-тата им го искат, но той е заглушка (`dummy` / `sk-dummy-key`), която kiko игнорира.
 
@@ -175,20 +175,18 @@ GEMINI_KIKO_MODEL=llama-nemotron gemini-in-kiko
 Обикновеното `gemini` продължава да ходи директно в Google с реалния ключ от GNOME Keyring. Обвивката
 `~/.local/bin/gemini` чете ключа само ако няма нито `GEMINI_API_KEY`, нито `GOOGLE_API_KEY`.
 
-## rex и Layka в терминал
+## rex в терминал
 
-И двете работят от терминала на IntelliJ (и от всяка обвивка); `~/.local/bin` е в PATH от `~/.profile` / `~/.bashrc`.
+Работи от терминала на IntelliJ (и от всяка обвивка); `~/.local/bin` е в PATH от `~/.profile` / `~/.bashrc`.
 
 | Команда | Какво е |
 |---|---|
 | `rex`, `rex-local`, `rex-acp` | launchers в `~/.local/bin`; `REX_ROOT` сочи стабилния сорс в `~/tools/rex` (v0.2.1) |
-| `layka` | symlink в `~/.local/bin` към `~/Documents/Default Project/project-layka/build/layka` |
 
 Старият `REX_ROOT=/tmp/opencode/rex-native-port` се счупи след почистване на `/tmp`
 („No module named runtime“); вече сочи `~/tools/rex`. rex ползва kiko на `http://127.0.0.1:4000` с dummy ключ,
 модел `nemotron-ultra`; инструментите вървят в `runtime/guard:latest` през `sg docker`. Проверено в `~/archive`:
 `rex` отговори `OK` и създаде файл с fileops. `rex-local`/`--local-tools` е само за демо.
-Layka е Turbo Vision TUI, значи ѝ трябва реален терминал (стартира успешно в терминал).
 
 ## Все на собствените си модели
 

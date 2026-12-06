@@ -19,9 +19,9 @@
 | Файл | Очаква | Реално записва |
 |------|--------|----------------|
 | `kikolib/keystore.py` (SecretToolStore.get) | `secret-tool lookup kiko-identity <NAME>` | — |
-| `tray/tools/setup-keys.sh` (store) | — | `secret-tool store --label="/peterk/$key" service /peterk key "$key" username "$KEY_USER"` |
-| `tray/tools/run-kiko.sh` (get) | — | `secret-tool lookup service /peterk key "$1" username "$KEY_USER"` |
-| `tray/tools/kiko` (key_present) | — | `secret-tool lookup service /peterk key "$1" username "$KEY_USER"` |
+| `tray/tools/setup-keys.sh` (store) | — | `secret-tool store --label="/<owner>/$key" service /<owner> key "$key" username "$KEY_USER"` |
+| `tray/tools/run-kiko.sh` (get) | — | `secret-tool lookup service /<owner> key "$1" username "$KEY_USER"` |
+| `tray/tools/kiko` (key_present) | — | `secret-tool lookup service /<owner> key "$1" username "$KEY_USER"` |
 
 **Резултат**: Ключовете, въведени чрез `setup-keys.sh`, **не се намират** от `kikolib` при `serve`/`doctor`.
 

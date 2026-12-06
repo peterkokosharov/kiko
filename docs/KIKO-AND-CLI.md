@@ -1,7 +1,7 @@
 # kiko and CLI tools
 
 kiko is a local gateway on `127.0.0.1:4000`. CLI tools talk to it instead of to a vendor API.
-Provider keys stay in GNOME Keyring (`service=/peterk`, `key=<KEY>`, `username=<login>`); the
+Provider keys stay in GNOME Keyring (libsecret, one entry per key name); the
 gateway's management token stays in `~/.kiko/api-token` (0600). No key value belongs in a shell
 script, a config file, or this document.
 
@@ -182,20 +182,18 @@ with `-m` or `GEMINI_KIKO_MODEL`. Restart the CLI session after changing it. Ver
 Plain `gemini` still goes directly to Google with the real key from GNOME Keyring. The `~/.local/bin/gemini`
 wrapper reads that key only when neither `GEMINI_API_KEY` nor `GOOGLE_API_KEY` is set.
 
-## rex and Layka in a terminal
+## rex in a terminal
 
-Both work from IntelliJ's terminal (and any shell); `~/.local/bin` is in PATH from `~/.profile` / `~/.bashrc`.
+It works from IntelliJ's terminal (and any shell); `~/.local/bin` is in PATH from `~/.profile` / `~/.bashrc`.
 
 | Command | What it is |
 |---|---|
 | `rex`, `rex-local`, `rex-acp` | launchers in `~/.local/bin`; `REX_ROOT` points at the stable source in `~/tools/rex` (v0.2.1) |
-| `layka` | symlink in `~/.local/bin` to `~/Documents/Default Project/project-layka/build/layka` |
 
 The old `REX_ROOT=/tmp/opencode/rex-native-port` broke after `/tmp` was cleaned (`No module named runtime`);
 it now points at `~/tools/rex`. rex uses kiko at `http://127.0.0.1:4000` with a dummy key, model
 `nemotron-ultra`; tools run in `runtime/guard:latest` via `sg docker`. Verified in `~/archive`: `rex`
 answered `OK` and created a file via the fileops tool. `rex-local`/`--local-tools` is demo only.
-Layka is a Turbo Vision TUI, so it needs a real terminal (it was started successfully in a terminal).
 
 ## Still on their own models
 

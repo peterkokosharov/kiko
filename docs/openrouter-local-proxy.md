@@ -6,7 +6,7 @@ Author: iceman-free
 
 ## 1. Goal
 
-Create a local OpenAI-compatible proxy server that wraps the `opencode` CLI, allowing any OpenAI-compatible client (kiko, ai-rex, Layka, Turbo Vision TUI, etc.) to use opencode's models (free models, kiko-proxied models, and opencode-authenticated providers) through a standard `/v1/chat/completions` endpoint.
+Create a local OpenAI-compatible proxy server that wraps the `opencode` CLI, allowing any OpenAI-compatible client (kiko and others) to use opencode's models (free models, kiko-proxied models, and opencode-authenticated providers) through a standard `/v1/chat/completions` endpoint.
 
 This mirrors the existing `claude_cli_gateway.py` pattern but targets `opencode run` instead of `claude -p`.
 
@@ -23,9 +23,9 @@ This mirrors the existing `claude_cli_gateway.py` pattern but targets `opencode 
 ```
 ┌─────────────┐     ┌──────────────────────┐     ┌──────────────┐
 │  App/Client  │────▶│  opencode gateway    │────▶│  opencode run│
-│  (ai-rex,   │     │  (port 4002)         │     │  --format    │
-│   kiko,      │     │  OpenAI-compatible   │     │  json        │
-│   Layka)     │     │  /v1/chat/completions│     │              │
+│  (any       │     │  (port 4002)         │     │  --format    │
+│   OpenAI    │     │  OpenAI-compatible   │     │  json        │
+│   client)    │     │  /v1/chat/completions│     │              │
 └─────────────┘     └──────────────────────┘     └──────────────┘
                             │
                             ▼

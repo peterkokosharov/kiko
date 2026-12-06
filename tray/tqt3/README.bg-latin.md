@@ -34,7 +34,7 @@ TDE (Trinity Desktop Environment) panel applet za upravlenie na kiko-lite proxy 
 ## Kompiliracene
 
 ```bash
-cd /home/petark/kiko_lite/tqt3
+cd ~/kiko_lite/tqt3
 rm -rf build
 cmake -S . -B build -DCMAKE_CXX_FLAGS="-I/tmp/kiko-deps/usr/include" -DSQLITE3_LIB=/tmp/kiko-deps/usr/lib/x86_64-linux-gnu/libsqlite3.so
 make -C build -j$(nproc)
@@ -51,7 +51,7 @@ Trebovat se:
 ## Instalacene (trqbva sudo)
 
 ```bash
-/home/petark/install.applet.sh
+~/install.applet.sh
 ```
 
 Skriptata kopira:

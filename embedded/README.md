@@ -4,7 +4,7 @@ kiko embedded, binary `kiko-wrt`: a small OpenAI-compatible LLM proxy written in
 Plain C (C11), final; C++ was considered and rejected (libstdc++ not on default images, size).
 
 It is the little sibling of **kiko**, a Python gateway with LiteLLM-style model routing. It runs on the home router,
-keeps the provider API keys there, and lets LAN clients (rex, Layka, Sisi, Lassie, opencode, ...) talk
+keeps the provider API keys there, and lets LAN clients (opencode and other OpenAI-compatible clients) talk
 OpenAI Chat Completions to one local endpoint. It forwards to:
 
 - OpenAI and any OpenAI-compatible upstream (passthrough), including Google Gemini through its

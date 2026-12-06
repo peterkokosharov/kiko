@@ -20,6 +20,6 @@ against the management API in `gateway/kiko_lite/management.py`.
 2. Run the script for your platform, then `ctest` (the script does it).
 3. Commit only the fix and the test result. Update **your** row above with the commit hash and
    the real test count. Do not commit `build/`, `kiko.db`, `.env`, key material or icons generated at runtime.
-4. Keys stay in the local keyring (`/peterk/<KEY>`, user `peterk` on Mint). Never in the repo.
+4. Keys stay in the local keyring (libsecret entries, one per key name). Never in the repo.
 5. If the port does not compile, commit the build log as `docs/build-logs/<laptop>-<date>.txt`,
    mark the row `blocked`, and let the next laptop fix it.

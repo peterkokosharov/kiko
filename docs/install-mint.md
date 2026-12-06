@@ -8,7 +8,7 @@
 
 ```bash
 # 1. Clone
-git clone https://github.com/peterkokosharov/kiko.git ~/kiko
+git clone https://github.com/<owner>okosharov/kiko.git ~/kiko
 cd ~/kiko
 
 # 2. Install gateway (kikolib + kiko-lite) + tray + systemd service
@@ -53,7 +53,7 @@ sudo apt install -y \
 ### 1. Clone the Repo
 
 ```bash
-git clone https://github.com/peterkokosharov/kiko.git ~/kiko
+git clone https://github.com/<owner>okosharov/kiko.git ~/kiko
 cd ~/kiko
 ```
 
@@ -286,7 +286,7 @@ systemctl --user restart kiko-lite
 
 ### Keys not found by gateway
 
-**Known issue**: `setup-keys.sh` stores with `service /peterk key NAME username USER`, but `kikolib/keystore.py` reads with `kiko-identity NAME`.
+**Known issue**: `setup-keys.sh` stores with `service /<owner> key NAME username USER`, but `kikolib/keystore.py` reads with `kiko-identity NAME`.
 
 **Workaround** (until fixed):
 ```bash

@@ -20,8 +20,7 @@ Missing / known gaps:
 Docs accuracy: partly stale
 Per doc:
 - INSTALL.md: accurate in structure (one procedure, Windows first). Not run end to end.
-- INSTALL-LINUX-DETAILS.md: .deb name is now `kiko_0.4.0_all.deb` (matches build-deb.sh). Still stale: keys said to live
-  under `service=/peterk`.
+- INSTALL-LINUX-DETAILS.md: .deb name is now `kiko_0.4.0_all.deb` (matches build-deb.sh). Still stale: (fixed 2026-12-06: the key-store text is now neutral).
 - install-mint.md: partly stale. Claims "13 pre-configured models" and a doctor output block that are not tied to
   the code; line 375 points to `docs/LINUX-INSTALL.md` and `docs/GITHUB-DEPLOY.md`, which are not in docs/ (they are
   in docs/gateway/). Longest of the three (382 lines) and the most duplicated.
@@ -57,7 +56,6 @@ TESTING.md - accurate (0.4.0 pass)
 - Python 3.12+; no "stale" bucket; says the Windows tray is the only CI-built tray and qt6/mac/tqt3 are experimental.
 - rust/, embedded/, qt6, mac, tqt3 are not covered by run_tests; TESTING.md does not say so explicitly.
 
-test-results.txt - stale
-- Written 2026-11-29 02:55 UTC at commit 54a9355; it predates the 0.4.0 clean-up and still lists "stale" tests that no longer exist. Regenerate with a full run.
+test-results.txt - removed from the repo 2026-12-06; `tools/run_tests.py` writes it locally (ignored by git).
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
