@@ -172,12 +172,3 @@ def test_web_refuses_to_start_on_a_non_loopback_host_from_the_file_with_the_defa
     assert "refusing to listen on 0.0.0.0" in capsys.readouterr().err
 
 
-def test_old_web_ui_says_what_is_wrong_when_the_port_is_busy(cfg, tmp_path, capsys, monkeypatch):
-    path = Path(__file__).resolve().parents[2] / "web-ui" / "main.py"
-    spec = importlib.util.spec_from_file_location("kiko_webui_main_busy", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    monkeypatch.setattr(mod.kserver, "serve", lambda *a, **k: (_ for _ in ()).throw(OSError(10048, "Address in use")))
-    assert mod.main(["--db", str(tmp_path / "o.db")]) == 1
-    err = capsys.readouterr().err
-    assert "shares the [web] port" in err and "--port" in err

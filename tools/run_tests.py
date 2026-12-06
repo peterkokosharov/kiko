@@ -26,21 +26,11 @@ NOT_RUN = "NOT RUN"
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# A pytest error/failure whose message matches this is NOT counted as a failure: it means the test needs the
-# old "full" proxy stack (litellm, fastapi - not part of the stdlib-only gateway) or a file that no longer
-# exists in the repo (gateway/web-ui, gateway/dist).  They are counted separately as "stale" and every stale
-# test is listed by name in test-results.txt, so none hides unseen.
-# kiko_tk is deliberately NOT here: it is a real package (tray/tk) that its tests stage themselves.
-STALE = re.compile(r"No module named '(litellm|fastapi)'|"
-                   r"(FileNotFoundError|not found).{0,200}[\\/](web-ui|dist)[\\/]|dist/\S+ not found")
-
-
 class Result:
     def __init__(self, name, command=""):
         self.name = name
         self.command = command
-        self.passed = self.failed = self.skipped = self.stale = 0
-        self.stale_names = []
+        self.passed = self.failed = self.skipped = 0
         self.status = "PASS"       # PASS | FAIL | NOT RUN
         self.note = ""
         self.tail = ""
@@ -62,7 +52,7 @@ def count(text, word):
 
 
 def parse_junit(res, xml_path, out):
-    """Fill res from a pytest --junitxml file; classify full-stack/stale errors (see STALE)."""
+    """Fill res from a pytest --junitxml file; every error or failure counts as a failure."""
     import xml.etree.ElementTree as ET
     total = 0
     bad = []
@@ -80,13 +70,9 @@ def parse_junit(res, xml_path, out):
             res.skipped += 1
         elif "failure" in kids or "error" in kids:
             k = kids["failure"] if "failure" in kids else kids["error"]
-            if STALE.search((k.get("message") or "") + (k.text or "")):
-                res.stale += 1
-                res.stale_names.append(node)
-            else:
-                res.failed += 1
-                bad.append("FAILED " + node + " - " + (k.get("message") or "")[:120].replace("\n", " "))
-    res.passed = total - res.failed - res.skipped - res.stale
+            res.failed += 1
+            bad.append("FAILED " + node + " - " + (k.get("message") or "")[:120].replace("\n", " "))
+    res.passed = total - res.failed - res.skipped
     if res.failed or total == 0:
         res.status = "FAIL"
     if total == 0:
@@ -344,13 +330,10 @@ def main():
             lines.append("not run here: %s: %s" % (r.name, r.note))
             continue
         lines += ["suite: " + r.name, "  command: " + r.command,
-                  "  passed: %d  failed: %d  skipped: %d  stale: %d  -> %s"
-                  % (r.passed, r.failed, r.skipped, r.stale, r.status)]
+                  "  passed: %d  failed: %d  skipped: %d  -> %s"
+                  % (r.passed, r.failed, r.skipped, r.status)]
         if r.note:
             lines.append("  note: " + r.note)
-        if r.stale_names:
-            lines.append("  stale (needs litellm/fastapi or a removed web-ui/dist file; not counted as failure):")
-            lines += ["    " + n for n in r.stale_names]
     lines += ["", "OVERALL: " + overall]
     text = "\n".join(lines) + "\n"
     Path(a.out).write_text(text, encoding="utf-8", newline="\n")

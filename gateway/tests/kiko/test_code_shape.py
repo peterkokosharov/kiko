@@ -65,7 +65,6 @@ ALLOWED = {
     "gateway/kikolib/websocket.py::upgrade()": 10,
     "gateway/kikolib/winhttp.py": 537,
     "gateway/kikolib/winhttp.py::WinHttpBackend._exchange()": 13,
-    "tools/run_tests.py::main": 63,
     "tools/win/uninstall.py::uninstall": 101,
     "tray/tk/app.py": 561,
     "tray/tk/checkdrop.py::CheckDrop.__init__()": 8,
