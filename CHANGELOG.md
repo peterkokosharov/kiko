@@ -23,19 +23,31 @@ kiko 0.4.0 is the first cleaned-up version; the package version is the one in `p
 kiko, the `.deb` packages, the trays and the Windows resources are 0.4.0; Python floor 3.12 (the `.deb` depends on
 `python3 (>= 3.12)`). kikolib is a separate package and stays 0.3.2 (Python 3.11+); its 0.4.0 will come with a native
 Rust version of some components. The front pages of `rust/` and `embedded/` now say what exists (experimental); the
-Qt6, macOS and TQt3 trays are marked experimental, the Windows and GTK3 trays supported. The embedded C sources got
+Qt6, macOS and TQt3 trays are marked not maintained, the Windows and GTK3 trays supported. The embedded C sources got
 the `AI models:` header line.
 
-### Added: one install procedure; test ports
+### Tests
+
+`tools/run_tests.py` runs every suite that can run on the machine; the checked-in `test-results.txt` was dropped
+(the file is generated locally and ignored). Two test fixes and a `conftest` without LiteLLM fixtures.
+
+### Docs
+
+Versions, Python 3.12 and the removed passages refreshed across the docs; STATUS files added; the Gemini client page
+describes kiko's own Gemini front.
+
+## Earlier (0.3.x and before the 0.4.0 clean-up)
+
+#### Added: one install procedure; test ports
 
 `docs/INSTALL.md` is now one numbered procedure (Windows, then Linux); the old Linux text is `docs/INSTALL-LINUX-DETAILS.md`. `kiko_chain.py` reads `KIKO_PORT` / `KIKO_GW_PORT` (default 4000 / 4100) so a test copy can run beside the real one.
 
-### Fixed: no console windows at Windows logon
+#### Fixed: no console windows at Windows logon
 The chain's children (gateway, kiko-lite) and helper calls start with `CREATE_NO_WINDOW`. `install.py tray
 --autostart` now writes `kiko autostart.lnk` (pythonw, `kiko_chain.py --detach --then kiko-tray.exe`): chain plus
-tray, no console. Replaces a hand-made `kiko autostart.cmd`. (TODO translator: WINDOWS-PORTABLE-INSTALL has no .bg.md yet.)
+tray, no console. Replaces a hand-made `kiko autostart.cmd`.
 
-### Fixed: Ping sets the model status; never-checked models say so
+#### Fixed: Ping sets the model status; never-checked models say so
 
 - `POST /kiko/v1/models/{name}/ping` (and the pings of `/enabled` and the doctor) now set the health status
   `models.status` to `ok` when they succeed (a failed ping leaves it alone, as the health prober does for an
@@ -44,22 +56,22 @@ tray, no console. Replaces a hand-made `kiko autostart.cmd`. (TODO translator: W
 - Native tray "Edit models": the Status cell shows `not checked` for a model never pinged whose status is only
   `ok` / `unknown` (from an import or old traffic) and `ping failed` after a failed ping; a real `error` stays visible. A finished Ping updates the cell at once.
 
-### Changed: portable installer copies the split gateway
+#### Changed: portable installer copies the split gateway
 
-- `tools/win/install.py kiko` also copies `scripts/cgw/*.py` from the rex git HEAD to `gateway/scripts/cgw/`
-  (rex d1d6111 split `claude_cli_gateway.py` into that package; without it the gateway stops with
-  `No module named 'cgw'`). The files are in the install record, hash check and uninstall. A rex without
+- `tools/win/install.py kiko` also copies `scripts/cgw/*.py` from a sibling checkout's git HEAD to `gateway/scripts/cgw/`
+  (the upstream gateway was split from `claude_cli_gateway.py` into that package; without it the gateway stops with
+  `No module named 'cgw'`). The files are in the install record, hash check and uninstall. A checkout without
   `scripts/cgw/` still installs. New tests: with and without cgw, tamper check, and a `python -I ... --help`
   smoke from the installed layout.
 
-### Changed: kikolib 0.3.0 (kikolib review follow-up)
+#### Changed: kikolib 0.3.0 (kikolib review follow-up)
 
 - `yaml_lite` moved out of kikolib into the private `kiko_lite/yaml_lite.py` (still serves `kiko import` of an
-  old kiko.yaml and the exchange reader). kikolib 0.3.0 no longer has it; vendored copies (rex pins 0.2.1) must
+  old kiko.yaml and the exchange reader). kikolib 0.3.0 no longer has it; vendored copies (some pin 0.2.1) must
   carry their own YAML reader or stay on 0.2.1. Kept after a usage check: websocket (spy), winhttp (Windows
   default, `KIKO_HTTP_IMPL=stdlib` switch documented), dcop keystore backend, tomlwrite, server watchdog/RSS/drain.
 
-### Added: backends and routing (schema v13, phase 1)
+#### Added: backends and routing (schema v13, phase 1)
 
 - Schema v13: `backends` table; models gain `backend`, `upstream_model`, `confidential_ok`. The migration from
   v12 only adds: one backend per provider (FREE only for nvidia, groq, gemini, openrouter), the Claude CLI gateway
@@ -76,11 +88,11 @@ tray, no console. Replaces a hand-made `kiko autostart.cmd`. (TODO translator: W
   `CLAUDE_CODE_USE_*`, `OPENAI_*`, Codex/Gemini/Google keys, GitHub tokens or `CLAUDE_CONFIG_DIR` on.
 - OpenRouter is a built-in provider again.
 
-### Removed (v13)
+#### Removed (v13)
 
 - The `ANTHROPIC_DEFAULT_<CLASS>_MODEL` routing fallback of the DB resolver (doctor `env_default_ignored`).
 
-### Policy: upstream = OpenAI chat-completions format only
+#### Policy: upstream = OpenAI chat-completions format only
 
 kiko talks **only the OpenAI chat-completions format** to upstream providers (owner decision 2026-11-28). The
 client-facing fronts stay: Anthropic `/v1/messages` (Claude Code), `/v1/chat/completions`, `/v1/responses` and
@@ -88,7 +100,7 @@ the Gemini-CLI front (`/v1beta/models/...:generateContent`). "OpenAI only" is ab
 Anthropic `/v1/messages` front keeps its full Anthropic semantics. The future C/OpenWrt kiko (kiko-wrt) supports
 only the OpenAI format upstream. Design: `docs/design/2026-11-28-openai-only-upstream.md`.
 
-### Removed
+#### Removed
 
 - **Native Gemini API removed** (`gateway/kiko_lite/providers/gemini.py`, the `generateContent` translation).
   **Last version with it: 0.3.0** (the last tag before this change is `backup-before-depath-20261126`; there is
@@ -96,7 +108,7 @@ only the OpenAI format upstream. Design: `docs/design/2026-11-28-openai-only-ups
   `https://generativelanguage.googleapis.com/v1beta/openai/` with the Gemini key as Bearer token. Model rows
   `gemini/<id>` keep working unchanged.
 
-### Changed
+#### Changed
 
 - The upstream request is no longer built from a whitelist: OpenAI fields a client sends (chat front, or
   `kiko_openai` from the Anthropic front) pass through unchanged, minus a per-provider deny-list. Fields that

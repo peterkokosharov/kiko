@@ -48,12 +48,16 @@ Supported:
 - **kikolib 0.3.2** (`gateway/kikolib`, a separate PyPI package, Python 3.11+, standard library only). Its next
   minor release, 0.4.0, will come with a native Rust version of some components, usable on Linux and FreeBSD
   through the native variant.
-- **Windows tray** (`tray/win`, native C on the shared core `tray/common`) and the **GTK3 tray** (`tray/gtk3`,
-  Linux Mint / Cinnamon; also built as a `.deb`).
+- **Windows tray** (`tray/win`, native C on the shared core `tray/common`). The Windows installer also offers two
+  Python variants of it: `tray/tk` (Tk 9, standard library only) and `tray/python` (pystray + Pillow); both share
+  their behaviour code in `tray/wincore`.
+- **GTK3 tray** (`tray/gtk3`, Linux Mint / Cinnamon; also built as a `.deb`).
 - Install and packaging: `tools/win` (Windows portable install), `packaging/build-deb.sh`.
 
-Experimental (written, not proven on a real machine, no CI build or no tests): the Qt6 tray (`tray/qt6`), the
-macOS tray (`tray/mac`), the TQt3 applet (`tray/tqt3`), the Rust kernel (`rust/`, built and gated on a home
+Not maintained (written, never built or proven on a real machine, no CI build or no tests): the Qt6 tray
+(`tray/qt6`), the macOS tray (`tray/mac`) and the TQt3 applet (`tray/tqt3`).
+
+Experimental: the Rust kernel (`rust/`, built and gated on a home
 Linux box, used by nothing in the gateway yet) and the embedded C proxy `embedded/` (libkiko library with unit
 tests; the `kiko-wrt` daemon does not build yet).
 
@@ -75,11 +79,12 @@ tests; the `kiko-wrt` daemon does not build yet).
 | `tray/common/` | supported | Shared C11 core (state machine, HTTP, icon) |
 | `tray/win/` | supported | Windows - Win32 + Shell_NotifyIconW (the reference) |
 | `tray/gtk3/` | supported | Linux Mint/Cinnamon - GTK3 |
-| `tray/tk/` + `tray/wincore/` | supported (Windows, `tray-tk`) | Tk 9 tray, stdlib only; shared logic in `tray/wincore/` |
-| `tray/python/` | comparison variant | pystray + Pillow tray for Windows (private venv: `tray-py`) |
-| `tray/qt6/` | experimental | KDE Plasma - Qt6, never built |
-| `tray/mac/` | experimental | macOS - NSStatusItem, never built |
-| `tray/tqt3/` | experimental | Q4OS/Trinity - TQt3 applet, never built |
+| `tray/tk/` | supported (Windows, `tray-tk`) | Windows tray variant: Tk 9, stdlib only |
+| `tray/wincore/` | supported (Windows) | Shared behaviour code of the two Python Windows trays (`tray/tk`, `tray/python`) |
+| `tray/python/` | supported (Windows, `tray-py`) | Windows tray variant: pystray + Pillow (private venv) |
+| `tray/qt6/` | not maintained | KDE Plasma - Qt6, never built |
+| `tray/mac/` | not maintained | macOS - NSStatusItem, never built |
+| `tray/tqt3/` | not maintained | Q4OS/Trinity - TQt3 applet, never built |
 
 ## Testing
 
