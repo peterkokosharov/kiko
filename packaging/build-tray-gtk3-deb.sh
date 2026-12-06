@@ -5,7 +5,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VER="${KIKO_TRAY_VERSION:-0.1.0}"
+VER="${KIKO_TRAY_VERSION:-0.4.0}"
 PKG="kiko-tray-gtk3_${VER}_amd64"
 OUT="$ROOT/dist/kiko-tray-gtk3_${VER}_amd64.deb"
 STAGE="$(mktemp -d)"

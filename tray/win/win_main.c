@@ -21,7 +21,7 @@
 #include "kt_util.h"
 
 #ifndef KT_VERSION
-#define KT_VERSION "0.1.0"
+#define KT_VERSION "0.4.0"
 #endif
 
 #define INI_MAX (64 * 1024)

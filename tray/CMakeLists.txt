@@ -10,7 +10,7 @@
 #   -DKT_BUILD_TESTS=OFF   skip the tests
 #   -DKT_FETCH_CJSON=OFF   do not download cJSON when third_party/cjson is empty
 cmake_minimum_required(VERSION 3.16)
-project(kiko_tray VERSION 0.1.0 LANGUAGES C)
+project(kiko_tray VERSION 0.4.0 LANGUAGES C)
 
 option(KT_BUILD_GUI "Build the GUI layer for this platform" ON)
 option(KT_BUILD_TESTS "Build the CTest tests" ON)

@@ -6,7 +6,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VER="${KIKO_DEB_VERSION:-0.3.0}"
+VER="${KIKO_DEB_VERSION:-0.4.0}"
 PKG="kiko_${VER}_all"
 OUT="$ROOT/dist/kiko_${VER}_all.deb"
 STAGE="$(mktemp -d)"
@@ -24,7 +24,7 @@ Section: utils
 Priority: optional
 Architecture: all
 Maintainer: Peter Kokosharov <peter.kokosharov@gmail.com>
-Depends: python3 (>= 3.10), libsecret-tools, curl
+Depends: python3 (>= 3.12), libsecret-tools, curl
 Description: kiko-lite local AI gateway with an Anthropic-compatible API
  Runs on 127.0.0.1 and resolves local model aliases to free provider tiers.
  Provider keys stay in the desktop keyring; use 'kiko install' as your

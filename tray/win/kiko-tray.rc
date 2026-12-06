@@ -11,8 +11,8 @@ IDI_APP ICON "kiko-tray.ico"   /* first icon resource (id 1): Explorer and short
 1 24 "kiko-tray.manifest"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION 0,4,0,0
+PRODUCTVERSION 0,4,0,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -22,7 +22,7 @@ BEGIN
         BEGIN
             VALUE "FileDescription", "kiko-tray"
             VALUE "ProductName", "kiko-tray"
-            VALUE "FileVersion", "0.1.0"
+            VALUE "FileVersion", "0.4.0"
             VALUE "LegalCopyright", "MIT, Peter Kokosharov"
         END
     END
