@@ -20,4 +20,4 @@ Implementation notes (for the design step):
 - Tests: presenter tests for dirty state, save, cancel, "at least one role", ping refusal; ctest for each toolkit
   where it builds.
 
-Sources: owner's message in the roni session, 2026-11-27.
+Sources: owner's request, 2026-11-27.

@@ -187,8 +187,8 @@ emulated tool calls are weaker than native ones for agent loops.
 
 ## 9. Questions for the owner
 
-1. Work account: may the A1 Team seat be used through kiko as a cli_session at all, or is P1 personal accounts
-   only? (ownership; Team falls under Commercial Terms and A1's own rules)
+1. Work account: may a company Team seat be used through kiko as a cli_session at all, or is P1 personal accounts
+   only? (ownership; Team falls under Commercial Terms and the employer's own rules)
 2. Is it acceptable that kiko's traffic uses the same plan limits as your interactive Claude Code? (money)
 3. Do you have or plan a ChatGPT plan, so that P2 (Codex) is worth doing? (money / scope)
 4. Gemini: stay on the API key and drop subscription login for Google? (scope)
