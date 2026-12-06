@@ -26,8 +26,7 @@ file and left with os._exit(0) (A07) and patched an in-process runner via sys.mo
   U17     a unittest file with a module-level `def test_*` or a non-TestCase `Test*` class is refused (round 3).
   timeout the child runs at most [runs] check_timeout_s of lib-kit/budgets.toml (--timeout S: a mutant run).
   box     (round 4) the child runs in a process box (kit_proc.py: POSIX process group, Windows job object); ONE shared
-          deadline of PIPE_GRACE_S after the child exited covers the pipes and every process of the box: a process
-          left behind, with or without the runner's pipes, is RED and killed.
+          deadline of PIPE_GRACE_S after the child exited covers pipes and box: a process left behind is RED, killed.
   records (round 4) every failure/error record carries the exception class (module.qualname) and whether it IS
           builtins.AssertionError (kit_records.py writes it as type="..."; check_junit.py's RED-KIND reads only that);
           every test the named files declare must have run (kit_records.unrun: hidden tests are RED).
@@ -315,8 +314,9 @@ def child_pytest(send, rest: list[str], root: Path, mutant) -> int:
             send({"t": "plan", "tests": plan, "problems": problems})
             sent.append(True)
 
-        @pytest.hookimpl(tryfirst=True)
+        @pytest.hookimpl(hookwrapper=True)
         def pytest_runtest_makereport(self, item, call):
+            yield                              # after every plugin (unittest items set call.excinfo late)
             if call.excinfo is not None:       # the class object itself, not its name or message
                 excs[(item.nodeid, call.when)] = _exc(call.excinfo.type)
 
@@ -429,7 +429,7 @@ def run_child(rest: list[str], opts: dict) -> tuple[int, list[dict], list[str]]:
         box.kill()
         proc.kill()
         code = proc.wait()
-        late.append(f"the test process ran longer than {limit} s ([runs] of lib-kit/budgets.toml) and was killed")
+        late.append(f"the test process ran longer than check_timeout_s = {limit} s (budgets.toml) and was killed")
     _settle(box, readers, proc, late)
     records, bad = _records(b"".join(chunks), key)
     return code, records, bad + late
