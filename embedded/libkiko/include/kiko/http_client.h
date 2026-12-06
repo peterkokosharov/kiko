@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Peter Kokosharov (see LICENSE)
- * AI models: claude-sonnet-5-5
+ * AI models: unknown (OpenCode Agent), claude-sonnet-5-5
  *
  * Minimal blocking HTTP/1.1 client over TCP (no TLS). For local/dev and http:// upstreams.
  */

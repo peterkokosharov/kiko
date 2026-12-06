@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Peter Kokosharov (see LICENSE)
- * AI models: claude-sonnet-5-5
+ * AI models: unknown (OpenCode Agent), claude-sonnet-5-5
  *
  * buf.c - growable byte buffer with a hard cap.
  */
