@@ -140,6 +140,8 @@ def make_repo(tmp: Path) -> Repo:
     r.write("rust/tests/py/test_old.py", HDR + "import unittest\n\n\nclass Old(unittest.TestCase):\n"
             "    def test_old(self):\n        self.assertTrue(1 + 1 == 2)\n")
     r.write("gateway/tests/kiko/conftest.py", CONF_OLD)
+    mt = r.read("rust/lib-kit/mutants.toml")      # the synthetic S01 checks test the kit, not a product
+    r.write("rust/lib-kit/mutants.toml", mt.replace("[exempt]\n", '[exempt]\n"S01.1" = "selftest: no product"\n'))
     git(r.root, "init", "-q", "-b", "main")
     for k, v in (("user.name", OWNER_NAME), ("user.email", OWNER_MAIL), ("core.autocrlf", "false"),
                  ("tag.gpgSign", "false"), ("commit.gpgSign", "false")):
@@ -398,7 +400,7 @@ def case_check(r: Repo) -> None:
            "RUN_UNITTEST: tests=1 passed=0" in out, out)
     out = _check(r, "python3 -X dev -W error tests/py/test_g01_bg.py")
     expect("check: a background process holding the runner's pipes -> RED, no hang",
-           "FAIL: S01.1" in out and "still holds the runner's pipes" in out, out)
+           "FAIL: S01.1" in out and "background process left behind" in out, out)
     budgets = r.read("rust/lib-kit/budgets.toml")
     r.write("rust/lib-kit/budgets.toml", budgets.replace("check_timeout_s = 1200", "check_timeout_s = 3"))
     out = _check(r, "python3 -X dev -W error tests/py/test_g01_slow.py")
@@ -504,13 +506,21 @@ def case_junit() -> None:
                            "--collected", str(col)], Path(d))
             expect(f"junit: {name} -> {'OK' if want_ok else 'RED'}", (rc == 0) == want_ok, out)
         for name, xml, kind in (
-                ("assertion failure", '<testsuite><testcase classname="m.T" name="test_a"><failure message="assert 1 '
-                 '== 2">x</failure></testcase></testsuite>', "assert"),
-                ("unittest assertion (last traceback line)", '<testsuite><testcase classname="m.T" name="test_a">'
-                 '<failure message="Traceback">Traceback\nAssertionError: 1 != 2</failure></testcase></testsuite>',
-                 "assert"),
+                ("assertion failure (type builtins.AssertionError)", '<testsuite><testcase classname="m.T" '
+                 'name="test_a"><failure message="assert 1 == 2" type="builtins.AssertionError">x</failure>'
+                 '</testcase></testsuite>', "assert"),
+                ("message says AssertionError, no type (text is never trusted)", '<testsuite><testcase classname="m.T" '
+                 'name="test_a"><failure message="AssertionError: 1 != 2">Traceback\nAssertionError: 1 != 2</failure>'
+                 '</testcase></testsuite>', "other"),
+                ("C31 class name containing AssertionError", '<testsuite><testcase classname="m.T" name="test_a">'
+                 '<failure message="x" type="test_m.KkNotBuiltAssertionError">x</failure></testcase></testsuite>',
+                 "other"),
+                ("look-alike class named builtins.AssertionError", '<testsuite><testcase classname="m.T" '
+                 'name="test_a"><failure message="x" type="not-builtins:builtins.AssertionError">x</failure>'
+                 '</testcase></testsuite>', "other"),
                 ("NameError as a pytest failure", '<testsuite><testcase classname="m.T" name="test_a"><failure '
-                 'message="NameError: x">E   NameError</failure></testcase></testsuite>', "other"),
+                 'message="NameError: x" type="builtins.NameError">E   NameError</failure></testcase></testsuite>',
+                 "other"),
                 ("error (ImportError)", '<testsuite><testcase classname="m.T" name="test_a"><error message="Import'
                  'Error"/></testcase></testsuite>', "other")):
             f.write_text(xml, encoding="utf-8")
