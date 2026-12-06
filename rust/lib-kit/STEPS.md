@@ -47,7 +47,9 @@ steps R01-R09; it uses this kernel only through its C ABI and the `kikokernel` w
    kit or kernel module (G4); assertions that can fail (G5: no `assertTrue(True)`, `assert True`,
    `assertEqual(x, x)`, no `except AssertionError`/`Exception`/bare `except` swallowing an assertion). A unittest
    file holds only `unittest.TestCase` tests (a module-level `def test_*` would never run: the file is refused).
-   One check runs at most `[runs] check_timeout_s`; leave no background process behind. Budgets only from `lib-kit/budgets.toml` (stdlib `tomllib`),
+   One check runs at most `[runs] check_timeout_s`; leave no background process behind (RED 5 s after the test
+   process ends). A passing Python check must also fail on every kit-made null mutant of the product functions it
+   covers (mutation gate, HANDOFF.md 2.3): assert the result, with a value a null implementation cannot give. Budgets only from `lib-kit/budgets.toml` (stdlib `tomllib`),
    never a number limit in a script (N14). `SKIPPED:` lines only as `budgets.toml [skips]` allows (all empty).
    Any skip/xfail/ignore marker in test output makes the gate RED (N18).
 5. **Your helpers** (mock routes, proxies, golden generators, small scripts) go to `tests/support/`.

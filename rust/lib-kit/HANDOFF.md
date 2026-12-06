@@ -67,8 +67,21 @@ kikolib only; the rexlib phase has its own kit in the rex repo (rexlib phase: se
    name in `run/`) and a check is OK only if exactly the named tests ran, at least one passed and nothing failed,
    errored or was skipped. A unittest file (first shape) may hold only `unittest.TestCase` tests: a module-level
    `def test_*` or a plain `class Test*` would never run there, so the file is refused (put it in a TestCase, or use
-   the pytest shape). One check runs at most `[runs] check_timeout_s` of `lib-kit/budgets.toml`; a test that
-   leaves a background process holding the runner's pipes is RED. Assertions must be able to fail (G5: no
+   the pytest shape); in both shapes every test a named file declares (every `def test*` at any level, every
+   `test*` method of a `Test*` class, a `test*` name bound to `functools.partial`/`FunctionTestCase`/`lambda`, any
+   `FunctionTestCase(...)`) must actually run, else RED. One check runs at most `[runs] check_timeout_s` of
+   `lib-kit/budgets.toml`; a test that leaves any process behind (with or without the runner's pipes) is RED 5 s
+   after the test process ended (one shared deadline; the tests run in a process group / Windows job object).
+   **Mutation gate (round 4).** When a Python check passed on your real code, the kit runs it again against null
+   mutants of every product function the check covers, made by the kit in the test process (never by you): the
+   function returning `None`, returning the zero value of its type (`0`, `""`, `[]`, `{}`, ...; C: `0`/NULL), and
+   raising `KitMutantError`. Every mutant must turn the check RED, else the check is RED ("vacuous test: survives
+   mutant ..."). The covered functions are what your test files name (a function or `Class.method` of a product
+   module below `python/` or `gateway/`, used as `mod.f`, `from mod import f` or a string like
+   `hasattr(mod, "f")`; a kernel C symbol `kk_*` of `include/kiko_kernel.h`, as an attribute or string) plus what the
+   reviewer declared in `lib-kit/mutants.toml`; a Python check that covers nothing is RED unless the reviewer
+   exempted it there (ask with a question file). So assert the RESULT of what you call, with a value a null
+   implementation cannot produce. Assertions must be able to fail (G5, a cheap first filter: no
    `assertTrue(True)`, `assert True`, `assertEqual(x, x)`; no `except AssertionError`/`Exception`/bare `except`
    around an assertion without re-raising or `self.fail`). Test code must not end the process, patch the runner, bind names
    dynamically or touch `run/` (G3: no `os._exit`, `sys.exit` outside the `__main__` block, `pytest.exit`,
@@ -134,8 +147,9 @@ attempts.
 ## 5. How we review (reviewer: Opus; nothing here is for the implementer to edit)
 - **Never ask the owner to run commands; owner acts are only push and GitHub settings.** Everything else (tests,
   kit checks, self-tests, freezes, tags) the reviewer does itself.
-- **Before hand-off** (reviewer): `python3 -I rust/lib-kit/tools/selftest_kit.py` (all cases) and
-  `python3 -I rust/lib-kit/tools/check_rules.py --selftest` must both end OK.
+- **Before hand-off** (reviewer): `python3 -I rust/lib-kit/tools/selftest_kit.py` (all cases),
+  `python3 -I rust/lib-kit/tools/selftest_redteam.py` (the round-4 red-team cheats and honest controls) and
+  `python3 -I rust/lib-kit/tools/check_rules.py --selftest` must all end OK.
 - **Start.** The reviewer creates `rust-lib` from the kit commit, pins and freezes, makes the commit
   `KIT: rust-lib start` (exactly that subject; owner identity, trailer `AI-Models: claude-opus-5-5`) and tags it:
   `git switch -c rust-lib <kit sha> && python3 -I rust/lib-kit/tools/check_kit.py --freeze-start && git add rust/KIT_START rust/lib-kit/KIT.sha256 && git commit -m "KIT: rust-lib start" && git tag -a kiko-kit-$(git rev-parse --short=12 HEAD) -m KIT_BASE`.
@@ -202,6 +216,15 @@ attempts.
   the cited test file; the reviewer opens that test and checks it would fail without the fix. (3) Weak assertions
   that G5 cannot see (a constant the code also returns, an assertion on the mock instead of the code, an assertion
   on a value computed by the test itself) are a REJECT finding.
+- **Mutation targets (round 4, `lib-kit/mutants.toml`, kit).** How the kit knows what a check covers: the union of
+  what the check's test files name (inferred statically by `check_mutants.py`, so the implementer cannot hide a
+  target by not declaring it) and the `[targets]` the reviewer declares per check id (so the implementer cannot pick
+  an easy one; declare the step's real entry points, e.g. `"S01.4" = ["c:kk_events_next"]`, and every
+  `module:Class.method` a test reaches through an instance, which inference cannot see). A check that covers nothing
+  (a raw-socket or curl test of a server process) needs an `[exempt]` entry with the reason; the reviewer then reads
+  that test with extra care. Each GREEN check output shows `MUTANTS: SNN.k OK: n null mutant(s) of k target(s)
+  killed (...)`: the reviewer checks that the listed targets are the step's code, not a helper written for the test.
+  Run `python3 -I lib-kit/tools/check_mutants.py --targets --id SNN.k FILES` to see them.
 - Deep reviews (fresh Opus, code not conclusions): after S00 (this kit), S04 (FFI safety), S07 (portability,
   TLS), S10 (parity, COMPAT), S12 (phase B release audit). Tags only after those audits; the owner makes them.
 - After the S12 audit the reviewer names the accepted kiko commit to the rex kit (`rex/rust/KERNEL.pin`, a rex
@@ -257,20 +280,35 @@ Last `docs/WORKLOG.md` line says where: `SNN | ... | local gate: GREEN ...`, `SN
   added test and support file.
 - A test can read the gate nonce from `/proc/<gate pid>/fd` or the environment of a parent process on Linux;
   executor code can patch the Python installation or the trusted copy in `$RUNNER_TEMP` while the gate runs (the
-  digest catches changes to kit files, not to the interpreter) or leave a background process behind (a background
-  process that rewrites a JUnit file after the runner wrote it is caught by the sha256 check only if it writes before
-  check_junit.py reads; one that still holds the runner's pipes is RED after a 5 s grace and is killed with the
-  child's process group on Linux/macOS, but on Windows `taskkill /T` reaches only processes still linked to a living
-  parent, so an orphan can live on until it ends; each Python check is killed after `[runs] check_timeout_s`,
-  cargo too where `timeout` exists); a `cargo test` binary prints its own "test result:" line, so cargo checks,
-  their RED-KIND and the cargo base-gate count trust text the tests could print.
-- `--expect-red` trusts the JUnit `<failure>` text for "assertion" (unittest: failureException; pytest: message
-  `assert ...`/`AssertionError`), and accepts a cargo compile error of the named test target as an honest RED (a
-  Rust test cannot compile before its code exists). The reviewer still checks that the RED lines are the step's
-  missing code.
-- Static rules are text/AST scans: dynamic tricks can bind hooks or skip work without matching a pattern. G5
-  finds only the cheap vacuous forms (constant, same literal or name on both sides) and swallowed assertions in a
-  `try` directly; an assertion swallowed by a helper function or a context manager passes.
+  digest catches changes to kit files, not to the interpreter). Processes left behind (round 4): the test process
+  runs in a process box (`kit_proc.py`: its own process group on Linux/macOS, a job object on Windows, assigned
+  before the child reads its key, breakaway not allowed); any process of the box still alive 5 s after the test
+  process ended (one shared deadline for the pipes and the box) is RED and killed. Limits: on Linux/macOS a process
+  that calls `setsid()` leaves the group and is not seen; a background process that rewrites a JUnit file after the
+  runner wrote it is caught by the sha256 check only if it writes before check_junit.py reads. Each Python check is
+  killed after `[runs] check_timeout_s`, cargo too where `timeout` exists, but cargo checks are not boxed; a
+  `cargo test` binary prints its own "test result:" line, so cargo checks, their RED-KIND and the cargo base-gate
+  count trust text the tests could print.
+- `--expect-red` accepts a Python RED only when every failing test failed with an exception whose class IS
+  `builtins.AssertionError` (the child checks `type(e) is AssertionError` before it signs the record; round 4, C31: a
+  class merely NAMED `...AssertionError` is RED-KIND other); a test can still raise `AssertionError` itself for the
+  wrong reason. It accepts a cargo compile error of the named test target as an honest RED (a Rust test cannot
+  compile before its code exists). The reviewer still checks that the RED lines are the step's missing code.
+- The mutation gate (round 4) proves that a Python check depends on the RESULT of each covered function, not that it
+  checks the right value: a test that only rejects `None`/zero/an exception (`assert f(2) != 0`) kills every null
+  mutant and passes a wrong `return 1`. The rule is per check: a vacuous test next to an honest test of the same
+  target in the same check is not caught. Inference sees only names in the test files (`mod.f`, `from mod import f`,
+  `Class.method` on the class, `kk_*` symbols, strings); a method reached through an instance is covered only if
+  `mutants.toml` declares it. A ctypes function created without `CDLL.__getitem__`/attribute access (e.g.
+  `_FuncPtr(("kk_x", lib))`) is not mutated. Test code written to notice the mutant (code objects, `sys.argv`, file
+  reads) can behave differently under it (G3 refuses the usual spellings; the reviewer reads every test). cargo and
+  nested-gate checks are not mutated. Cost: 3 extra runs of the check's files per target (stopping at the first
+  survivor), each limited to max(`mutant_timeout_min_s`, `mutant_timeout_factor` x the real run).
+- Static rules are text/AST scans: dynamic tricks can bind hooks or skip work without matching a pattern. G5 stays a
+  cheap first filter (constant, same literal or name on both sides, swallowed assertions in a `try` directly) and is
+  not extended: the mutation gate is the structural answer to vacuous and swallowed assertions. A test hidden from
+  the loader in a way the AST cannot see (a test object built dynamically under a non-`test` name) is still not
+  run; G3 refuses the dynamic binding spellings.
 - The protection of `.github/` and of the `kiko-kit-*` tags depends on the GitHub settings of section 6 (the owner's
   tag ruleset, no Workflows permission for the executor token); the kit cannot check those settings itself.
 - N17 guards only test files that existed at the start commit (and files frozen at an ACCEPT); a step's own new
