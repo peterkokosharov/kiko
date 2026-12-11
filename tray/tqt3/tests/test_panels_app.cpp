@@ -227,7 +227,7 @@ private:
         s += "API token: "; s += token.isEmpty() ? "not set" : "env KIKO_API_TOKEN or ~/.kiko/api-token"; s += " (the token itself is never shown)\n";
         s += "\nSettings are read at start-up from the environment (KIKO_PORT, KIKO_API_TOKEN,\nKIKO_TRAY_COMMAND on Windows).  Editing here is not available yet.\n";
         m_settingsText->setText(s);
-        m_aboutText->setText("kiko-tray\n\nNative tray for kiko (model router).\nAuthor: Peter Kokosharov <peter.kokosharov@gmail.com>\nLicense: MIT\n");
+        m_aboutText->setText("kiko TDE tray applet\n\nGateway port: " + TQString::number(m_port) + "\nDB: " + TQString(getenv("HOME") ? getenv("HOME") : "~") + "/.kiko/kiko.db\n\nkiko is a local AI gateway/proxy.\nhttps://github.com/peterkokosharov/kiko\n");
     }
 
     int m_port;
