@@ -15,6 +15,9 @@
 #include <tqheader.h>
 #include <tqlabel.h>
 #include <tqfile.h>
+#include <tqpixmap.h>
+#include <tqtimer.h>
+#include <tqdir.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -75,7 +78,8 @@ static TQTable* makeTablePage(TQWidget* page, int cols) {
 class PanelsApp : public TQMainWindow {
     TQ_OBJECT
 public:
-    PanelsApp(int port, const TQString& dbPath) : TQMainWindow(), m_port(port) {
+    PanelsApp(int port, const TQString& dbPath, const TQString& shotDir = TQString())
+        : TQMainWindow(), m_port(port), m_shotDir(shotDir), m_shotIndex(0) {
         setCaption("kiko-tqt3 Panels Test");
         resize(1100, 700);
         m_tabs = new TQTabWidget(this);
@@ -132,6 +136,11 @@ public:
         refreshKeys();
         refreshCosts();
         m_models->openEditor();
+
+        if (!m_shotDir.isEmpty()) {
+            TQDir().mkdir(m_shotDir);
+            TQTimer::singleShot(1500, this, TQ_SLOT(takeNextScreenshot()));
+        }
     }
 
 private slots:
@@ -191,6 +200,23 @@ private slots:
         if(root) cJSON_Delete(root);
     }
 
+    void takeNextScreenshot() {
+        if (m_shotIndex >= m_tabs->count()) {
+            TQApplication::exit(0);
+            return;
+        }
+        m_tabs->setCurrentPage(m_shotIndex);
+        TQString name = m_tabs->label(m_shotIndex);
+        name.replace(" ", "_");
+        name.replace("/", "_");
+        TQString path = m_shotDir + "/" + TQString::number(m_shotIndex+1).rightJustify(2,'0') + "_" + name + ".png";
+        TQPixmap pm = TQPixmap::grabWidget(this);
+        pm.save(path, "PNG");
+        fprintf(stderr, "saved %s\n", (const char*)path.utf8());
+        m_shotIndex++;
+        TQTimer::singleShot(800, this, TQ_SLOT(takeNextScreenshot()));
+    }
+
 private:
     void loadStatic() {
         TQString token = readToken();
@@ -205,6 +231,8 @@ private:
     }
 
     int m_port;
+    TQString m_shotDir;
+    int m_shotIndex;
     TQTabWidget* m_tabs;
     TQWidget* m_statusPage; TQTextEdit* m_statusText;
     TQWidget* m_classesPage; TQTable* m_classesTable;
@@ -221,7 +249,13 @@ int main(int argc, char **argv) {
     int port = 4000;
     const char* home = getenv("HOME");
     TQString db = home ? (TQString::fromUtf8(home) + "/.kiko/kiko.db") : "/tmp/kiko.db";
-    PanelsApp w(port, db);
+    TQString shotDir;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--screenshots") == 0 && i + 1 < argc) {
+            shotDir = TQString::fromUtf8(argv[++i]);
+        }
+    }
+    PanelsApp w(port, db, shotDir);
     w.show();
     app.setMainWidget(&w);
     return app.exec();

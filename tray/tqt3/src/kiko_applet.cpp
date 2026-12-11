@@ -441,10 +441,12 @@ void KikoApplet::onExchange() {
 }
 
 void KikoApplet::onAbout() {
+    const char* home = getenv("HOME");
+    TQString dbPath = home ? (TQString::fromUtf8(home) + "/.kiko/kiko.db") : "~/.kiko/kiko.db";
     showTextDialog(i18n("About kiko"),
         TQString("kiko TDE tray applet\n\n")
         + "Gateway port: " + TQString::number(m_port) + "\n"
-        + "Config: " + m_configPath + "\n\n"
+        + "DB: " + dbPath + "\n\n"
         + "kiko is a local AI gateway/proxy.\n"
         + "https://github.com/peterkokosharov/kiko",
         this);
