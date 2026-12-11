@@ -48,41 +48,82 @@ button, a click on the check box ticks it, a click outside closes it (in Qt3 a c
 
 ## Build
 
-```bash
-cd tqt3
-rm -rf build
-cmake -S . -B build -DCMAKE_CXX_FLAGS="-I/tmp/kiko-deps/usr/include" -DSQLITE3_LIB=/tmp/kiko-deps/usr/lib/x86_64-linux-gnu/libsqlite3.so
-make -C build -j$(nproc)
-```
-
-(The original README used the owner's local paths; the two `/tmp/kiko-deps` values are only needed when the
-SQLite headers are not installed system-wide.)
-
-Requires:
+Requires (Debian/Q4OS/Trinity):
 - `libtqt3-mt-dev` (TQt3 headers and libraries)
 - `tdelibs14-trinity-dev` (TDE headers)
 - `tdebase-trinity-dev` (kpanelapplet.h)
-- `libsqlite3-dev` (SQLite headers; otherwise local paths such as `/tmp/kiko-deps` can be used)
-- `tqmoc` (tqt3-dev-tools)
-- `pkg-config`, `glib-2.0`
+- `tqt3-dev-tools` (`tqmoc`)
+- `libsqlite3-dev`
+- `pkg-config`, `libglib2.0-dev`, `cmake`, `build-essential`
 
-## Install (needs sudo)
+```bash
+cd tray/tqt3
+rm -rf build
+cmake -S . -B build
+make -C build -j$(nproc)
+```
 
-The original README refers to an install script, `install.applet.sh`, kept outside this repository.
-It copies:
-- `kiko_applet.so` + `kiko_applet.la` to `/opt/trinity/lib/trinity/`
-- `kiko-applet.desktop` to `/opt/trinity/share/apps/kicker/applets/`
-- `Kiko_*.png` to `/opt/trinity/share/icons/hicolor/22x22/apps/`
+Result: `build/kiko_applet.so`.
+
+## Install
+
+Kicker may load the applet from a user-local path or from the system path (depending on setup).
+Install to both locations when in doubt.
+
+System-wide (needs sudo):
+
+```bash
+sudo cp build/kiko_applet.so /opt/trinity/lib/trinity/
+sudo cp kiko-applet.desktop /opt/trinity/share/apps/kicker/applets/
+sudo cp icons/Kiko_*.png /opt/trinity/share/icons/hicolor/22x22/apps/
+```
+
+User-local (no sudo):
+
+```bash
+mkdir -p ~/.local/lib/trinity ~/.local/share/icons/hicolor/22x22/apps
+cp build/kiko_applet.so ~/.local/lib/trinity/
+cp icons/Kiko_*.png ~/.local/share/icons/hicolor/22x22/apps/
+```
+
+After copying files, restart kicker and add the applet:
+
+```bash
+# as the desktop user (not root)
+dcop kicker kicker restart
+# or: /opt/trinity/bin/dcop kicker kicker restart
+```
+
+If `dcop` is not available in the current shell, log out/log in from the TDE session.
+Then right-click the panel → Add Applet → "kiko Proxy".
+
+## Uninstall
+
+Remove the applet files from both locations:
+
+```bash
+# system-wide
+sudo rm -f /opt/trinity/lib/trinity/kiko_applet.so
+sudo rm -f /opt/trinity/lib/trinity/kiko_applet.la
+sudo rm -f /opt/trinity/share/apps/kicker/applets/kiko-applet.desktop
+sudo rm -f /opt/trinity/share/icons/hicolor/22x22/apps/Kiko_*.png
+
+# user-local
+rm -f ~/.local/lib/trinity/kiko_applet.so
+rm -f ~/.local/lib/trinity/kiko_applet.la
+rm -f ~/.local/share/icons/hicolor/22x22/apps/Kiko_*.png
+```
+
+Then restart kicker and remove the applet from the panel if it is still listed.
 
 ## Run
 
-1. Restart the kicker panel.
-2. Right-click the kicker, "Add applet", choose "kiko Proxy".
-3. The applet manages `kiko-lite.service` (systemd user unit):
-   ```bash
-   systemctl --user status kiko-lite.service
-   systemctl --user restart kiko-lite.service
-   ```
+The applet manages `kiko-lite.service` (systemd user unit):
+
+```bash
+systemctl --user status kiko-lite.service
+systemctl --user restart kiko-lite.service
+```
 
 ## Port
 

@@ -128,10 +128,11 @@ KikoModelsPanel::KikoModelsPanel(int port, const TQString& token, TQWidget* pare
     , m_pingMap(new TQSignalMapper(this)), m_keyMap(new TQSignalMapper(this)), m_sync(0)
 {
     setCaption("kiko - Edit models");
-    resize(1200, 650);
+    resize(1000, 480);
 
-    TQVBoxLayout* box = new TQVBoxLayout(this, 12, 8);
+    TQVBoxLayout* box = new TQVBoxLayout(this, 6, 4);
     m_status = new TQLabel(this);
+    m_status->setMaximumHeight(28);
     box->addWidget(m_status);
 
     m_scroll = new TQScrollView(this);
@@ -140,7 +141,7 @@ KikoModelsPanel::KikoModelsPanel(int port, const TQString& token, TQWidget* pare
     m_scroll->setVScrollBarMode(TQScrollView::Auto);
     box->addWidget(m_scroll, 1);
 
-    TQHBoxLayout* row = new TQHBoxLayout(box, 8);
+    TQHBoxLayout* row = new TQHBoxLayout(box, 4);
     m_save = new TQPushButton("Save changes", this);
     m_cancel = new TQPushButton("Cancel", this);
     m_refresh = new TQPushButton("Refresh", this);
@@ -246,13 +247,14 @@ void KikoModelsPanel::buildGrid(int nrows)
     delete m_grid;   // deletes its children (and drops their mappings)
     m_rows.clear();
     m_grid = new TQGrid(9, TQt::Horizontal, m_scroll->viewport());
-    m_grid->setSpacing(10);
-    m_grid->setMargin(6);
+    m_grid->setSpacing(4);
+    m_grid->setMargin(2);
     for (int c = 0; c < 9; c++) {
         TQLabel* l = new TQLabel(heads[c], m_grid);
         TQFont f = l->font();
         f.setBold(true);
         l->setFont(f);
+        l->setMaximumHeight(20);
     }
     m_rows.resize(nrows);
     for (int r = 0; r < nrows; r++) {
@@ -260,7 +262,8 @@ void KikoModelsPanel::buildGrid(int nrows)
         w.enabled = new TQCheckBox(TQString::null, m_grid);
         w.name = new TQLabel(m_grid);
         w.roles = new TQPushButton(m_grid);        // the drop-down field: roles text, click opens the class list
-        w.roles->setMinimumWidth(260);
+        w.roles->setMinimumWidth(140);
+        w.roles->setMaximumHeight(24);
         w.status = new TQLabel(m_grid);
         w.lastcheck = new TQLabel(m_grid);
         w.context = new TQLabel(m_grid);
@@ -269,6 +272,8 @@ void KikoModelsPanel::buildGrid(int nrows)
         w.key = new TQPushButton("Key", m_grid);
         w.ping->setAutoDefault(false);
         w.key->setAutoDefault(false);
+        w.ping->setMaximumHeight(24);
+        w.key->setMaximumHeight(24);
         m_enabledMap->setMapping(w.enabled, r);
         m_rolesMap->setMapping(w.roles, r);
         m_pingMap->setMapping(w.ping, r);

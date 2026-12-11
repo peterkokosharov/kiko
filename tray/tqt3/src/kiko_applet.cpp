@@ -25,6 +25,8 @@
 #include <tqtextedit.h>
 #include <tqvbox.h>
 #include <tqpushbutton.h>
+#include <tqtable.h>
+#include <tqheader.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
@@ -32,6 +34,7 @@
 extern "C" {
 #include "kt_http.h"
 #include "kt_json.h"
+#include "cJSON.h"
 }
 
 extern "C" {
@@ -217,7 +220,7 @@ static void showTextDialog(const TQString& title, const TQString& text, TQWidget
     dlg->show();
 }
 
-static TQString fetchApiText(int port, const char* path) {
+static TQString fetchApiBody(int port, const char* path, int* outStatus = 0) {
     kt_http_resp resp;
     memset(&resp, 0, sizeof(resp));
     TQString token = readApiToken();
@@ -231,13 +234,21 @@ static TQString fetchApiText(int port, const char* path) {
     int rc = kt_http_request("GET", port, path, bearer, 0, 5000, &resp);
     TQString out;
     if (rc != KT_HTTP_OK) {
+        if (outStatus) *outStatus = 0;
         out = TQString("Request failed (rc=") + TQString::number(rc) + "). Is kiko running on port " + TQString::number(port) + "?";
     } else {
-        out = TQString("HTTP ") + TQString::number(resp.status) + "\n\n";
-        out += TQString::fromUtf8(resp.body ? resp.body : "");
+        if (outStatus) *outStatus = resp.status;
+        out = TQString::fromUtf8(resp.body ? resp.body : "");
     }
     kt_http_resp_free(&resp);
     return out;
+}
+
+static TQString fetchApiText(int port, const char* path) {
+    int status = 0;
+    TQString body = fetchApiBody(port, path, &status);
+    if (status == 0) return body;
+    return TQString("HTTP ") + TQString::number(status) + "\n\n" + body;
 }
 
 void KikoApplet::onStatus() {
@@ -245,7 +256,50 @@ void KikoApplet::onStatus() {
 }
 
 void KikoApplet::onClasses() {
-    showTextDialog(i18n("kiko Model Classes"), fetchApiText(m_port, "/kiko/v1/classes"), this);
+    int status = 0;
+    TQString body = fetchApiBody(m_port, "/kiko/v1/classes", &status);
+    cJSON *root = cJSON_Parse(body.utf8());
+    cJSON *arr = 0;
+    if (root) {
+        arr = cJSON_IsArray(root) ? root : cJSON_GetObjectItem(root, "classes");
+    }
+    if (arr && cJSON_IsArray(arr)) {
+        int n = cJSON_GetArraySize(arr);
+        TQDialog* dlg = new TQDialog(this, "kiko_classes", false);
+        dlg->setCaption(i18n("kiko Model Classes"));
+        TQVBoxLayout* lay = new TQVBoxLayout(dlg, 8);
+        TQTable* table = new TQTable(n, 3, dlg);
+        table->horizontalHeader()->setLabel(0, "Name");
+        table->horizontalHeader()->setLabel(1, "Keyword");
+        table->horizontalHeader()->setLabel(2, "Role");
+        table->setColumnReadOnly(0, true);
+        table->setColumnReadOnly(1, true);
+        table->setColumnReadOnly(2, true);
+        table->setSelectionMode(TQTable::NoSelection);
+        table->setFocusStyle(TQTable::FollowStyle);
+        for (int i = 0; i < n; i++) {
+            cJSON *it = cJSON_GetArrayItem(arr, i);
+            cJSON *name = cJSON_GetObjectItem(it, "name");
+            cJSON *kw = cJSON_GetObjectItem(it, "keyword");
+            cJSON *role = cJSON_GetObjectItem(it, "role");
+            table->setText(i, 0, (name && cJSON_IsString(name)) ? name->valuestring : "");
+            table->setText(i, 1, (kw && cJSON_IsString(kw)) ? kw->valuestring : "");
+            table->setText(i, 2, (role && cJSON_IsString(role)) ? role->valuestring : "");
+        }
+        table->setColumnWidth(0, 180);
+        table->setColumnWidth(1, 160);
+        table->setColumnWidth(2, 420);
+        lay->addWidget(table);
+        TQPushButton* btn = new TQPushButton(i18n("Close"), dlg);
+        dlg->connect(btn, TQ_SIGNAL(clicked()), dlg, TQ_SLOT(accept()));
+        lay->addWidget(btn);
+        dlg->resize(820, 520);
+        dlg->show();
+        cJSON_Delete(root);
+        return;
+    }
+    if (root) cJSON_Delete(root);
+    showTextDialog(i18n("kiko Model Classes"), (status ? (TQString("HTTP ") + TQString::number(status) + "\n\n" + body) : body), this);
 }
 
 void KikoApplet::onKeys() {

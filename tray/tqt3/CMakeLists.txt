@@ -33,6 +33,10 @@ find_path(TDE_KAPP_H "kapp.h" PATHS ${TDE_INCLUDE_DIRS} /usr/include NO_DEFAULT_
 find_path(TDE_KPANELAPPLET_H "kpanelapplet.h" PATHS ${TDE_INCLUDE_DIRS} /usr/include NO_DEFAULT_PATH)
 find_library(TDE_TDECORE_LIB tdecore PATHS ${TDE_LIB_DIRS} NO_DEFAULT_PATH)
 find_library(TDE_TDEUI_LIB tdeui PATHS ${TDE_LIB_DIRS} NO_DEFAULT_PATH)
+find_library(TDE_TDEIO_LIB tdeio PATHS ${TDE_LIB_DIRS} NO_DEFAULT_PATH)
+if(NOT TDE_TDEIO_LIB)
+    set(TDE_TDEIO_LIB tdeio)
+endif()
 
 # GLib for process implementation
 find_package(PkgConfig REQUIRED)
@@ -73,7 +77,9 @@ find_package(Threads REQUIRED)
 add_library(kt_core STATIC
     ${KT_COMMON}/kt_util.c ${KT_COMMON}/kt_json.c ${KT_COMMON}/kt_http.c ${KT_COMMON}/kt_mask.c
     ${KT_COMMON}/kt_thread.c ${KT_COMMON}/kt_dialog.c ${KT_COMMON}/kt_ini.c ${KT_COMMON}/kt_icon.c
-    ${KT_COMMON}/kt_edit.c ${KT_COMMON}/kt_presenter.c ${KT_CJSON}/cJSON.c)
+    ${KT_COMMON}/kt_edit.c ${KT_COMMON}/kt_presenter.c
+    ${KT_COMMON}/kt_model_ops.c ${KT_COMMON}/kt_model_form.c ${KT_COMMON}/kt_exchange.c
+    ${KT_CJSON}/cJSON.c)
 set_target_properties(kt_core PROPERTIES POSITION_INDEPENDENT_CODE ON C_STANDARD 11 C_EXTENSIONS ON)
 target_include_directories(kt_core PUBLIC ${KT_COMMON} ${KT_CJSON})
 target_compile_definitions(kt_core PUBLIC KT_VERSION="tqt3")
@@ -131,6 +137,7 @@ target_link_libraries(kiko_applet
     ${TQT_LIBRARY}
     ${TDE_TDECORE_LIB}
     ${TDE_TDEUI_LIB}
+    ${TDE_TDEIO_LIB}
     ${GLIB2_LIBRARIES}
     ${SQLITE3_LIB}
 )
