@@ -66,8 +66,8 @@ include_directories(${TQT_COMPAT_INCLUDE_DIRS} ${TQT_INCLUDE_DIRS} ${TDE_INCLUDE
 find_program(TQT_MOC tqmoc NAMES moc PATHS /opt/trinity/bin /usr/lib/tqt3/bin /usr/bin)
 
 # Applet library (loaded by kicker) - with MOC handling
-set(APPLET_HEADERS src/kiko_applet.h src/kiko_process.h src/kiko_log_panel.h src/kiko_models_panel.h)
-set(APPLET_SOURCES src/kiko_applet.cpp src/kiko_process.cpp src/kiko_log_panel.cpp src/kiko_models_panel.cpp)
+set(APPLET_HEADERS src/kiko_applet.h src/kiko_process.h src/kiko_log_panel.h src/kiko_models_panel.h src/kiko_model_dialog.h)
+set(APPLET_SOURCES src/kiko_applet.cpp src/kiko_process.cpp src/kiko_log_panel.cpp src/kiko_models_panel.cpp src/kiko_model_dialog.cpp)
 
 # The shared C core of the native trays (tray/common): the "Edit models" window uses its presenter (management API
 # calls, polling merge, save plan, token handling) - only the TQt3 window is written here.
@@ -115,9 +115,16 @@ if(TQT_MOC)
         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/kiko_models_panel.h
         COMMENT "Running TQt3 moc on kiko_models_panel.h"
     )
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_model_dialog.cpp
+        COMMAND ${TQT_MOC} ${CMAKE_CURRENT_SOURCE_DIR}/src/kiko_model_dialog.h -o ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_model_dialog.cpp
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/kiko_model_dialog.h
+        COMMENT "Running TQt3 moc on kiko_model_dialog.h"
+    )
     add_library(kiko_applet MODULE
         ${APPLET_SOURCES}
         ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_models_panel.cpp
+        ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_model_dialog.cpp
         ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_applet.cpp
         ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_process.cpp
         ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_log_panel.cpp

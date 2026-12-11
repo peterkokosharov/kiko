@@ -46,14 +46,17 @@ public:
     ~KikoLogPanel() override;
 
     // Public API
-    void refresh();
     void setPageSize(int size);
+
+public slots:
+    void refresh();
 
 private slots:
     void onPrevPage();
     void onNextPage();
     void onPageSizeChanged(int index);
-    void onAutoRefresh();
+    void onAutoRefreshToggled(bool on);
+    void onAutoRefreshTick();
 
 private:
     void setupUI();

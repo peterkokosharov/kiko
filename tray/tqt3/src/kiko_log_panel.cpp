@@ -37,7 +37,7 @@ KikoLogPanel::KikoLogPanel(TQWidget* parent, const TQString& dbPath)
 
     // Auto-refresh timer (disabled by default)
     m_autoRefreshTimer = new TQTimer(this);
-    connect(m_autoRefreshTimer, TQ_SIGNAL(timeout()), this, TQ_SLOT(onAutoRefresh()));
+    connect(m_autoRefreshTimer, TQ_SIGNAL(timeout()), this, TQ_SLOT(onAutoRefreshTick()));
 }
 
 KikoLogPanel::~KikoLogPanel()
@@ -57,10 +57,12 @@ void KikoLogPanel::setupUI()
     m_table->setNumCols(NUM_COLUMNS);
     m_table->setShowGrid(true);
     m_table->setSelectionMode(TQTable::SingleRow);
+    m_table->setReadOnly(true);
     m_table->setColumnMovingEnabled(false);
     m_table->setRowMovingEnabled(false);
-    m_table->setSorting(true);
+    m_table->setSorting(false);
     m_table->verticalHeader()->hide();
+    m_table->setLeftMargin(0);
 
     // Set column headers
     TQStringList headers;
@@ -74,16 +76,17 @@ void KikoLogPanel::setupUI()
     }
 
     // Set column widths
-    m_table->setColumnWidth(COL_TIMESTAMP, 140);
-    m_table->setColumnWidth(COL_MODEL, 120);
+    m_table->setColumnWidth(COL_TIMESTAMP, 150);
+    m_table->setColumnWidth(COL_MODEL, 160);
     m_table->setColumnWidth(COL_ROUTE, 80);
     m_table->setColumnWidth(COL_TOKENS_IN, 70);
     m_table->setColumnWidth(COL_TOKENS_OUT, 70);
-    m_table->setColumnWidth(COL_COST, 80);
-    m_table->setColumnWidth(COL_LATENCY, 80);
-    m_table->setColumnWidth(COL_ATTEMPTS, 60);
-    m_table->setColumnWidth(COL_UPSTREAM, 100);
-    m_table->setColumnWidth(COL_ERROR, 80);
+    m_table->setColumnWidth(COL_COST, 90);
+    m_table->setColumnWidth(COL_LATENCY, 90);
+    m_table->setColumnWidth(COL_ATTEMPTS, 70);
+    m_table->setColumnWidth(COL_UPSTREAM, 160);
+    m_table->setColumnWidth(COL_ERROR, 180);
+    m_table->setColumnStretchable(COL_ERROR, true);
 
     mainLayout->addWidget(m_table, 1);  // Stretch factor 1
 
@@ -121,7 +124,7 @@ void KikoLogPanel::setupUI()
 
     // Auto-refresh checkbox
     m_chkAutoRefresh = new TQCheckBox("Auto-refresh (5s)", this);
-    connect(m_chkAutoRefresh, TQ_SIGNAL(toggled(bool)), this, TQ_SLOT(onAutoRefresh()));
+    connect(m_chkAutoRefresh, TQ_SIGNAL(toggled(bool)), this, TQ_SLOT(onAutoRefreshToggled(bool)));
 
     paginationLayout->addWidget(m_btnPrev);
     paginationLayout->addWidget(m_pageInfoLabel);
@@ -209,13 +212,20 @@ void KikoLogPanel::onPageSizeChanged(int index)
     }
 }
 
-void KikoLogPanel::onAutoRefresh()
+void KikoLogPanel::onAutoRefreshToggled(bool on)
 {
-    if (m_chkAutoRefresh->isChecked()) {
+    if (on) {
         m_autoRefreshTimer->start(5000);  // 5 seconds
         loadPage();
     } else {
         m_autoRefreshTimer->stop();
+    }
+}
+
+void KikoLogPanel::onAutoRefreshTick()
+{
+    if (m_chkAutoRefresh->isChecked()) {
+        loadPage();
     }
 }
 

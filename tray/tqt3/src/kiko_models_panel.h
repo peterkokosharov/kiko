@@ -27,6 +27,7 @@ extern "C" {
 #include <tqstring.h>
 #include <tqguardedptr.h>
 #include <vector>
+#include "kt_model_form.h" 
 
 class TQGrid;
 class TQLabel;
@@ -56,6 +57,8 @@ private:
     bool m_sync;
 };
 
+class KikoModelDialog;
+
 class TDE_EXPORT KikoModelsPanel : public TQWidget
 {
     TQ_OBJECT
@@ -72,6 +75,7 @@ public:
     void postToUi(kt_ui_fn fn, void* arg);                 // ANY thread
     void bindEvents(const kt_events* e) { m_events = e; }
     void roleToggled(int row, int cls, bool on);           // from KikoRolesPopup
+    void modelDone(const kt_model_result* r);              // UI thread
 
 protected:
     void customEvent(TQCustomEvent* e);                    // posted functions run here
@@ -86,11 +90,15 @@ private slots:
     void onSave();
     void onCancel();
     void onRefresh();
+    void onNewModel();
+    void onEditModel();
+    void onDeleteModel();
+    void onSelectRow(int row);
 
 private:
     struct RowW {
         TQCheckBox* enabled;
-        TQLabel* name;
+        TQPushButton* name;
         TQPushButton* roles;
         TQLabel* status;
         TQLabel* lastcheck;
@@ -102,6 +110,7 @@ private:
 
     void buildGrid(int nrows);
     void startPresenter();
+    void updateSelectionUi();
 
     int m_port;
     TQString m_token;
@@ -115,10 +124,14 @@ private:
     TQPushButton* m_cancel;
     TQPushButton* m_refresh;
     TQPushButton* m_pingall;
+    TQPushButton* m_newModel;
+    TQPushButton* m_editModel;
+    TQPushButton* m_deleteModel;
     TQSignalMapper* m_enabledMap;
     TQSignalMapper* m_rolesMap;
     TQSignalMapper* m_pingMap;
     TQSignalMapper* m_keyMap;
+    TQSignalMapper* m_selectMap;
     std::vector<RowW> m_rows;
     TQString m_sig;
     int m_sync;
@@ -127,7 +140,12 @@ private:
     std::vector<TQString> m_classes;
     std::vector<std::vector<char> > m_has;     // [row][class]
     std::vector<int> m_primary;                // [row]
+    std::vector<kt_model_form> m_forms;
+    std::vector<kt_mf_backend> m_backends;
+    std::vector<char*> m_classC;
+    int m_selectedRow;
     TQGuardedPtr<KikoRolesPopup> m_popup;
+    TQGuardedPtr<KikoModelDialog> m_modelDlg;
 };
 
 #endif

@@ -213,6 +213,8 @@ static void showTextDialog(const TQString& title, const TQString& text, TQWidget
     TQVBoxLayout* lay = new TQVBoxLayout(dlg, 8);
     TQTextEdit* te = new TQTextEdit(dlg);
     te->setReadOnly(true);
+    te->setTextFormat(TQt::PlainText);
+    te->setWrapPolicy(TQTextEdit::AtWordOrDocumentBoundary);
     te->setText(text);
     lay->addWidget(te);
     TQPushButton* btn = new TQPushButton(i18n("Close"), dlg);

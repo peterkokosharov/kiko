@@ -22,6 +22,11 @@ find_path(TDE_KAPP_H "kapp.h" PATHS ${TDE_INCLUDE_DIRS} /usr/include NO_DEFAULT_
 find_library(TDE_TDECORE_LIB tdecore PATHS ${TDE_LIB_DIRS} NO_DEFAULT_PATH)
 find_library(TDE_TDEUI_LIB tdeui PATHS ${TDE_LIB_DIRS} NO_DEFAULT_PATH)
 
+find_library(SQLITE3_LIB sqlite3 PATHS /usr/lib/x86_64-linux-gnu /usr/lib /usr/local/lib)
+if(NOT SQLITE3_LIB)
+    message(FATAL_ERROR "libsqlite3 not found")
+endif()
+
 if(NOT TQT_QT_H OR NOT TQT_LIBRARY)
     message(FATAL_ERROR "TQt development headers/libs not found. Install: libtqt3-mt-dev")
 endif()
@@ -172,7 +177,9 @@ target_link_libraries(test_models_panel
 add_executable(test_models_panel_app
     test_models_panel_app.cpp
     ../src/kiko_models_panel.cpp
+    ../src/kiko_model_dialog.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_models_panel.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_model_dialog.cpp
 )
 
 target_include_directories(test_models_panel_app PRIVATE
@@ -192,6 +199,62 @@ target_link_libraries(test_models_panel_app
     ${TDE_TDECORE_LIB}
     ${TDE_TDEUI_LIB}
     ${GLIB2_LIBRARIES}
+    Threads::Threads
+    m
+)
+
+# Panels manual test app (tabbed)
+if(TQT_MOC)
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/test_panels_app.moc
+        COMMAND ${TQT_MOC} ${CMAKE_CURRENT_SOURCE_DIR}/test_panels_app.cpp -o ${CMAKE_CURRENT_BINARY_DIR}/test_panels_app.moc
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/test_panels_app.cpp
+        COMMENT "Running TQt3 moc on test_panels_app.cpp"
+    )
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_log_panel.cpp
+        COMMAND ${TQT_MOC} ${CMAKE_CURRENT_SOURCE_DIR}/../src/kiko_log_panel.h -o ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_log_panel.cpp
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../src/kiko_log_panel.h
+        COMMENT "Running TQt3 moc on kiko_log_panel.h (tests)"
+    )
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_model_dialog.cpp
+        COMMAND ${TQT_MOC} ${CMAKE_CURRENT_SOURCE_DIR}/../src/kiko_model_dialog.h -o ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_model_dialog.cpp
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../src/kiko_model_dialog.h
+        COMMENT "Running TQt3 moc on kiko_model_dialog.h (tests)"
+    )
+endif()
+
+add_executable(test_panels_app
+    test_panels_app.cpp
+    ../src/kiko_models_panel.cpp
+    ../src/kiko_model_dialog.cpp
+    ../src/kiko_log_panel.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_models_panel.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_model_dialog.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_log_panel.cpp
+)
+set_source_files_properties(test_panels_app.cpp PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/test_panels_app.moc)
+
+target_include_directories(test_panels_app PRIVATE
+    ${TQT_COMPAT_INCLUDE_DIRS}
+    ${TQT_INCLUDE_DIRS}
+    ${TDE_INCLUDE_DIRS}
+    ${GLIB2_INCLUDE_DIRS}
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src
+    ${CMAKE_CURRENT_BINARY_DIR}
+    ${KT_COMMON}
+    ${KT_CJSON}
+)
+
+target_link_libraries(test_panels_app
+    kt_core_test
+    ${TQT_LIBRARY}
+    ${TDE_TDECORE_LIB}
+    ${TDE_TDEUI_LIB}
+    ${GLIB2_LIBRARIES}
+    ${SQLITE3_LIB}
     Threads::Threads
     m
 )
