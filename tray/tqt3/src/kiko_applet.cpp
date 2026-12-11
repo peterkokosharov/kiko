@@ -420,13 +420,13 @@ void KikoApplet::onSettings() {
     TQString token = readApiToken();
     TQString text;
     text += "kiko address: http://127.0.0.1:" + TQString::number(m_port) + "\n";
-    text += "Service: " + m_process->serviceName() + "\n";
-    text += "Config path: " + m_configPath + "\n";
+    text += "Poll interval: 5000 ms\n";
+    text += "Start command: systemctl --user start " + m_process->serviceName() + "\n";
     text += "API token: ";
-    text += token.isEmpty() ? "not set" : "set (env KIKO_API_TOKEN or ~/.kiko/api-token)";
+    text += token.isEmpty() ? "not set" : "env KIKO_API_TOKEN or ~/.kiko/api-token";
     text += " (the token itself is never shown)\n";
-    text += "\nSettings are read at start-up from the environment/config.\n";
-    text += "Editing here is not available yet.\n";
+    text += "\nSettings are read at start-up from the environment (KIKO_PORT, KIKO_API_TOKEN,\n";
+    text += "KIKO_TRAY_COMMAND on Windows).  Editing here is not available yet.\n";
     showTextDialog(i18n("kiko - Settings"), text, this);
 }
 
