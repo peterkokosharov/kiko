@@ -30,10 +30,12 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
+#include <stdio.h>
 
 extern "C" {
 #include "kt_http.h"
 #include "kt_json.h"
+#include "kt_mask.h"
 #include "cJSON.h"
 }
 
@@ -303,15 +305,129 @@ void KikoApplet::onClasses() {
 }
 
 void KikoApplet::onKeys() {
-    showTextDialog(i18n("kiko Keys"), fetchApiText(m_port, "/kiko/v1/keys"), this);
+    int status = 0;
+    TQString body = fetchApiBody(m_port, "/kiko/v1/keys", &status);
+    cJSON *root = cJSON_Parse(body.utf8());
+    cJSON *arr = 0;
+    if (root) arr = cJSON_IsArray(root) ? root : cJSON_GetObjectItem(root, "keys");
+    if (arr && cJSON_IsArray(arr)) {
+        int n = cJSON_GetArraySize(arr);
+        TQDialog* dlg = new TQDialog(this, "kiko_keys", false);
+        dlg->setCaption(i18n("kiko - Keys"));
+        TQVBoxLayout* lay = new TQVBoxLayout(dlg, 8);
+        TQLabel* summary = new TQLabel("Key values are never fetched or shown; only whether each key exists.", dlg);
+        summary->setTextFormat(TQt::PlainText);
+        lay->addWidget(summary);
+        TQTable* table = new TQTable(n, 2, dlg);
+        table->horizontalHeader()->setLabel(0, "Key");
+        table->horizontalHeader()->setLabel(1, "Status");
+        table->setColumnReadOnly(0, true);
+        table->setColumnReadOnly(1, true);
+        table->setSelectionMode(TQTable::NoSelection);
+        for (int i = 0; i < n; i++) {
+            cJSON *it = cJSON_GetArrayItem(arr, i);
+            cJSON *name = cJSON_GetObjectItem(it, "name");
+            cJSON *present = cJSON_GetObjectItem(it, "present");
+            char label[96];
+            kt_mask_key_label(label, sizeof label, (name && cJSON_IsString(name)) ? name->valuestring : "");
+            table->setText(i, 0, label);
+            table->setText(i, 1, kt_mask_status_word(present && cJSON_IsTrue(present)) ? kt_mask_status_word(1) : kt_mask_status_word(0));
+        }
+        table->setColumnWidth(0, 260);
+        table->setColumnWidth(1, 120);
+        lay->addWidget(table);
+        TQPushButton* btn = new TQPushButton(i18n("Close"), dlg);
+        dlg->connect(btn, TQ_SIGNAL(clicked()), dlg, TQ_SLOT(accept()));
+        lay->addWidget(btn);
+        dlg->resize(460, 520);
+        dlg->show();
+        cJSON_Delete(root);
+        return;
+    }
+    if (root) cJSON_Delete(root);
+    showTextDialog(i18n("kiko - Keys"), (status ? (TQString("HTTP ") + TQString::number(status) + "\n\n" + body) : body), this);
 }
 
 void KikoApplet::onCosts() {
-    showTextDialog(i18n("kiko Costs"), fetchApiText(m_port, "/kiko/v1/costs"), this);
+    int status = 0;
+    TQString body = fetchApiBody(m_port, "/kiko/v1/costs?days=30", &status);
+    cJSON *root = cJSON_Parse(body.utf8());
+    if (root && cJSON_IsObject(root)) {
+        cJSON *arr = cJSON_GetObjectItem(root, "per_model");
+        int n = (arr && cJSON_IsArray(arr)) ? cJSON_GetArraySize(arr) : 0;
+        TQDialog* dlg = new TQDialog(this, "kiko_costs", false);
+        dlg->setCaption(i18n("kiko - Costs"));
+        TQVBoxLayout* lay = new TQVBoxLayout(dlg, 8);
+        char summary[256];
+        cJSON *cap = cJSON_GetObjectItem(root, "cap_usd");
+        char capbuf[64];
+        if (cap && cJSON_IsNumber(cap)) snprintf(capbuf, sizeof capbuf, ", monthly cap $%.2f", cap->valuedouble);
+        else snprintf(capbuf, sizeof capbuf, ", no cap set");
+        cJSON *today = cJSON_GetObjectItem(root, "today_usd");
+        cJSON *days = cJSON_GetObjectItem(root, "days");
+        cJSON *period = cJSON_GetObjectItem(root, "period_usd");
+        snprintf(summary, sizeof summary, "Today $%.4f; last %.0f days $%.4f%s",
+                 (today && cJSON_IsNumber(today)) ? today->valuedouble : 0.0,
+                 (days && cJSON_IsNumber(days)) ? days->valuedouble : 30.0,
+                 (period && cJSON_IsNumber(period)) ? period->valuedouble : 0.0,
+                 capbuf);
+        TQLabel* sumLabel = new TQLabel(summary, dlg);
+        sumLabel->setTextFormat(TQt::PlainText);
+        lay->addWidget(sumLabel);
+        TQTable* table = new TQTable(n, 4, dlg);
+        table->horizontalHeader()->setLabel(0, "Model");
+        table->horizontalHeader()->setLabel(1, "USD");
+        table->horizontalHeader()->setLabel(2, "Tokens in");
+        table->horizontalHeader()->setLabel(3, "Tokens out");
+        table->setColumnReadOnly(0, true);
+        table->setColumnReadOnly(1, true);
+        table->setColumnReadOnly(2, true);
+        table->setColumnReadOnly(3, true);
+        table->setSelectionMode(TQTable::NoSelection);
+        for (int i = 0; i < n; i++) {
+            cJSON *it = cJSON_GetArrayItem(arr, i);
+            cJSON *model = cJSON_GetObjectItem(it, "model");
+            cJSON *usd = cJSON_GetObjectItem(it, "usd");
+            cJSON *tin = cJSON_GetObjectItem(it, "tokens_in");
+            cJSON *tout = cJSON_GetObjectItem(it, "tokens_out");
+            char usdBuf[32], tinBuf[32], toutBuf[32];
+            snprintf(usdBuf, sizeof usdBuf, "%.4f", (usd && cJSON_IsNumber(usd)) ? usd->valuedouble : 0.0);
+            snprintf(tinBuf, sizeof tinBuf, "%.0f", (tin && cJSON_IsNumber(tin)) ? tin->valuedouble : 0.0);
+            snprintf(toutBuf, sizeof toutBuf, "%.0f", (tout && cJSON_IsNumber(tout)) ? tout->valuedouble : 0.0);
+            table->setText(i, 0, (model && cJSON_IsString(model)) ? model->valuestring : "?");
+            table->setText(i, 1, usdBuf);
+            table->setText(i, 2, tinBuf);
+            table->setText(i, 3, toutBuf);
+        }
+        table->setColumnWidth(0, 260);
+        table->setColumnWidth(1, 90);
+        table->setColumnWidth(2, 100);
+        table->setColumnWidth(3, 100);
+        lay->addWidget(table);
+        TQPushButton* btn = new TQPushButton(i18n("Close"), dlg);
+        dlg->connect(btn, TQ_SIGNAL(clicked()), dlg, TQ_SLOT(accept()));
+        lay->addWidget(btn);
+        dlg->resize(700, 520);
+        dlg->show();
+        cJSON_Delete(root);
+        return;
+    }
+    if (root) cJSON_Delete(root);
+    showTextDialog(i18n("kiko - Costs"), (status ? (TQString("HTTP ") + TQString::number(status) + "\n\n" + body) : body), this);
 }
 
 void KikoApplet::onSettings() {
-    showTextDialog(i18n("kiko Settings"), fetchApiText(m_port, "/kiko/v1/settings"), this);
+    TQString token = readApiToken();
+    TQString text;
+    text += "kiko address: http://127.0.0.1:" + TQString::number(m_port) + "\n";
+    text += "Service: " + m_process->serviceName() + "\n";
+    text += "Config path: " + m_configPath + "\n";
+    text += "API token: ";
+    text += token.isEmpty() ? "not set" : "set (env KIKO_API_TOKEN or ~/.kiko/api-token)";
+    text += " (the token itself is never shown)\n";
+    text += "\nSettings are read at start-up from the environment/config.\n";
+    text += "Editing here is not available yet.\n";
+    showTextDialog(i18n("kiko - Settings"), text, this);
 }
 
 void KikoApplet::onExchange() {
