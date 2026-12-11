@@ -168,6 +168,34 @@ target_link_libraries(test_models_panel
     m
 )
 
+# Models panel manual test app
+add_executable(test_models_panel_app
+    test_models_panel_app.cpp
+    ../src/kiko_models_panel.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_models_panel.cpp
+)
+
+target_include_directories(test_models_panel_app PRIVATE
+    ${TQT_COMPAT_INCLUDE_DIRS}
+    ${TQT_INCLUDE_DIRS}
+    ${TDE_INCLUDE_DIRS}
+    ${GLIB2_INCLUDE_DIRS}
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src
+    ${KT_COMMON}
+    ${KT_CJSON}
+)
+
+target_link_libraries(test_models_panel_app
+    kt_core_test
+    ${TQT_LIBRARY}
+    ${TDE_TDECORE_LIB}
+    ${TDE_TDEUI_LIB}
+    ${GLIB2_LIBRARIES}
+    Threads::Threads
+    m
+)
+
 # Test target
 add_custom_target(check
     COMMAND ./run_tests
