@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqbig5codec.h
+#include <ntqbig5codec.h>

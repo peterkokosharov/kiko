@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqrect.h
+#include <ntqrect.h>

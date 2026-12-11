@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqerrormessage.h
+#include <ntqerrormessage.h>

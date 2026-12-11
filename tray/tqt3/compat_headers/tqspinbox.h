@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqspinbox.h
+#include <ntqspinbox.h>

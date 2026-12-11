@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqmultilinedit.h
+#include <ntqmultilinedit.h>

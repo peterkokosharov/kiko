@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqwindefs.h
+#include <ntqwindefs.h>

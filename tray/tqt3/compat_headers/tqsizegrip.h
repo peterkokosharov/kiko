@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsizegrip.h
+#include <ntqsizegrip.h>

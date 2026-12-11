@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqprocess.h
+#include <ntqprocess.h>

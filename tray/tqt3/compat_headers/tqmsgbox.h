@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqmsgbox.h
+#include <ntqmsgbox.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsignalmapper.h
+#include <ntqsignalmapper.h>

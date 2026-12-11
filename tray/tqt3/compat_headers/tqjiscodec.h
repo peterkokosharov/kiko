@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqjiscodec.h
+#include <ntqjiscodec.h>

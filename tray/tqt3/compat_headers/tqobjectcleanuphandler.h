@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqobjectcleanuphandler.h
+#include <ntqobjectcleanuphandler.h>

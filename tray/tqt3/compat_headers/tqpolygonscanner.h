@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqpolygonscanner.h
+#include <ntqpolygonscanner.h>

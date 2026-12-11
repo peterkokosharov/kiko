@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsplitter.h
+#include <ntqsplitter.h>

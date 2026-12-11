@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqhttp.h
+#include <ntqhttp.h>

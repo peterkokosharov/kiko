@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqstatusbar.h
+#include <ntqstatusbar.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqmotifplusstyle.h
+#include <ntqmotifplusstyle.h>

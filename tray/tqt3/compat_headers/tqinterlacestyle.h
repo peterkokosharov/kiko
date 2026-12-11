@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqinterlacestyle.h
+#include <ntqinterlacestyle.h>

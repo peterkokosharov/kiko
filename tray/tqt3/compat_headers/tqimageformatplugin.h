@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqimageformatplugin.h
+#include <ntqimageformatplugin.h>

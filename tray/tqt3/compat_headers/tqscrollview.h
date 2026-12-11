@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqscrollview.h
+#include <ntqscrollview.h>

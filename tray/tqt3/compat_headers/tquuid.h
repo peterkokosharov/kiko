@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntquuid.h
+#include <ntquuid.h>

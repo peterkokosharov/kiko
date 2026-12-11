@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqobjectdefs.h
+#include <ntqobjectdefs.h>

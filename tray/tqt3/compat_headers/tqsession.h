@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsession.h
+#include <ntqsession.h>

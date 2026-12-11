@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqdropsite.h
+#include <ntqdropsite.h>

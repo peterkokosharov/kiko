@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsyntaxhighlighter.h
+#include <ntqsyntaxhighlighter.h>

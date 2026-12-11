@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqgbkcodec.h
+#include <ntqgbkcodec.h>

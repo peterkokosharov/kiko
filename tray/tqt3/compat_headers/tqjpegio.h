@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqjpegio.h
+#include <ntqjpegio.h>

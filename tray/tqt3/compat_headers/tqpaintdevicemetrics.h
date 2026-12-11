@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqpaintdevicemetrics.h
+#include <ntqpaintdevicemetrics.h>

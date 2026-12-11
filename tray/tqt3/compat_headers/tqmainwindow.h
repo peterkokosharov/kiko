@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqmainwindow.h
+#include <ntqmainwindow.h>

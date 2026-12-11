@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqmap.h
+#include <ntqmap.h>

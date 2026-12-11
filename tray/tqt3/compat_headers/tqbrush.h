@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqbrush.h
+#include <ntqbrush.h>

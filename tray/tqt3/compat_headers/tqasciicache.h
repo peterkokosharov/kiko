@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqasciicache.h
+#include <ntqasciicache.h>

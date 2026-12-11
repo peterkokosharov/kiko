@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqlabel.h
+#include <ntqlabel.h>

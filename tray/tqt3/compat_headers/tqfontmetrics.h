@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqfontmetrics.h
+#include <ntqfontmetrics.h>

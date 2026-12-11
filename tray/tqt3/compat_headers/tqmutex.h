@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqmutex.h
+#include <ntqmutex.h>

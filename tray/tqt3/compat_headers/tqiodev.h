@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqiodev.h
+#include <ntqiodev.h>

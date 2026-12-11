@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqpushbutton.h
+#include <ntqpushbutton.h>

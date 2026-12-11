@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqwmatrix.h
+#include <ntqwmatrix.h>

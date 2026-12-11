@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqglcolormap.h
+#include <ntqglcolormap.h>

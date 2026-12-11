@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqvalidator.h
+#include <ntqvalidator.h>

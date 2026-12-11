@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqwizard.h
+#include <ntqwizard.h>

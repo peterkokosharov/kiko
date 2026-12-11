@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqtextview.h
+#include <ntqtextview.h>

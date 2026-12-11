@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqdrawutil.h
+#include <ntqdrawutil.h>

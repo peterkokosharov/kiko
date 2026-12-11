@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqgridview.h
+#include <ntqgridview.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqlocalfs.h
+#include <ntqlocalfs.h>

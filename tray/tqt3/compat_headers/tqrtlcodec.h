@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqrtlcodec.h
+#include <ntqrtlcodec.h>

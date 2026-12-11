@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsqlrecord.h
+#include <ntqsqlrecord.h>

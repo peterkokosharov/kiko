@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqarray.h
+#include <ntqarray.h>

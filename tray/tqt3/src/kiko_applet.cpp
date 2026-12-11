@@ -21,8 +21,18 @@
 #include <tdeapplication.h>
 #include <kdebug.h>
 #include <tqfile.h>
+#include <tqdialog.h>
+#include <tqtextedit.h>
+#include <tqvbox.h>
+#include <tqpushbutton.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <string.h>
+
+extern "C" {
+#include "kt_http.h"
+#include "kt_json.h"
+}
 
 extern "C" {
     KPanelApplet* init(TQWidget* parent, const TQValueList<TQVariant>& args) {
@@ -150,9 +160,16 @@ void KikoApplet::createMenu() {
     m_menu->insertItem(i18n("Restart"), this, TQ_SLOT(onRestart()));
     m_menu->insertItem(i18n("Kill"), this, TQ_SLOT(onKill()));
     m_menu->insertSeparator();
+    m_menu->insertItem(i18n("Status"), this, TQ_SLOT(onStatus()));
     m_menu->insertItem(i18n("Show Logs"), this, TQ_SLOT(onShowLogs()));
     m_menu->insertItem(i18n("Edit models..."), this, TQ_SLOT(onEditModels()));
+    m_menu->insertItem(i18n("Model classes"), this, TQ_SLOT(onClasses()));
+    m_menu->insertItem(i18n("Keys"), this, TQ_SLOT(onKeys()));
+    m_menu->insertItem(i18n("Costs"), this, TQ_SLOT(onCosts()));
+    m_menu->insertItem(i18n("Settings"), this, TQ_SLOT(onSettings()));
+    m_menu->insertItem(i18n("Export / Import / Doctor"), this, TQ_SLOT(onExchange()));
     m_menu->insertSeparator();
+    m_menu->insertItem(i18n("About"), this, TQ_SLOT(onAbout()));
     m_menu->insertItem(i18n("Configure..."), this, TQ_SLOT(configure()));
     // No "Quit" - applets shouldn't kill the panel
 }
@@ -183,6 +200,82 @@ static TQString readApiToken() {
     TQString line;
     f.readLine(line, 256);
     return line.stripWhiteSpace();
+}
+
+static void showTextDialog(const TQString& title, const TQString& text, TQWidget* parent) {
+    TQDialog* dlg = new TQDialog(parent, "kiko_info", false);
+    dlg->setCaption(title);
+    TQVBoxLayout* lay = new TQVBoxLayout(dlg, 8);
+    TQTextEdit* te = new TQTextEdit(dlg);
+    te->setReadOnly(true);
+    te->setText(text);
+    lay->addWidget(te);
+    TQPushButton* btn = new TQPushButton(i18n("Close"), dlg);
+    dlg->connect(btn, TQ_SIGNAL(clicked()), dlg, TQ_SLOT(accept()));
+    lay->addWidget(btn);
+    dlg->resize(700, 500);
+    dlg->show();
+}
+
+static TQString fetchApiText(int port, const char* path) {
+    kt_http_resp resp;
+    memset(&resp, 0, sizeof(resp));
+    TQString token = readApiToken();
+    char bearerBuf[512];
+    const char* bearer = 0;
+    if (!token.isEmpty()) {
+        strncpy(bearerBuf, (const char*)token.utf8(), sizeof(bearerBuf) - 1);
+        bearerBuf[sizeof(bearerBuf) - 1] = 0;
+        bearer = bearerBuf;
+    }
+    int rc = kt_http_request("GET", port, path, bearer, 0, 5000, &resp);
+    TQString out;
+    if (rc != KT_HTTP_OK) {
+        out = TQString("Request failed (rc=") + TQString::number(rc) + "). Is kiko running on port " + TQString::number(port) + "?";
+    } else {
+        out = TQString("HTTP ") + TQString::number(resp.status) + "\n\n";
+        out += TQString::fromUtf8(resp.body ? resp.body : "");
+    }
+    kt_http_resp_free(&resp);
+    return out;
+}
+
+void KikoApplet::onStatus() {
+    showTextDialog(i18n("kiko Status"), fetchApiText(m_port, "/kiko/v1/status"), this);
+}
+
+void KikoApplet::onClasses() {
+    showTextDialog(i18n("kiko Model Classes"), fetchApiText(m_port, "/kiko/v1/classes"), this);
+}
+
+void KikoApplet::onKeys() {
+    showTextDialog(i18n("kiko Keys"), fetchApiText(m_port, "/kiko/v1/keys"), this);
+}
+
+void KikoApplet::onCosts() {
+    showTextDialog(i18n("kiko Costs"), fetchApiText(m_port, "/kiko/v1/costs"), this);
+}
+
+void KikoApplet::onSettings() {
+    showTextDialog(i18n("kiko Settings"), fetchApiText(m_port, "/kiko/v1/settings"), this);
+}
+
+void KikoApplet::onExchange() {
+    showTextDialog(i18n("kiko Export / Import / Doctor"),
+        TQString("Export/Import/Doctor UI is not yet ported to TQt3.\n\n")
+        + "You can use the GTK tray or the web UI for this feature.\n\n"
+        + "Endpoints:\n  GET  /kiko/v1/export?fmt=yaml\n  POST /kiko/v1/import?fmt=yaml\n  POST /kiko/v1/doctor",
+        this);
+}
+
+void KikoApplet::onAbout() {
+    showTextDialog(i18n("About kiko"),
+        TQString("kiko TDE tray applet\n\n")
+        + "Gateway port: " + TQString::number(m_port) + "\n"
+        + "Config: " + m_configPath + "\n\n"
+        + "kiko is a local AI gateway/proxy.\n"
+        + "https://github.com/peterkokosharov/kiko",
+        this);
 }
 
 void KikoApplet::onEditModels() {

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqlcdnum.h
+#include <ntqlcdnum.h>

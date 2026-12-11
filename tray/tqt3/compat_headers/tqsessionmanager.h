@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsessionmanager.h
+#include <ntqsessionmanager.h>

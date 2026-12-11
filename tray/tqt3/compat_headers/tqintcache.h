@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqintcache.h
+#include <ntqintcache.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqgroupbox.h
+#include <ntqgroupbox.h>

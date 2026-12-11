@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqmime.h
+#include <ntqmime.h>

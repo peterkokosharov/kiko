@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqtsciicodec.h
+#include <ntqtsciicodec.h>

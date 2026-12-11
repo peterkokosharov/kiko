@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqpushbt.h
+#include <ntqpushbt.h>

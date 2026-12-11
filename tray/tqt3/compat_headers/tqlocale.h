@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqlocale.h
+#include <ntqlocale.h>

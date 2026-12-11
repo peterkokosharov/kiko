@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqdeepcopy.h
+#include <ntqdeepcopy.h>

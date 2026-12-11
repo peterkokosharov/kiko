@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqconnection.h
+#include <ntqconnection.h>

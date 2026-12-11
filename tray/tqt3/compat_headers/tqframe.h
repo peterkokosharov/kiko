@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqframe.h
+#include <ntqframe.h>

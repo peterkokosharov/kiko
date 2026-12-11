@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqcombobox.h
+#include <ntqcombobox.h>

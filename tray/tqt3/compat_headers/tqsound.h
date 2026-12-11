@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsound.h
+#include <ntqsound.h>

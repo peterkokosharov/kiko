@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsemaphore.h
+#include <ntqsemaphore.h>

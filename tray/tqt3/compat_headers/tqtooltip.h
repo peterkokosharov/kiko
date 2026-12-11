@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqtooltip.h
+#include <ntqtooltip.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqevent.h
+#include <ntqevent.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqcache.h
+#include <ntqcache.h>

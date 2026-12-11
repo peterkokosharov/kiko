@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqwaitcondition.h
+#include <ntqwaitcondition.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqthread.h
+#include <ntqthread.h>

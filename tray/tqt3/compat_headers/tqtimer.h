@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqtimer.h
+#include <ntqtimer.h>

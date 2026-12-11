@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqmlined.h
+#include <ntqmlined.h>

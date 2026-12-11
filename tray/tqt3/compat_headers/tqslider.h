@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqslider.h
+#include <ntqslider.h>

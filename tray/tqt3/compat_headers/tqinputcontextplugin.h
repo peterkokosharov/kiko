@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqinputcontextplugin.h
+#include <ntqinputcontextplugin.h>

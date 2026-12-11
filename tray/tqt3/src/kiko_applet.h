@@ -44,6 +44,13 @@ private slots:
     void onKill();
     void onShowLogs();
     void onEditModels();
+    void onStatus();
+    void onClasses();
+    void onKeys();
+    void onCosts();
+    void onSettings();
+    void onExchange();
+    void onAbout();
     void configure();  // Must be slot for menu connection
     void onProcessStateChanged(int state);
     void onProcessOutput(const TQString& line);

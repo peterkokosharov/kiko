@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqworkspace.h
+#include <ntqworkspace.h>

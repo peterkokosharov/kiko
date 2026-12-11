@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqasyncimageio.h
+#include <ntqasyncimageio.h>

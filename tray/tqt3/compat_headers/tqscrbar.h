@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqscrbar.h
+#include <ntqscrbar.h>

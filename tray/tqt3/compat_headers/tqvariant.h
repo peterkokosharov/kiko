@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqvariant.h
+#include <ntqvariant.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqcheckbox.h
+#include <ntqcheckbox.h>

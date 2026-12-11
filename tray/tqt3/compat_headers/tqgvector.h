@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqgvector.h
+#include <ntqgvector.h>

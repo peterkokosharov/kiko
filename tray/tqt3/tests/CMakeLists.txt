@@ -116,6 +116,58 @@ if(TQT_MOC)
     # test_runner.h doesn't have Q_OBJECT, so no MOC needed
 endif()
 
+# Models panel smoke test (requires common core + TQt)
+set(KT_COMMON "${CMAKE_CURRENT_SOURCE_DIR}/../../common")
+set(KT_CJSON  "${KT_COMMON}/third_party/cjson")
+find_package(Threads REQUIRED)
+add_library(kt_core_test STATIC
+    ${KT_COMMON}/kt_util.c ${KT_COMMON}/kt_json.c ${KT_COMMON}/kt_http.c ${KT_COMMON}/kt_mask.c
+    ${KT_COMMON}/kt_thread.c ${KT_COMMON}/kt_dialog.c ${KT_COMMON}/kt_ini.c ${KT_COMMON}/kt_icon.c
+    ${KT_COMMON}/kt_edit.c ${KT_COMMON}/kt_presenter.c
+    ${KT_COMMON}/kt_model_ops.c ${KT_COMMON}/kt_model_form.c ${KT_COMMON}/kt_exchange.c
+    ${KT_CJSON}/cJSON.c)
+set_target_properties(kt_core_test PROPERTIES POSITION_INDEPENDENT_CODE ON C_STANDARD 11 C_EXTENSIONS ON)
+target_include_directories(kt_core_test PUBLIC ${KT_COMMON} ${KT_CJSON})
+target_compile_definitions(kt_core_test PUBLIC KT_VERSION="tqt3-test")
+target_link_libraries(kt_core_test PUBLIC Threads::Threads m)
+
+if(TQT_MOC)
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_models_panel.cpp
+        COMMAND ${TQT_MOC} ${CMAKE_CURRENT_SOURCE_DIR}/../src/kiko_models_panel.h -o ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_models_panel.cpp
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../src/kiko_models_panel.h
+        COMMENT "Running TQt3 moc on kiko_models_panel.h (tests)"
+    )
+endif()
+
+add_executable(test_models_panel
+    test_models_panel.cpp
+    ../src/kiko_models_panel.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/moc_kiko_models_panel.cpp
+    test_runner.cpp
+)
+
+target_include_directories(test_models_panel PRIVATE
+    ${TQT_COMPAT_INCLUDE_DIRS}
+    ${TQT_INCLUDE_DIRS}
+    ${TDE_INCLUDE_DIRS}
+    ${GLIB2_INCLUDE_DIRS}
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src
+    ${KT_COMMON}
+    ${KT_CJSON}
+)
+
+target_link_libraries(test_models_panel
+    kt_core_test
+    ${TQT_LIBRARY}
+    ${TDE_TDECORE_LIB}
+    ${TDE_TDEUI_LIB}
+    ${GLIB2_LIBRARIES}
+    Threads::Threads
+    m
+)
+
 # Test target
 add_custom_target(check
     COMMAND ./run_tests

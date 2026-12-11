@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsqlpropertymap.h
+#include <ntqsqlpropertymap.h>

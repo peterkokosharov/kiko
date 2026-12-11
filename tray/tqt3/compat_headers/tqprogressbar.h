@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqprogressbar.h
+#include <ntqprogressbar.h>

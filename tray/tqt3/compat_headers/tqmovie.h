@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqmovie.h
+#include <ntqmovie.h>

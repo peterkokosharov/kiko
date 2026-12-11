@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqptrdict.h
+#include <ntqptrdict.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqpsprn.h
+#include <ntqpsprn.h>

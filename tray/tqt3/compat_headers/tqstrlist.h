@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqstrlist.h
+#include <ntqstrlist.h>

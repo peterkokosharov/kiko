@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqdragobject.h
+#include <ntqdragobject.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqprintdialog.h
+#include <ntqprintdialog.h>

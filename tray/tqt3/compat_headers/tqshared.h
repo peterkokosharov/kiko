@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqshared.h
+#include <ntqshared.h>

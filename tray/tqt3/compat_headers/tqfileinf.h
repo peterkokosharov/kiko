@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqfileinf.h
+#include <ntqfileinf.h>

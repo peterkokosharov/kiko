@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqmenudta.h
+#include <ntqmenudta.h>

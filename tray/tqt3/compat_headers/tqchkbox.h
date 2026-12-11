@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqchkbox.h
+#include <ntqchkbox.h>

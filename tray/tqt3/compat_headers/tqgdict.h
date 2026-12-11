@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqgdict.h
+#include <ntqgdict.h>

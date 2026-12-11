@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqcompactstyle.h
+#include <ntqcompactstyle.h>

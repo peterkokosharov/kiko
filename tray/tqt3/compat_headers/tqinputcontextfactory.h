@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqinputcontextfactory.h
+#include <ntqinputcontextfactory.h>

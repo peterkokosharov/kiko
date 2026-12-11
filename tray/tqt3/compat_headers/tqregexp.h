@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqregexp.h
+#include <ntqregexp.h>

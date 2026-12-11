@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqfiledlg.h
+#include <ntqfiledlg.h>

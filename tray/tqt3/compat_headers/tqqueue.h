@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqqueue.h
+#include <ntqqueue.h>

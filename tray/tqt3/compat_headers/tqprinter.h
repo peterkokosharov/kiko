@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqprinter.h
+#include <ntqprinter.h>

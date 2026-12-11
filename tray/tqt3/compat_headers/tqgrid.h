@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqgrid.h
+#include <ntqgrid.h>

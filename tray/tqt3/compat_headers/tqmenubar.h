@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqmenubar.h
+#include <ntqmenubar.h>

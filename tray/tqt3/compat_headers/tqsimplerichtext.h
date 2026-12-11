@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsimplerichtext.h
+#include <ntqsimplerichtext.h>

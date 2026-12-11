@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqdial.h
+#include <ntqdial.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsizepolicy.h
+#include <ntqsizepolicy.h>

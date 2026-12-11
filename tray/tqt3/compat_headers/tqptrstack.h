@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqptrstack.h
+#include <ntqptrstack.h>

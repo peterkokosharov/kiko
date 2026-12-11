@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqurlinfo.h
+#include <ntqurlinfo.h>

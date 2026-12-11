@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqlistbox.h
+#include <ntqlistbox.h>

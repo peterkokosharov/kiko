@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqjpunicode.h
+#include <ntqjpunicode.h>

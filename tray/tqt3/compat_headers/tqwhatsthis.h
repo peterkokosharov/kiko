@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqwhatsthis.h
+#include <ntqwhatsthis.h>

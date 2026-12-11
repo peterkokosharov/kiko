@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqwidgetplugin.h
+#include <ntqwidgetplugin.h>

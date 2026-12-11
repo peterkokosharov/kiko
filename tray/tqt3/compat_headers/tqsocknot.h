@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsocknot.h
+#include <ntqsocknot.h>

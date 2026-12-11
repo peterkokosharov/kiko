@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqplatinumstyle.h
+#include <ntqplatinumstyle.h>

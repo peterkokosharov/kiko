@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsqlindex.h
+#include <ntqsqlindex.h>

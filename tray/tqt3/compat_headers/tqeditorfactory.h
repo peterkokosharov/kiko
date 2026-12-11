@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqeditorfactory.h
+#include <ntqeditorfactory.h>

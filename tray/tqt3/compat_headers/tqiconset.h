@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqiconset.h
+#include <ntqiconset.h>

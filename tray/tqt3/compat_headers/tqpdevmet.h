@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqpdevmet.h
+#include <ntqpdevmet.h>

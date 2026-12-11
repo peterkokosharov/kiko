@@ -18,6 +18,8 @@
 #include <tqsignalmapper.h>
 #include <tqheader.h>
 #include <tqfont.h>
+#include <tqmessagebox.h>
+#include <tqlineedit.h>
 
 #include <string.h>
 
@@ -106,8 +108,8 @@ void kv_bind(void* ctx, const kt_events* e) { static_cast<KikoModelsPanel*>(ctx)
 int kv_claim(void*) { return 1; }
 void kv_set_state(void*, kt_state, const char*) {}
 void kv_set_menu(void*, const kt_menu_item*, int) {}
-void kv_show_dialog(void*, const kt_dialog*) {}
-void kv_notify(void*, const char*) {}
+void kv_show_dialog(void* ctx, const kt_dialog* d) { static_cast<KikoModelsPanel*>(ctx)->showDialog(d); }
+void kv_notify(void* ctx, const char* msg) { TQMessageBox::information(static_cast<KikoModelsPanel*>(ctx), "kiko", u8(msg)); }
 void kv_open_key_store(void*) {}
 void kv_post(void* ctx, kt_ui_fn fn, void* arg) { static_cast<KikoModelsPanel*>(ctx)->postToUi(fn, arg); }
 void kv_run(void*) {}
@@ -121,11 +123,12 @@ void kv_show_edit(void* ctx, const struct kt_edit* e, int focus) { static_cast<K
 KikoModelsPanel::KikoModelsPanel(int port, const TQString& token, TQWidget* parent)
     : TQWidget(parent, "kiko_models_panel", TQt::WType_TopLevel)
     , m_port(port), m_token(token), m_presenter(0), m_events(0)
-    , m_status(0), m_scroll(0), m_grid(0), m_save(0), m_cancel(0), m_refresh(0)
-    , m_enabledMap(new TQSignalMapper(this)), m_rolesMap(new TQSignalMapper(this)), m_sync(0)
+    , m_status(0), m_scroll(0), m_grid(0), m_save(0), m_cancel(0), m_refresh(0), m_pingall(0)
+    , m_enabledMap(new TQSignalMapper(this)), m_rolesMap(new TQSignalMapper(this))
+    , m_pingMap(new TQSignalMapper(this)), m_keyMap(new TQSignalMapper(this)), m_sync(0)
 {
     setCaption("kiko - Edit models");
-    resize(860, 460);
+    resize(1200, 650);
 
     TQVBoxLayout* box = new TQVBoxLayout(this, 12, 8);
     m_status = new TQLabel(this);
@@ -133,24 +136,32 @@ KikoModelsPanel::KikoModelsPanel(int port, const TQString& token, TQWidget* pare
 
     m_scroll = new TQScrollView(this);
     m_scroll->setResizePolicy(TQScrollView::AutoOneFit);
+    m_scroll->setHScrollBarMode(TQScrollView::Auto);
+    m_scroll->setVScrollBarMode(TQScrollView::Auto);
     box->addWidget(m_scroll, 1);
 
     TQHBoxLayout* row = new TQHBoxLayout(box, 8);
     m_save = new TQPushButton("Save changes", this);
     m_cancel = new TQPushButton("Cancel", this);
     m_refresh = new TQPushButton("Refresh", this);
+    m_pingall = new TQPushButton("Ping all", this);
     m_save->setAutoDefault(false);
     m_cancel->setAutoDefault(false);
     m_refresh->setAutoDefault(false);
+    m_pingall->setAutoDefault(false);
     row->addWidget(m_save);
     row->addWidget(m_cancel);
     row->addWidget(m_refresh);
+    row->addWidget(m_pingall);
     row->addStretch(1);
     connect(m_save, TQ_SIGNAL(clicked()), this, TQ_SLOT(onSave()));
     connect(m_cancel, TQ_SIGNAL(clicked()), this, TQ_SLOT(onCancel()));
     connect(m_refresh, TQ_SIGNAL(clicked()), this, TQ_SLOT(onRefresh()));
+    connect(m_pingall, TQ_SIGNAL(clicked()), this, TQ_SLOT(onPingAll()));
     connect(m_enabledMap, TQ_SIGNAL(mapped(int)), this, TQ_SLOT(onEnabledToggled(int)));
     connect(m_rolesMap, TQ_SIGNAL(mapped(int)), this, TQ_SLOT(onRolesClicked(int)));
+    connect(m_pingMap, TQ_SIGNAL(mapped(int)), this, TQ_SLOT(onPingRow(int)));
+    connect(m_keyMap, TQ_SIGNAL(mapped(int)), this, TQ_SLOT(onKeyRow(int)));
 }
 
 KikoModelsPanel::~KikoModelsPanel()
@@ -209,7 +220,7 @@ void KikoModelsPanel::postToUi(kt_ui_fn fn, void* arg)
     PostData* d = new PostData;
     d->fn = fn;
     d->arg = arg;
-    TQApplication::postEvent(this, new TQCustomEvent(KIKO_POST_EVENT, d));   /* thread-safe in the mt build */
+    TQApplication::postEvent(this, new TQCustomEvent((TQEvent::Type)KIKO_POST_EVENT, d));   /* thread-safe in the mt build */
 }
 
 void KikoModelsPanel::customEvent(TQCustomEvent* e)
@@ -231,13 +242,13 @@ void KikoModelsPanel::closeEvent(TQCloseEvent* e)
 
 void KikoModelsPanel::buildGrid(int nrows)
 {
-    static const char* const heads[] = { "Enabled", "Name", "Roles", "Status", "Context", "Max out" };
+    static const char* const heads[] = { "Enabled", "Name", "Roles", "Status", "Last check", "Context", "Max out", "Ping", "Key" };
     delete m_grid;   // deletes its children (and drops their mappings)
     m_rows.clear();
-    m_grid = new TQGrid(6, TQt::Horizontal, m_scroll->viewport());
+    m_grid = new TQGrid(9, TQt::Horizontal, m_scroll->viewport());
     m_grid->setSpacing(10);
     m_grid->setMargin(6);
-    for (int c = 0; c < 6; c++) {
+    for (int c = 0; c < 9; c++) {
         TQLabel* l = new TQLabel(heads[c], m_grid);
         TQFont f = l->font();
         f.setBold(true);
@@ -251,15 +262,46 @@ void KikoModelsPanel::buildGrid(int nrows)
         w.roles = new TQPushButton(m_grid);        // the drop-down field: roles text, click opens the class list
         w.roles->setMinimumWidth(260);
         w.status = new TQLabel(m_grid);
+        w.lastcheck = new TQLabel(m_grid);
         w.context = new TQLabel(m_grid);
         w.maxout = new TQLabel(m_grid);
+        w.ping = new TQPushButton("Ping", m_grid);
+        w.key = new TQPushButton("Key", m_grid);
+        w.ping->setAutoDefault(false);
+        w.key->setAutoDefault(false);
         m_enabledMap->setMapping(w.enabled, r);
         m_rolesMap->setMapping(w.roles, r);
+        m_pingMap->setMapping(w.ping, r);
+        m_keyMap->setMapping(w.key, r);
         connect(w.enabled, TQ_SIGNAL(toggled(bool)), m_enabledMap, TQ_SLOT(map()));
         connect(w.roles, TQ_SIGNAL(clicked()), m_rolesMap, TQ_SLOT(map()));
+        connect(w.ping, TQ_SIGNAL(clicked()), m_pingMap, TQ_SLOT(map()));
+        connect(w.key, TQ_SIGNAL(clicked()), m_keyMap, TQ_SLOT(map()));
     }
     m_scroll->addChild(m_grid);
     m_grid->show();
+}
+
+void KikoModelsPanel::showDialog(const kt_dialog* d)
+{
+    if (!d) return;
+    TQString text;
+    if (d->summary && d->summary[0]) text += u8(d->summary) + "\n\n";
+    if (d->text && d->text[0]) text += u8(d->text) + "\n\n";
+    if (d->ncols > 0 && d->nrows > 0) {
+        for (int r = 0; r < d->nrows; r++) {
+            for (int c = 0; c < d->ncols; c++) {
+                const char* cell = d->cells ? d->cells[r * d->ncols + c] : 0;
+                if (c > 0) text += " | ";
+                text += u8(cell);
+            }
+            text += "\n";
+        }
+        text += "\n";
+    }
+    if (d->footer && d->footer[0]) text += u8(d->footer);
+    if (text.isEmpty()) text = u8(d->title);
+    TQMessageBox::information(this, u8(d->title ? d->title : "kiko"), text);
 }
 
 void KikoModelsPanel::showEdit(const kt_edit* e, int focus)
@@ -290,12 +332,17 @@ void KikoModelsPanel::showEdit(const kt_edit* e, int focus)
     }
     for (int r = 0; r < nrows; r++) {
         RowW& w = m_rows[r];
+        const bool pinging = kt_edit_pinging(e, r) != 0;
         w.enabled->setChecked(kt_edit_enabled(e, r) != 0);
         w.name->setText(u8(kt_edit_model_name(e, r)) + (kt_edit_row_dirty(e, r) ? TQString(" *") : TQString()));
         w.roles->setText(u8(kt_edit_roles_text(e, r)) + "   v");
         w.status->setText(u8(kt_edit_model_status(e, r)));
+        { char lc[128]; kt_edit_last_check(e, r, lc, sizeof lc); w.lastcheck->setText(u8(lc)); }
         w.context->setText(u8(kt_edit_model_context(e, r)));
         w.maxout->setText(u8(kt_edit_model_maxout(e, r)));
+        w.ping->setText(pinging ? "..." : "Ping");
+        w.ping->setEnabled(!busy && !pinging);
+        w.key->setEnabled(!busy);
     }
     --m_sync;
     if (m_popup && m_popup->isVisible() && m_popup->row() >= 0 && m_popup->row() < nrows)
@@ -305,6 +352,7 @@ void KikoModelsPanel::showEdit(const kt_edit* e, int focus)
     m_save->setEnabled(!busy);
     m_cancel->setEnabled(!busy);
     m_refresh->setEnabled(!busy);
+    if (m_pingall) m_pingall->setEnabled(!busy);
     if (focus || !isVisible()) {
         show();
         raise();
@@ -336,6 +384,44 @@ void KikoModelsPanel::onRolesClicked(int row)
     p->move(at);
     m_popup = p;
     p->show();
+}
+
+void KikoModelsPanel::onPingRow(int row)
+{
+    if (m_events && m_events->on_edit_ping) m_events->on_edit_ping(m_events->ctx, row);
+}
+
+void KikoModelsPanel::onPingAll()
+{
+    if (m_events && m_events->on_edit_ping) m_events->on_edit_ping(m_events->ctx, -1);
+}
+
+void KikoModelsPanel::onKeyRow(int row)
+{
+    if (!m_events || !m_events->on_edit_key_ref) return;
+    if (row < 0 || row >= (int)m_rows.size()) return;
+    /* Simple prompt: ask for key ref (e.g. keystore:NAME or env:NAME). */
+    TQDialog dlg(this, "kiko_key", true);
+    dlg.setCaption("Set key reference");
+    TQVBoxLayout lay(&dlg, 8);
+    TQLabel lab("Key reference (e.g. keystore:my-key or env:MY_API_KEY). Leave empty to clear.", &dlg);
+    lab.setTextFormat(TQt::PlainText);
+    lay.addWidget(&lab);
+    TQLineEdit edit(&dlg);
+    lay.addWidget(&edit);
+    TQHBoxLayout brow(&lay, 8);
+    TQPushButton ok("OK", &dlg);
+    TQPushButton cancel("Cancel", &dlg);
+    ok.setAutoDefault(true);
+    brow.addWidget(&ok);
+    brow.addWidget(&cancel);
+    brow.addStretch(1);
+    TQObject::connect(&ok, TQ_SIGNAL(clicked()), &dlg, TQ_SLOT(accept()));
+    TQObject::connect(&cancel, TQ_SIGNAL(clicked()), &dlg, TQ_SLOT(reject()));
+    if (dlg.exec() == TQDialog::Accepted) {
+        TQCString ref = edit.text().utf8();
+        m_events->on_edit_key_ref(m_events->ctx, row, (const char*)ref);
+    }
 }
 
 void KikoModelsPanel::onSave()

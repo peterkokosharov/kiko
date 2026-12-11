@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqdockwindow.h
+#include <ntqdockwindow.h>

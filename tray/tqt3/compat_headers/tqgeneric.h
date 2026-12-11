@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqgeneric.h
+#include <ntqgeneric.h>

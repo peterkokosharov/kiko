@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqftp.h
+#include <ntqftp.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqvfbhdr.h
+#include <ntqvfbhdr.h>

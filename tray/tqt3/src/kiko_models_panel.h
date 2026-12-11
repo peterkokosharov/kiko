@@ -68,6 +68,7 @@ public:
 
     /* kt_view bridge (used by the static callbacks in the .cpp) */
     void showEdit(const kt_edit* e, int focus);            // UI thread
+    void showDialog(const kt_dialog* d);                   // UI thread
     void postToUi(kt_ui_fn fn, void* arg);                 // ANY thread
     void bindEvents(const kt_events* e) { m_events = e; }
     void roleToggled(int row, int cls, bool on);           // from KikoRolesPopup
@@ -79,6 +80,9 @@ protected:
 private slots:
     void onEnabledToggled(int row);
     void onRolesClicked(int row);
+    void onPingRow(int row);
+    void onKeyRow(int row);
+    void onPingAll();
     void onSave();
     void onCancel();
     void onRefresh();
@@ -89,8 +93,11 @@ private:
         TQLabel* name;
         TQPushButton* roles;
         TQLabel* status;
+        TQLabel* lastcheck;
         TQLabel* context;
         TQLabel* maxout;
+        TQPushButton* ping;
+        TQPushButton* key;
     };
 
     void buildGrid(int nrows);
@@ -107,8 +114,11 @@ private:
     TQPushButton* m_save;
     TQPushButton* m_cancel;
     TQPushButton* m_refresh;
+    TQPushButton* m_pingall;
     TQSignalMapper* m_enabledMap;
     TQSignalMapper* m_rolesMap;
+    TQSignalMapper* m_pingMap;
+    TQSignalMapper* m_keyMap;
     std::vector<RowW> m_rows;
     TQString m_sig;
     int m_sync;

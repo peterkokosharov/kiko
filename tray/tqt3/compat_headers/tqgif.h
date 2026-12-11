@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqgif.h
+#include <ntqgif.h>

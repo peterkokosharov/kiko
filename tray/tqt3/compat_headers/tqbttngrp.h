@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqbttngrp.h
+#include <ntqbttngrp.h>

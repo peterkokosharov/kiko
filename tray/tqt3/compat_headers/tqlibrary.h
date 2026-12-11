@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqlibrary.h
+#include <ntqlibrary.h>

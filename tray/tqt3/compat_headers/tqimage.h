@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqimage.h
+#include <ntqimage.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqtoolbutton.h
+#include <ntqtoolbutton.h>

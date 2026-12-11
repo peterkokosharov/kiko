@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqcanvas.h
+#include <ntqcanvas.h>

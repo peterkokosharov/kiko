@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqdockarea.h
+#include <ntqdockarea.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsignal.h
+#include <ntqsignal.h>

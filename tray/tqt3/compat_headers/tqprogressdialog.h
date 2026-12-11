@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqprogressdialog.h
+#include <ntqprogressdialog.h>

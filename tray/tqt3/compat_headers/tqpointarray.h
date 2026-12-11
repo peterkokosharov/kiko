@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqpointarray.h
+#include <ntqpointarray.h>

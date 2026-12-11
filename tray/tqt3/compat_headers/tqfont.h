@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqfont.h
+#include <ntqfont.h>

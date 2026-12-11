@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqdatetimeedit.h
+#include <ntqdatetimeedit.h>

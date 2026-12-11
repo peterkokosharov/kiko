@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqobjdefs.h
+#include <ntqobjdefs.h>

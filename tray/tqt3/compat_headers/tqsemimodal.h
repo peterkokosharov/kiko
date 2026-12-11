@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsemimodal.h
+#include <ntqsemimodal.h>

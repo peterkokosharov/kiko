@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqkeysequence.h
+#include <ntqkeysequence.h>

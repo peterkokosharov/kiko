@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqfocusdata.h
+#include <ntqfocusdata.h>

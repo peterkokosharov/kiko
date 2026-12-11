@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqhostaddress.h
+#include <ntqhostaddress.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqasciidict.h
+#include <ntqasciidict.h>

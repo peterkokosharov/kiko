@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqdom.h
+#include <ntqdom.h>

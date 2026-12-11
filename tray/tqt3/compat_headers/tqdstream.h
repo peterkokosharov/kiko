@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqdstream.h
+#include <ntqdstream.h>

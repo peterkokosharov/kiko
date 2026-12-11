@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqpalette.h
+#include <ntqpalette.h>

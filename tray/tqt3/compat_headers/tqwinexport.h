@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqwinexport.h
+#include <ntqwinexport.h>

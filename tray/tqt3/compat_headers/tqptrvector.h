@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqptrvector.h
+#include <ntqptrvector.h>

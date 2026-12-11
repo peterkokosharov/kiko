@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsqldriverplugin.h
+#include <ntqsqldriverplugin.h>

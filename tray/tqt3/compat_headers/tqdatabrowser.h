@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqdatabrowser.h
+#include <ntqdatabrowser.h>

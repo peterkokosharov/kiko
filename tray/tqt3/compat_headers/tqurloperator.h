@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqurloperator.h
+#include <ntqurloperator.h>

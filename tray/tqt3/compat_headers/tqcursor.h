@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqcursor.h
+#include <ntqcursor.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqclipboard.h
+#include <ntqclipboard.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsqlfield.h
+#include <ntqsqlfield.h>

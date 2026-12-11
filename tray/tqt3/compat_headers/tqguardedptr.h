@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqguardedptr.h
+#include <ntqguardedptr.h>

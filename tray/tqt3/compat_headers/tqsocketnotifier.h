@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsocketnotifier.h
+#include <ntqsocketnotifier.h>

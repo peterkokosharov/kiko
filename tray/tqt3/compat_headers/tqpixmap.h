@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqpixmap.h
+#include <ntqpixmap.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqpaintdevice.h
+#include <ntqpaintdevice.h>

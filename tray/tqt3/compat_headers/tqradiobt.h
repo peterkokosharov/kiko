@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqradiobt.h
+#include <ntqradiobt.h>

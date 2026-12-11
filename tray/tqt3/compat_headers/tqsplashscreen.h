@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsplashscreen.h
+#include <ntqsplashscreen.h>

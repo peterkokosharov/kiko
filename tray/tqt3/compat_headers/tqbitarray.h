@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqbitarray.h
+#include <ntqbitarray.h>

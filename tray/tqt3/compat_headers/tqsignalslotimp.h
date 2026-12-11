@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqsignalslotimp.h
+#include <ntqsignalslotimp.h>

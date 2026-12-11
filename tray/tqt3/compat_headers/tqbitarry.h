@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqbitarry.h
+#include <ntqbitarry.h>

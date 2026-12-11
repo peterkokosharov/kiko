@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqrangecontrol.h
+#include <ntqrangecontrol.h>

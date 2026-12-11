@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqwidcoll.h
+#include <ntqwidcoll.h>

@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqpntarry.h
+#include <ntqpntarry.h>

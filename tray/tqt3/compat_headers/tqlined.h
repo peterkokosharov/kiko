@@ -1,1 +1,1 @@
-/usr/include/tqt3/ntqlined.h
+#include <ntqlined.h>
