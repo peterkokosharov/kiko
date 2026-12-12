@@ -66,6 +66,12 @@ static int sel_row(void)   /* index into w.rows of the selected line, or -1 */
     return (it.lParam >= 0 && it.lParam < w.nrows) ? (int)it.lParam : -1;
 }
 
+static const char *selected_name(void)   /* valid until w.rows is replaced */
+{
+    int r = sel_row();
+    return r >= 0 ? w.rows[r].name : "";
+}
+
 static void sync_buttons(void)
 {
     int r = sel_row();
@@ -76,11 +82,12 @@ static void sync_buttons(void)
     EnableWindow(w.stop, r >= 0 && w.rows[r].managed);
 }
 
-static void refill(void)
+/* keep = the name to stay selected ("" = none).  The caller reads it BEFORE w.rows is replaced: the items' lParam are
+ * indexes into the old array. */
+static void refill(const char *keep)
 {
-    char keep[48] = "", *filter = wu_get_text(w.search);
-    int r = sel_row(), i, line = 0, sel_line = -1;
-    if (r >= 0) snprintf(keep, sizeof keep, "%s", w.rows[r].name);
+    char *filter = wu_get_text(w.search);
+    int i, line = 0, sel_line = -1;
     SendMessageW(w.list, WM_SETREDRAW, FALSE, 0);
     SendMessageW(w.list, LVM_DELETEALLITEMS, 0, 0);
     for (i = 0; i < w.nrows; i++) {
@@ -101,7 +108,7 @@ static void refill(void)
             wu_lv_set_textw(w.list, line, c, ww ? ww : L"");
             free(ww);
         }
-        if (keep[0] && strcmp(keep, w.rows[i].name) == 0) sel_line = line;
+        if (keep && keep[0] && strcmp(keep, w.rows[i].name) == 0) sel_line = line;
         line++;
     }
     if (sel_line >= 0) {
@@ -278,7 +285,7 @@ static LRESULT CALLBACK wp_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         break;
     case WM_COMMAND:
         switch (LOWORD(wp)) {
-        case ID_SEARCH: if (HIWORD(wp) == EN_CHANGE) refill(); return 0;
+        case ID_SEARCH: if (HIWORD(wp) == EN_CHANGE) refill(selected_name()); return 0;
         case ID_ADD: if (HIWORD(wp) == BN_CLICKED) act_add(); return 0;
         case ID_EDIT: if (HIWORD(wp) == BN_CLICKED) act_edit(); return 0;
         case ID_DELETE: if (HIWORD(wp) == BN_CLICKED) act_delete(); return 0;
@@ -389,14 +396,16 @@ void wp_show(const kt_bklist *list, const char *status, int focus)
 {
     int i, n = kt_bk_list_count(list);
     kt_bk *rows;
+    char keep[48] = "";
     if (!w.hwnd && create_window() != 0) return;
+    snprintf(keep, sizeof keep, "%s", selected_name());
     rows = (kt_bk *)calloc((size_t)(n ? n : 1), sizeof *rows);
     if (rows) {
         for (i = 0; i < n; i++) rows[i] = *kt_bk_list_get(list, i);
         free(w.rows);
         w.rows = rows;
         w.nrows = n;
-        refill();
+        refill(keep);
     }
     if (status && status[0]) set_status(status, C_INFO);   /* wp_done colours a failure right after */
     if (focus) {

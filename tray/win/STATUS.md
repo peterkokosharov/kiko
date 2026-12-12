@@ -10,6 +10,8 @@ Evidence:
 - CI: `.github/workflows/win-tray.yml` builds it on every `tray/**` push and uploads the artifact win-kiko-tray.
 
 What works:
+- Providers window (`win_providers.c`, `win_provform.c`): live-tested 2026-12-12 against a separate kiko-lite on port 4012 (temp data dir, local stub provider): Add (manual and from the catalogue), Edit (changed fields only), Test (ok / failed), Delete incl. the in_use -> "disable its models" question, validation messages; PrintWindow screenshots in docs/tray/screenshots/windows/. Start/Stop not exercised (no supervisor in that kiko).
+- Built here with w64devkit (MinGW) cmake; the MSVC build was not run.
 - CI build (MSVC, `cmake -S tray -A x64`). Behaviour on a real desktop: BUILD-MATRIX says "build via CI, still
   unverified on a real desktop". I could not run it (no Windows compiler here) - not verified.
 - Full feature list: matrix in `tray/STATUS.md`. Extras only here: search box, Delete key, double-click edit,
