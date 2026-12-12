@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
+// AI models: claude-opus-4-6 (per the commit trailers of 2026-12-11)
 /*
  * kiko-tqt3 info dialogs manual test app (Status/Keys/Costs/Settings/Classes/About)
  */
