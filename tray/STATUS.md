@@ -17,8 +17,8 @@ Feature matrix (W = win/, G = gtk3/, Q = qt6/, M = mac/, T = tqt3/; yes / no / -
 | Export / Import menu item (`show_exchange`) | yes | yes | no | no | no |
 | Doctor (in the Export/Import window) | yes | yes | no | no | no |
 | Edit models window: Enabled, Roles, Key, Status, Ping, Ping all, Save/Cancel | yes | yes | yes* | yes* | yes* |
-| Add model / Edit model form (name + backend list, key NAME check) | yes | yes | no | no | no |
-| Delete model (last-of-role confirm) | yes | yes | no | no | no |
+| Add model / Edit model form (name + backend list, key NAME check) | yes | yes | no | no | yes (not ready, see tqt3/STATUS.md) |
+| Delete model (last-of-role confirm) | yes | yes | no | no | yes (not ready) |
 | Search box in Edit models | yes | yes | no | no | no |
 | Delete key, double-click row to edit | yes | no | no | no | no |
 | Models names/providers: model form "Name" + "Backend" drop-down | yes (win_model.c) | yes (gtk_model.c) | no | no | no |
@@ -29,7 +29,7 @@ Feature matrix (W = win/, G = gtk3/, Q = qt6/, M = mac/, T = tqt3/; yes / no / -
 | Autostart | no | no | no | no | no |
 | Copy token to clipboard | no | no | no | no | no |
 | Built by CI | yes | yes (+ctest) | no | no | no |
-| Tests | ctest core | ctest core | none | none | own, not in CI |
+| Tests | ctest core | ctest core | none | none | own, do not build (review 2026-12-12 H6) |
 (* never compiled; "not compiled yet" in the last commits 3fb9ad9, 4c579f5, 7f7dd0b.)
 
 Exact gtk3 gaps against win/ (ported 2026-12-05, 56ee529):
@@ -47,7 +47,7 @@ What works:
 - Windows CI build and Linux CI build + core ctest are green by design (not re-run here: no cmake or compiler).
 
 Missing / known gaps:
-- qt6, mac, tqt3 never built; no Export/Import or model form there; no CI.
+- qt6, mac never built; tqt3 built once on 2026-12-11 but not ready to freeze (review `tqt3/docs/review-2026-12-12.md`: 6 HIGH); no Export/Import in qt6/mac/tqt3, model form only in tqt3; no CI.
 - No autostart and no copy-token in any native port.
 - tqt3 has its own service control and reads SQLite directly (second code path).
 

@@ -1,6 +1,8 @@
 # Kiko TQt3 tray guide
 
-This guide describes the TQt3 kicker applet (`kiko-tray-tqt`) and its panels/dialogs.
+Note: the screenshots come from `tray/tqt3/tests/test_panels_app.cpp`, not from the live applet; the applet's Keys and Logs windows differ and have known bugs (see `tray/tqt3/docs/review-2026-12-12.md`).
+
+This guide describes the TQt3 kicker applet (the "kiko Proxy" applet (`kiko_applet`)) and its panels/dialogs.
 
 ## Kicker applet
 

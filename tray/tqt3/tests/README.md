@@ -14,6 +14,6 @@ Tests for the TQt3 applet. A separate CMake project (needs TQt3/TDE, Linux, a `D
 | `bin/build-tests`, `bin/run-tests` | Build into `tests/build/`, run `run_tests` |
 
 Run: `bash bin/build-tests` then `bash bin/run-tests`; the second model test: `build/test_models_panel`.
-Green: `Total: 4, Passed: 4, Failed: 0`, exit code 0 (and 2/2 for the models panel).
+Intended green: `Total: 4, Passed: 4, Failed: 0`, exit code 0 (and 2/2 for the models panel). **Current state: the build is broken (review H6), so no green result exists.**
 Red: a `[FAIL] suite::test` line names the case; `Tests not built` means run build-tests; a Qt error about
 the display means set `DISPLAY` (or use `xvfb-run`, not verified). If the build itself fails, see the runbook in `../README.md`.

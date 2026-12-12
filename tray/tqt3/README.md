@@ -1,8 +1,9 @@
 # kiko TDE Panel Applet
 
-**Status: experimental, feature-frozen candidate.** Per its own commits (2026-12-11, `b813b54`..`8f4d64e`) and the
-screenshots it was built and run on a TDE desktop; there is no CI job and the exact toolchain versions were not
-recorded. It cannot be built on Windows. The supported trays are Windows (`tray/win`) and GTK3 (`tray/gtk3`).
+**Status: experimental, NOT READY to freeze.** Per its own commits (2026-12-11, `b813b54`..`8f4d64e`) and the
+screenshots it was built and run on a TDE desktop once; there is no CI job and the toolchain versions were not
+recorded. An independent review of 2026-12-12 found 6 HIGH defects (see [`docs/review-2026-12-12.md`](docs/review-2026-12-12.md)
+and `STATUS.md`): **not ready to freeze**. It cannot be built on Windows. The supported trays are Windows (`tray/win`) and GTK3 (`tray/gtk3`).
 
 **User guide (menu, every panel, screenshots):** [`docs/tray/tqt3.md`](../../docs/tray/tqt3.md).
 Folder state: [`STATUS.md`](STATUS.md).
@@ -59,8 +60,8 @@ bash tray/tqt3/tests/bin/build-tests     # builds tray/tqt3/tests/build/
 bash tray/tqt3/tests/bin/run-tests       # runs build/run_tests
 ```
 
-Green: the last line is `Total: 4, Passed: 4, Failed: 0` and the exit code is 0. A second program,
-`build/test_models_panel`, should report 2/2. Red: see "if not" in the runbook below.
+**Known red:** per the review (H6) these tests do not compile or link in the current tree, so no result is claimed.
+Intended green: `Total: 4, Passed: 4, Failed: 0` and exit code 0; `build/test_models_panel` 2/2. If the build fails, that is expected until H6 is fixed.
 
 ## Mint / Q4OS runbook (verify on a real TDE machine)
 
@@ -69,7 +70,7 @@ Green: the last line is `Total: 4, Passed: 4, Failed: 0` and the exit code is 0.
 | 1 Packages | `sudo apt install libtqt3-mt-dev tdelibs14-trinity-dev tdebase-trinity-dev tqt3-dev-tools libsqlite3-dev pkg-config libglib2.0-dev cmake build-essential` | exit 0 | Plain Linux Mint has no Trinity repo: add it first, or use Q4OS (Trinity ships there) |
 | 2 Configure | `cd tray/tqt3 && cmake -S . -B build` | ends with `Build files have been written`; no FATAL_ERROR | `TQt development headers/libs not found` = step 1; `moc not found` = package `tqt3-dev-tools`; paths: `-DTDE_PREFIX=...` |
 | 3 Build | `make -C build -j$(nproc)` | `build/kiko_applet.so` exists | Missing `ntq*.h`: check `compat_headers/`; missing `kpanelapplet.h`: `tdebase-trinity-dev` |
-| 4 Tests | `bash tests/bin/build-tests && bash tests/bin/run-tests` | `Total: 4, Passed: 4, Failed: 0` | `Tests not built` = run build-tests first; needs `DISPLAY` (TQApplication) |
+| 4 Tests | `bash tests/bin/build-tests && bash tests/bin/run-tests` | intended `Total: 4, Passed: 4, Failed: 0`; currently expected to FAIL to build (review H6) | `Tests not built` = run build-tests first; needs `DISPLAY` (TQApplication) |
 | 5 Gateway | `curl -s http://127.0.0.1:4000/health` | JSON, HTTP 200 | Start kiko-lite: `systemctl --user start kiko-lite` |
 | 6 Install | user-local steps under "Install" above, then `dcop kicker kicker restart` | applet "kiko Proxy" in Add Applet | Log out and in; check `~/.local/lib/trinity/kiko_applet.so` |
 | 7 Look | compare the panels with `docs/tray/tqt3.md` | same menu and tables | Report the difference |
@@ -79,6 +80,7 @@ Green: the last line is `Total: 4, Passed: 4, Failed: 0` and the exit code is 0.
 - Export / Import / Doctor shows a text placeholder (`onExchange`).
 - Service control (`kiko_process.cpp`) uses `systemctl --user` directly; the log panel reads SQLite directly.
 - No CI job; not part of the 10 core ctests.
+- Open defects: Keys always "present", Logs opens the wrong file, applet destruction stops the service, blocking calls: STATUS.md.
 
 ## Build
 

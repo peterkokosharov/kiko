@@ -10,9 +10,9 @@ Evidence:
   (590 + 151), kiko_model_dialog (273 + 71). Last commit touching src: `e21340c` 2026-12-11.
 - All five `.cpp` files are listed in `../CMakeLists.txt` (`APPLET_SOURCES`), with moc for each header.
 
-Works (per commits/docs, not verified by me): built and loaded in kicker on 2026-12-11.
+Works (per commits/docs, not verified by me): built and loaded in kicker on 2026-12-11. Review 2026-12-12: models panel and model dialog are fine; the applet shell has H1 (Keys always "present"), H2/H3 (log panel path and read-write DB), H4 (destructor stops the service), H5 (blocking calls). See `../docs/review-2026-12-12.md`.
 
 Open items:
 - `onExchange()` (kiko_applet.cpp:435) is a placeholder.
 - `kiko_process.cpp` and `kiko_log_panel.cpp` duplicate what the shared presenter does.
-- No TODO/FIXME markers found in src.
+- No TODO/FIXME markers found in src, but `kiko_models_panel.*` still say "UNVERIFIED" (stale), and the Medium/Low items of the review are open.
