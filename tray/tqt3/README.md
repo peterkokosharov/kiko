@@ -1,25 +1,28 @@
 # kiko TDE Panel Applet
 
-**Status: experimental.** Never built or run by the author (no TQt3 here), no CI job. The supported trays are Windows
-(`tray/win`) and GTK3 (`tray/gtk3`).
+**Status: experimental, feature-frozen candidate.** Per its own commits (2026-12-11, `b813b54`..`8f4d64e`) and the
+screenshots it was built and run on a TDE desktop; there is no CI job and the exact toolchain versions were not
+recorded. It cannot be built on Windows. The supported trays are Windows (`tray/win`) and GTK3 (`tray/gtk3`).
+
+**User guide (menu, every panel, screenshots):** [`docs/tray/tqt3.md`](../../docs/tray/tqt3.md).
+Folder state: [`STATUS.md`](STATUS.md).
 
 A TDE (Trinity Desktop Environment) kicker panel applet (TQt3) that controls the kiko-lite proxy server.
 The Bulgarian original (Latin letters) is kept in `README.bg-latin.md`.
 
 ## Contents
 
-| File | Description |
+| File / folder | Description |
 |------|-------------|
-| `src/kiko_applet.cpp` | Main applet code (KPanelApplet) |
-| `src/kiko_applet.h` | Applet header |
-| `src/kiko_process.cpp` | Service control through `systemctl --user` (kiko-lite service) |
-| `src/kiko_process.h` | Process header |
-| `src/kiko_log_panel.cpp` | Log panel (billing/usage table) |
-| `src/kiko_log_panel.h` | Log panel header |
+| `src/` | Applet sources (see `src/README.md`): applet, service control, log panel, models panel, model dialog |
 | `kiko-applet.desktop` | Desktop entry for kicker |
-| `icons/Kiko_*.png` | Icons for the different states |
-| `CMakeLists.txt` | Build file |
-| `compat_headers/` | TQt3 compatibility headers |
+| `icons/` | State icons `Kiko_{idle,running,stopped,error}.png` (see `icons/README.md`) |
+| `CMakeLists.txt` | Build file: `kt_core` (shared C core + cJSON) and the `kiko_applet.so` module |
+| `compat_headers/` | `tq*` forwarding headers for TQt3 (see `compat_headers/README.md`) |
+| `tests/` | Smoke tests and manual panel apps (see `tests/README.md`) |
+| `README.bg-latin.md` | Older Bulgarian original (Latin letters); may lag behind |
+
+The screenshots and the guide live in `docs/tray/` (`tqt3.md`, `screenshots/tqt3/`).
 
 ## The 11 fixes
 
@@ -43,8 +46,39 @@ can be ticked; it closes on a click outside, Esc or Enter) - and the buttons Sav
 is written before Save. The rules and the management-API calls are the shared C core in `../common` (`kt_edit.c`,
 `kt_presenter.c`), built into the applet as `kt_core` (see CMakeLists.txt); `src/kiko_models_panel.*` only draws
 the window. The management token comes from env `KIKO_API_TOKEN`, else the first line of `~/.kiko/api-token`.
-Not compiled yet (written without a TQt3/TDE toolchain). To check by eye: the pop-up list opens under the Roles
-button, a click on the check box ticks it, a click outside closes it (in Qt3 a click on the item text does not tick).
+Add / Edit / Delete of a model is a separate dialog (`src/kiko_model_dialog.*`, shared `kt_model_form` / `kt_model_ops`).
+To check by eye: the pop-up list opens under the Roles button, a click on the check box ticks it, a click outside
+closes it (in Qt3 a click on the item text does not tick).
+
+## Tests
+
+Separate CMake project in `tests/`. See `tests/README.md`. Short form (Mint/Q4OS with the packages above):
+
+```bash
+bash tray/tqt3/tests/bin/build-tests     # builds tray/tqt3/tests/build/
+bash tray/tqt3/tests/bin/run-tests       # runs build/run_tests
+```
+
+Green: the last line is `Total: 4, Passed: 4, Failed: 0` and the exit code is 0. A second program,
+`build/test_models_panel`, should report 2/2. Red: see "if not" in the runbook below.
+
+## Mint / Q4OS runbook (verify on a real TDE machine)
+
+| Step | Command | Expected | If not |
+|---|---|---|---|
+| 1 Packages | `sudo apt install libtqt3-mt-dev tdelibs14-trinity-dev tdebase-trinity-dev tqt3-dev-tools libsqlite3-dev pkg-config libglib2.0-dev cmake build-essential` | exit 0 | Plain Linux Mint has no Trinity repo: add it first, or use Q4OS (Trinity ships there) |
+| 2 Configure | `cd tray/tqt3 && cmake -S . -B build` | ends with `Build files have been written`; no FATAL_ERROR | `TQt development headers/libs not found` = step 1; `moc not found` = package `tqt3-dev-tools`; paths: `-DTDE_PREFIX=...` |
+| 3 Build | `make -C build -j$(nproc)` | `build/kiko_applet.so` exists | Missing `ntq*.h`: check `compat_headers/`; missing `kpanelapplet.h`: `tdebase-trinity-dev` |
+| 4 Tests | `bash tests/bin/build-tests && bash tests/bin/run-tests` | `Total: 4, Passed: 4, Failed: 0` | `Tests not built` = run build-tests first; needs `DISPLAY` (TQApplication) |
+| 5 Gateway | `curl -s http://127.0.0.1:4000/health` | JSON, HTTP 200 | Start kiko-lite: `systemctl --user start kiko-lite` |
+| 6 Install | user-local steps under "Install" above, then `dcop kicker kicker restart` | applet "kiko Proxy" in Add Applet | Log out and in; check `~/.local/lib/trinity/kiko_applet.so` |
+| 7 Look | compare the panels with `docs/tray/tqt3.md` | same menu and tables | Report the difference |
+
+## Known gaps
+
+- Export / Import / Doctor shows a text placeholder (`onExchange`).
+- Service control (`kiko_process.cpp`) uses `systemctl --user` directly; the log panel reads SQLite directly.
+- No CI job; not part of the 10 core ctests.
 
 ## Build
 

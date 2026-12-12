@@ -1,37 +1,34 @@
 # STATUS - tray/tqt3
 
-Purpose: TDE (Trinity) kicker panel applet in TQt3 for Q4OS; separate CMake project.
+Purpose: TDE (Trinity) kicker panel applet in TQt3 (Q4OS / Linux Mint with Trinity); separate CMake project.
 
-State: partial / experimental
+State: experimental, candidate for a feature freeze (not frozen yet; see open items)
+Last checked: 2026-12-12 (docs, sources, CMake read; nothing built here - Windows machine, no TQt3)
+
 Evidence:
-- `git log -1 -- tray/tqt3` = f749d1f 2026-12-11 "docs(tqt3): add tray panel guide and screenshots".
-- Own `tray/tqt3/CMakeLists.txt` builds `kiko_applet.so` and `kt_core` (shared C core + cJSON + SQLite + libcurl).
+- Own `CMakeLists.txt`: `kt_core` (shared C core `../common` incl. kt_exchange, kt_model_form, kt_model_ops + cJSON) and
+  the module `kiko_applet.so`. No libcurl and no SQLite in `kt_core`; SQLite is linked by the applet for the log panel
+  (the earlier STATUS text "SQLite + libcurl" was wrong for libcurl).
+- Commits of 2026-12-11 (`b813b54` "repair build", `ba34ab2` "fix applet link deps", `e21340c`, `8f4d64e`) and 12
+  screenshots show that it was built and run on a TDE desktop. Toolchain versions were not recorded. Not re-verified by me.
+- Last verification (from its own docs): applet built with `cmake -S tray/tqt3 -B <dir> && make`, copied to
+  `~/.local/lib/trinity/kiko_applet.so`, loaded in kicker (owner-confirmed 2026-12-11); test targets built; `test_models_panel`
+  2/2 passed. WSL: could not be checked here (the guard denied `wsl`); a TQt3 toolchain there is not verified.
 
-What works:
-- Builds locally in this workspace (`cmake -S tray/tqt3 -B /tmp/kiko-tqt3-build && make -C /tmp/kiko-tqt3-build`).
-- Applet binary was installed to `~/.local/lib/trinity/kiko_applet.so` and user confirmed it loads in kicker.
-- Menu actions: Start/Stop/Restart/Kill, Status, Show Logs, Edit models, Model classes, Keys, Costs, Settings, Export/Import/Doctor placeholder, Configure, About.
-- Edit models panel uses shared core and includes model add/edit/delete dialog.
-- Manual panel guide/screenshots exist in `tray/tqt3/docs/`.
+What works (per docs/commits, not verified by me):
+- Menu: Start/Stop/Restart/Kill, Status, Show Logs, Edit models, Model classes, Keys, Costs, Settings,
+  Export/Import/Doctor (placeholder), About, Configure.
+- Edit models (shared core) plus Add/Edit/Delete model dialog. User guide: `docs/tray/tqt3.md`.
 
-Missing / known gaps:
-- Service control is implemented in `src/kiko_process.cpp` via `systemctl --user` (not fully routed through presenter control).
-- Log panel reads SQLite directly (`src/kiko_log_panel.cpp`), not the management API.
-- Export / Import / Doctor are placeholders in TQt3 UI.
-- `compat_headers/` contains a large set of committed TQt forwarding headers.
-- No CI job builds/tests this target.
+Open items / mismatches:
+1. Export / Import / Doctor is a text placeholder (`kiko_applet.cpp:435`), although `kt_exchange` is linked.
+2. Service control (`kiko_process.cpp`, systemctl) and log panel (direct SQLite) are a second code path next to the presenter.
+3. No CI job; `tray/tools/build-q4os.sh` runs ctest but `tests/` is a separate project with no `add_test`.
+4. `tests/test_info_dialogs_app.cpp` is not in `tests/CMakeLists.txt`; `tests/test_log_panel.cpp` uses `QMainWindow`
+   (not `TQMainWindow`) - build not verified.
+5. Unit coverage is small: 4 state-machine tests + 2 models-panel tests; panels are checked by hand (`test_panels_app`).
+6. `README.bg-latin.md` is older than README.md.
+7. `compat_headers/` holds 326 committed forwarding headers.
+8. Other docs (`../STATUS.md`, root README, `../common/STATUS.md`) still say "never built" / "omits kt_exchange"; they predate 2026-12-11.
 
-Docs accuracy: mostly current
-- `README.md` describes build/install and main files.
-- `docs/guide.md` describes panels and includes screenshots.
-- `README.bg-latin.md` is older/original Latin-letter notes and may lag behind current behavior.
-
-Duplicates / overlaps: qt6 and gtk3 trays cover similar functionality on other desktops; process control overlaps with common presenter.
-
-Next steps:
-1. Build and smoke-test on a clean Q4OS/TDE machine.
-2. Decide whether to move process control to shared presenter.
-3. Implement Export/Import/Doctor UI.
-4. Consider reducing/cleaning committed `compat_headers/` if build allows.
-
-Audited: 2026-12-11, updated after local build/manual checks; evidence = git log / local build / source inspection
+Next steps: build and run `tests/` on a clean Q4OS (runbook in README.md), record the toolchain versions here, then freeze.
