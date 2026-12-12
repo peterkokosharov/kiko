@@ -26,7 +26,11 @@ Everything was written by agents. See:
 - [docs/READING-GUIDE.md](docs/READING-GUIDE.md) - the order to read the code in
 - `container/` - Dockerfile, driver `run.sh`, gate `convict-gate`, judge `opus-check.sh`, kill switch `stop.sh`
 - `service/` - systemd unit, FreeBSD rc.d script, launchd plist, sample `kernel.toml`
-- `tests/` - mock upstream, golden files from kikolib, Python/curl test helpers, the failing S01 test
+- `tests/` - mock upstream, golden files from kikolib, 52 Python tests (S01-S12, S15-S18), curl checks, step gates
+
+Hash-checked kit folders (`container/`, `service/`, `tools/`, `lib-kit/`, `tests/golden/`, `tests/lib/`) get no README or
+STATUS inside them; their sidecars sit next to them: `container.README.md`, `service.README.md`, `tools.README.md`,
+`lib-kit.STATUS.md`, `lib-kit-tools.README.md`, `tests/golden.*.md`, `tests/lib.*.md`.
 
 This folder is `rust/` of the kiko repository; nothing in it depends on where it lives.
 

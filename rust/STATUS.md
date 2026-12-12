@@ -50,6 +50,8 @@ Next steps:
 3. Create branch `rust-lib` or change the CI trigger before any kit run.
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+Last checked: 2026-12-12 (README/STATUS per folder added; sidecars for kit folders; `check_kit.py` run: RED, see
+`lib-kit.STATUS.md`; `check_rules.py --selftest` green; no cargo here, nothing built)
 
 ---------------------------------------------------------------------------------------------------------------
 KIT FOLDER SECTIONS (hash-checked by `lib-kit/tools/check_kit.py` + `lib-kit/KIT.sha256`; no file may go inside)
