@@ -4,6 +4,8 @@
 
 # tray/python - kiko tray, pystray variant
 
+User guide: [`docs/tray/windows.md`](../../docs/tray/windows.md) (the Windows guide; this variant behaves alike, differences not verified). Index: [`docs/tray/README.md`](../../docs/tray/README.md).
+
 ## What is here
 
 - `winapp.py`, `launcher.py`, `requirements.txt`: the Windows tray of the shared contract (icon colour from

@@ -4,6 +4,8 @@
 
 # tray/mac - macOS (Cocoa, Objective-C) view of the kiko tray
 
+User guide: none yet (experimental); the menus follow the Windows guide, [`docs/tray/windows.md`](../../docs/tray/windows.md). Index: [`docs/tray/README.md`](../../docs/tray/README.md).
+
 **Status: experimental.** The code was written without a Mac machine and has never been compiled or run; no CI job
 builds it and it has no tests of its own. The supported trays are Windows (`tray/win`) and GTK3 (`tray/gtk3`).
 

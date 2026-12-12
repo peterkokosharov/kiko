@@ -4,6 +4,8 @@
 
 # tray/tk - kiko tray, Tk 9 variant (stdlib only)
 
+User guide: [`docs/tray/windows.md`](../../docs/tray/windows.md) (the Windows guide; this variant behaves alike, differences not verified). Index: [`docs/tray/README.md`](../../docs/tray/README.md).
+
 ## What is here
 
 - `__main__.py`, `app.py`, `client.py`, `model.py`: the `kiko_tk` package (window with one tab per kiko-lite

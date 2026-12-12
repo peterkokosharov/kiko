@@ -18,7 +18,7 @@ What works:
 Missing / known gaps:
 - Optional view hooks (`kt_view.h:164-178`): `show_exchange`, `exchange_done`, `model_done` are set only by win/ and
   gtk3/. qt6, mac and tqt3 get a menu without Export / Import and an Edit window without Add/Edit/Delete.
-- tqt3 links only part of the core: `tqt3/CMakeLists.txt:73-76` omits kt_exchange, kt_model_form, kt_model_ops.
+- (stale as of 2026-12-12) tqt3 now links kt_exchange, kt_model_form and kt_model_ops (`tqt3/CMakeLists.txt` `kt_core`).
 - No autostart code anywhere in the core or the views (grep: only mac_host.m launchctl for start/stop).
 
 Docs accuracy: partly stale

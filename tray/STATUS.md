@@ -64,4 +64,6 @@ Next steps:
 2. Decide for qt6 / mac / tqt3: build once and add CI, or keep them experimental.
 3. Close the gtk3 gaps above (Delete key, double-click first).
 
+Last checked: 2026-12-12 (docs only). Mismatch: tqt3 is no longer "never built" - its own commits of 2026-12-11 say built and run on TDE; `common` omits-claim for kt_exchange is stale (tqt3 CMake links it). User guides moved to `docs/tray/` (index there).
+
 Audited: 2026-12-06 (refreshed after the 0.4.0 clean-up); evidence = file:line / git log
