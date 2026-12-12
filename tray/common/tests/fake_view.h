@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "kt_http.h"
+#include "kt_backend_form.h"
 #include "kt_edit.h"
 #include "kt_presenter.h"
 #include "kt_thread.h"
@@ -174,6 +175,14 @@ typedef struct {
     char              mr_code[48];
     char              mr_message[480];
     char              mr_ref[112];
+    /* the Providers window (enabled by fv_enable_providers) */
+    int               nprov;            /* show_providers calls */
+    int               prov_focus, prov_rows;
+    char              prov_status[480];
+    char              prov_table[2048]; /* the cells of kt_bk_cell joined with '|', one row per line */
+    int               npr;              /* providers_done calls */
+    int               pr_kind, pr_ok, pr_test_ok, pr_test_ms, pr_upstream;
+    char              pr_name[48], pr_code[48], pr_message[480];
 } fake_view;
 
 static void fv_bind(void *c, const kt_events *e) { fake_view *v = (fake_view *)c; v->events = e; v->bound = 1; }
@@ -306,6 +315,49 @@ static void fv_model_done(void *c, const kt_model_result *r)
     snprintf(v->mr_code, sizeof v->mr_code, "%s", r->code ? r->code : "");
     snprintf(v->mr_message, sizeof v->mr_message, "%s", r->message ? r->message : "");
     snprintf(v->mr_ref, sizeof v->mr_ref, "%s", r->key_ref ? r->key_ref : "");
+}
+
+static void fv_show_providers(void *c, const struct kt_bklist *l, const char *status, int focus)
+{
+    fake_view *v = (fake_view *)c;
+    int r, col, n = kt_bk_list_count(l);
+    size_t pos = 0;
+    v->nprov++;
+    v->prov_focus = focus;
+    v->prov_rows = n;
+    snprintf(v->prov_status, sizeof v->prov_status, "%s", status ? status : "");
+    v->prov_table[0] = '\0';
+    for (r = 0; r < n; r++) {
+        for (col = 0; col < KT_BK_NCOLS; col++) {
+            char cell[128];
+            int k;
+            kt_bk_cell(kt_bk_list_get(l, r), col, cell, sizeof cell);
+            k = snprintf(v->prov_table + pos, sizeof v->prov_table - pos, "%s%s", col ? "|" : "", cell);
+            if (k > 0 && pos + (size_t)k < sizeof v->prov_table) pos += (size_t)k;
+        }
+        if (pos + 1 < sizeof v->prov_table) { v->prov_table[pos++] = '\n'; v->prov_table[pos] = '\0'; }
+    }
+}
+
+static void fv_providers_done(void *c, const kt_prov_result *r)
+{
+    fake_view *v = (fake_view *)c;
+    v->npr++;
+    v->pr_kind = (int)r->kind;
+    v->pr_ok = r->ok;
+    v->pr_test_ok = r->test_ok;
+    v->pr_test_ms = r->test_ms;
+    v->pr_upstream = r->upstream_models;
+    snprintf(v->pr_name, sizeof v->pr_name, "%s", r->name ? r->name : "");
+    snprintf(v->pr_code, sizeof v->pr_code, "%s", r->code ? r->code : "");
+    snprintf(v->pr_message, sizeof v->pr_message, "%s", r->message ? r->message : "");
+}
+
+/* Call after fv_init and before kt_presenter_new: the menu then offers "Providers...". */
+static void fv_enable_providers(kt_view *out)
+{
+    out->show_providers = fv_show_providers;
+    out->providers_done = fv_providers_done;
 }
 
 /* Call after fv_init and before kt_presenter_new: the view answers model dialog results. */

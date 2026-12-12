@@ -174,7 +174,7 @@ endif()
 if(KT_BUILD_TESTS)
   enable_testing()
   foreach(t test_json test_http test_mask test_ini test_util_icon test_edit test_exchange test_presenter test_socket
-          test_model_dialog)
+          test_model_dialog test_providers)
     add_executable(${t} common/tests/${t}.c)
     target_include_directories(${t} PRIVATE common/tests)
     target_link_libraries(${t} PRIVATE kt_common)
