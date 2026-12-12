@@ -21,3 +21,5 @@ Next steps:
 1. Add a small test for check_ai_header.py (the `LLM:` acceptance is a policy worth pinning).
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README added; ran: 14 tests OK)

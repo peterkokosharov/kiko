@@ -33,3 +33,5 @@ Next steps:
 3. Decide `LLM:` vs `AI models:` and make the checker strict.
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README added; tools/tests 14 tests OK; check_ai_header.py exits 1 today (3 files in tray/tqt3/tests have no attribution line, so the header suite is red); run_tests.py not run in full)

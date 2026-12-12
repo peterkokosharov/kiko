@@ -29,3 +29,5 @@ Next steps:
 1. Add tests/__init__.py or fix the documented command; keep the long tests out of a quick run.
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README added; test_ai_header.py ran: FAILED (3 tqt3 test files lack the attribution line); test_portable.py did not finish in 280 s and showed at least one F before the timeout (not diagnosed, not verified))

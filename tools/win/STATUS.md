@@ -36,3 +36,5 @@ Next steps:
 2. Run the install tests on a Windows machine and record the result.
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README added; usage lines compared with the install.py and kiko_chain.py docstrings; installer not run)
