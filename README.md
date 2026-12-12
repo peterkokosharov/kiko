@@ -94,7 +94,7 @@ open items, last checked). Folders that are packaged or hash-checked keep these 
 
 | Folder | One line |
 |---|---|
-| `.github/workflows/` | CI workflows (tests, Windows tray, PyPI publishing, kernel gates) |
+| `.github/workflows/` | CI workflows (tests, Windows tray, PyPI publishing, kernel gates); notes in `docs/CI-WORKFLOWS.md` (kit path: no files added there) |
 | `docs/` | Install, build, API contract, design notes, research; user guides of the trays in `docs/tray/` |
 | `gateway/` | The proxy `kiko_lite`, `kikolib`, `kiko_runtime_lib`, demos and the gateway tests |
 | `web/` | Admin web UI (stdlib Python) |

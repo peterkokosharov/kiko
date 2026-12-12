@@ -21,6 +21,7 @@ User, install, design and test documentation for kiko. Plain Markdown; nothing h
 - Build and publish: BUILD.md, BUILD-MATRIX.md, GUI-LAYER.md, PUBLISHING-KIKO-LITE.md, PUBLISHING-KIKOLIB.md.
 - Test plans: TEST-PLAN-MACOS.md, TEST-PLAN-MINT.md, TEST-PLAN-PLASMA.md, TEST-PLAN-WINDOWS.md.
 - Other: STDLIB-2.md, REVIEW-NOTES.md (2026-11-24 snapshot), kikolib-review-beam.md, STATUS.md.
+- CI: CI-WORKFLOWS.md (what each GitHub workflow does; sidecar, because `.github/` is a kit path) and CI-WORKFLOWS.STATUS.md.
 
 ## How to use
 Start with INSTALL.md. Docs name commands and paths of other folders; if a command fails, check STATUS.md
