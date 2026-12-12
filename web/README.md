@@ -48,8 +48,7 @@ it (proxy, web, health prober, log pruner). Save validates (ports 1-65535, hosts
 through `kikolib/tomlwrite.py`, which keeps comments and order and replaces the file atomically. An empty box
 removes the key (default). A field you did not change is not written into the file. "Restart needed" appears when the
 file holds a server value (host, port, no-auth) that differs from what this web process started with. The page also
-shows the ready `ANTHROPIC_BASE_URL=http://<proxy host>:<proxy port>` line for clients. `[spy]` is shown but spy is
-not built yet. `proxy.no_auth` is refused together with a non-loopback proxy host. The raw key=value editor is gone;
+shows the ready `ANTHROPIC_BASE_URL=http://<proxy host>:<proxy port>` line for clients. `[spy]` is shown (the spy viewer exists: `../spy/`). `proxy.no_auth` is refused together with a non-loopback proxy host. The raw key=value editor is gone;
 the four old DB settings (monthly cap, billing off, health interval, health skip list) are read from the file first (an old DB value is shown in its box, marked "from DB", and kept on save; a cap of 0 means no cap)
 and from the database only when the file has no such key.
 
@@ -91,6 +90,8 @@ sent upstream. A provider that is in use by a model cannot be deleted.
 `ui.py` (routing, login, static) · `security.py` · `render.py` · `dashboard.py` · `models.py` · `providers.py` · `classes.py`
 (classes + aliases) · `billing.py` (billing, logs, text log) · `settings.py` · `static/style.css`, `static/live.js`.
 
-Tests: `.venv/Scripts/python -m pytest tests/kiko/test_web_ui.py`.
+Tests: `cd gateway && python -m pytest tests/kiko/test_web_ui.py tests/kiko/test_web_settings.py tests/kiko/test_web_timeouts.py`
+with `PYTHONPATH=<repo>:<repo>/gateway` (86 tests; green = `86 passed`, about 30 s). Red: read the failing assertion; an
+ImportError means a wrong PYTHONPATH. Folder state: [STATUS.md](STATUS.md). Assets: [static/](static/README.md).
 
 The spy (live request and server log viewer on base_port + 2) is documented in [spy/README.md](../spy/README.md).

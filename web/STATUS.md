@@ -5,12 +5,12 @@ Purpose: server-rendered admin UI for the kiko database (models, providers, clas
 State: partial (code complete, shipped nowhere)
 Evidence:
 - git log -1 -- web: 1723812 2026-11-29 (static/: 6f0290e 2026-11-09, initial monorepo)
-- 1131 lines of Python in web/*.py (largest: models.py 264, billing.py 231, security.py 227)
+- 1483 lines of Python in web/*.py, 11 files (largest: models.py 264, billing.py 231, security.py 227)
 - packaging/build-deb.sh:40-43 copies only kikolib, kiko_lite, kiko_runtime_lib, tray/tools; no web/
 
 What works:
 - Start `python -m web` (port base_port+1, README.md:12-20). Tests live in gateway/tests/kiko/test_web_ui.py,
-  test_web_settings.py, test_web_timeouts.py, test_web_ui_legacy_default.py, test_webui*.py; not run by this audit
+  test_web_settings.py, test_web_timeouts.py; not run by the first audit (test_web_ui_legacy_default.py and test_webui*.py named there do not exist)
   (run_tests suite "gateway kiko_lite/kikolib/web/spy (pytest)" covers them; test-results.txt is from an older commit).
 
 Missing / known gaps:
@@ -31,3 +31,5 @@ Next steps:
 3. Unify the header line format.
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (ran on Windows, Python 3.14: test_web_ui 60, test_web_settings 23, test_web_timeouts 3 = 86 passed; the files test_web_ui_legacy_default.py and test_webui*.py named above do not exist; README spy and test-path sentences fixed)
