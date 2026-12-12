@@ -293,6 +293,15 @@ Do not ping again and again. Free models answer "too many requests" and then nee
 
 The web console also has pages **Logs** and **Text log** (`http://127.0.0.1:4001`).
 
+## Configuration (from the code, `tray/win/win_main.c`)
+
+The native tray reads, strongest first: the environment (`KIKO_TRAY_COMMAND`, `KIKO_PORT`, `KIKO_API_TOKEN`), then
+`kiko-tray.ini` next to the exe (`command`, `port`, `token_file`; `%VAR%` is expanded in `token_file`), then the
+defaults: port 4000, token file `api-token` in the `.kiko` folder of your user profile, and **no start command**
+(Start then says so). The Settings window only shows these values.
+
+Screenshots: to be added by the owner (none exist yet for the Windows tray).
+
 ## Quick reminders
 
 - Save changes first, close afterwards. **Cancel** throws your edits away.

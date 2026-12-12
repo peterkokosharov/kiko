@@ -409,7 +409,7 @@ No GUI tests (headless CI).
 | `gtk_host.c` | `kt_host` implementation: `systemctl --user start/stop/restart kiko-lite` |
 | `gtk_internal.h` | Private declarations |
 | `README.md` | User-facing build/install docs |
-| `docs/GTK3-TRAY.md` | **This file** — technical documentation |
+| `docs/tray/gtk3-technical.md` | **This file** — technical documentation |
 
 ---
 

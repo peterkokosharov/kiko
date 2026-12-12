@@ -38,7 +38,7 @@ Exact gtk3 gaps against win/ (ported 2026-12-05, 56ee529):
 3. No per-monitor DPI handling; only 200% looked at.
 4. Key store is "open seahorse" only; the model dialog cannot add a key.
 5. No automated test of the GTK layer; docs disagree whether it ran (README untested vs BUILD.md "verified 6/6").
-6. gtk3/docs/GTK3-TRAY.md has nothing on the three new windows.
+6. docs/tray/gtk3-technical.md (was gtk3/docs/GTK3-TRAY.md) has nothing on the three new windows.
 
 Old root files: `kiko_tray_linux.c`, `kiko_tray.py`, `pyproject.toml`, `installer.cfg`, `kiko_build_tray.py` and the old
 pystray tray in `python/` were removed in 0.4.0 (commit 6ed4164). `python/` keeps only `winapp.py` + `launcher.py`.

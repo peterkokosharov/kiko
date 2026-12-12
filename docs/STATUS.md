@@ -33,7 +33,7 @@ Per doc:
 - STDLIB-2.md (proposal 2026-11-22, "not yet implemented"): partly stale; kikolib is published (tags v0.3.1/v0.3.2).
 - KIKO-AND-CLI.md: Codex and Gemini sections duplicate docs/clients/ (see docs/clients/STATUS.md).
 - openrouter-local-proxy.md, kikolib-review-beam.md, CLAUDE-CHAIN-WINDOWS.md, TEST-PLAN-*.md: not verified.
-- TRAY-USER-GUIDE.md vs .bg.md: same length (302 lines), likely in sync; not diffed.
+- docs/tray/windows.md vs windows.bg.md (moved from docs/): same length (302 lines), likely in sync; not diffed.
 
 Duplicates / overlaps: Linux install x3; KIKO-AND-CLI vs docs/clients; docs/gateway/GITHUB-DEPLOY vs
 PUBLISHING-KIKO-LITE/KIKOLIB.

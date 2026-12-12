@@ -9,11 +9,11 @@ The applet runs inside the TDE kicker panel. Its icon reflects Kiko status:
 - normal icon: Kiko is running and healthy;
 - attention/error icon: Kiko is stopped, unreachable, or reports an error.
 
-![Kicker panel with Kiko applet](screenshots/kicker-panel.png)
+![Kicker panel with Kiko applet](screenshots/tqt3/kicker-panel.png)
 
 Tray area (cropped):
 
-![Kicker tray area](screenshots/kicker-tray-area.png)
+![Kicker tray area](screenshots/tqt3/kicker-tray-area.png)
 
 ## Menu
 
@@ -31,7 +31,7 @@ Right-clicking the applet opens the menu:
 - **Configure...** - selects a config path.
 - **About** - shows tray information.
 
-![Kiko menu](screenshots/kicker-menu-crop.png)
+![Kiko menu](screenshots/tqt3/kicker-menu-crop.png)
 
 ## Status panel
 
@@ -47,7 +47,7 @@ Shows the current Kiko state from the gateway:
 
 Use it to confirm that the local gateway is running and reachable.
 
-![Status](screenshots/01_Status.png)
+![Status](screenshots/tqt3/01_Status.png)
 
 ## Model classes panel
 
@@ -59,7 +59,7 @@ Shows the configured model classes as a read-only table:
 
 This panel is informational; classes are not edited here.
 
-![Model classes](screenshots/02_Model_classes.png)
+![Model classes](screenshots/tqt3/02_Model_classes.png)
 
 ## Keys panel
 
@@ -69,7 +69,7 @@ Shows API key presence for configured providers/backends.
 - Does not show key values.
 - Useful for diagnosing missing credentials without exposing secrets.
 
-![Keys](screenshots/03_Keys.png)
+![Keys](screenshots/tqt3/03_Keys.png)
 
 ## Costs panel
 
@@ -80,7 +80,7 @@ Shows usage and cost totals from Kiko:
 
 Use it to see which models are consuming tokens/cost.
 
-![Costs](screenshots/04_Costs.png)
+![Costs](screenshots/tqt3/04_Costs.png)
 
 ## Settings panel
 
@@ -93,7 +93,7 @@ Shows local tray/applet settings:
 
 This dialog is read-only. Settings are read from environment/config.
 
-![Settings](screenshots/05_Settings.png)
+![Settings](screenshots/tqt3/05_Settings.png)
 
 ## About panel
 
@@ -104,7 +104,7 @@ Shows basic application information:
 - author;
 - license.
 
-![About](screenshots/06_About.png)
+![About](screenshots/tqt3/06_About.png)
 
 ## Edit models panel
 
@@ -123,7 +123,7 @@ Available actions:
 
 Use this panel when adding or fixing model routing/configuration.
 
-![Edit models](screenshots/07_Edit_models.png)
+![Edit models](screenshots/tqt3/07_Edit_models.png)
 
 ## Logs panel
 
@@ -133,7 +133,7 @@ Typical columns include timestamp, model, route, token counts, cost, latency, at
 
 Use it to inspect recent requests and diagnose failing or expensive model calls.
 
-![Logs](screenshots/08_Logs.png)
+![Logs](screenshots/tqt3/08_Logs.png)
 
 ## Notes
 
