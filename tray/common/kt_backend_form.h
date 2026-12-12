@@ -20,6 +20,10 @@
 extern "C" {
 #endif
 
+/* kiko allows a note of 500 CHARACTERS (code points); UTF-8 needs up to 4 bytes each. */
+#define KT_BK_NOTE_MAX   500
+#define KT_BK_NOTE_BYTES (4 * KT_BK_NOTE_MAX + 4)
+
 /* One backend as listed.  Numbers that kiko leaves out are -1 (port, status_ms) or 0. */
 typedef struct {
     char name[40];
@@ -32,7 +36,7 @@ typedef struct {
     char vendor[16];
     char status[16];          /* ok | down | starting | auth_failed | "" */
     char status_error[208];
-    char note[512];
+    char note[KT_BK_NOTE_BYTES];
     char config_dir[260];
     int  port;
     int  status_ms;
@@ -59,6 +63,11 @@ void        kt_bk_cell(const kt_bk *b, int col, char *buf, size_t sz);
 /* "enabled, running" style one-line summary of the selected backend for the status line. */
 void        kt_bk_describe(const kt_bk *b, char *buf, size_t sz);
 
+/* String helpers (UTF-8 safe: a copy that does not fit is cut on a character boundary). */
+void   kt_bk_copy(char *dst, size_t sz, const char *src);
+void   kt_bk_trim_copy(char *dst, size_t sz, const char *src);
+size_t kt_bk_chars(const char *s);                 /* code points, as kiko counts them */
+
 /* The catalogue kiko can fill in (gateway/kiko_lite/backends.py CATALOGUE): names only; kiko owns the defaults. */
 int         kt_bk_catalogue_count(void);
 const char *kt_bk_catalogue_name(int i);
@@ -75,7 +84,7 @@ typedef struct kt_bk_form {
     char key[112];            /* a NAME (the profile prefix is added) or a full reference; "" = no key */
     char launcher[16];
     char port[12];            /* as typed */
-    char note[512];
+    char note[KT_BK_NOTE_BYTES];
     int  confidential_ok, allow_env_keys, managed, autostart, enabled;
     int  from_catalogue;      /* Add only: take kiko's catalogue defaults for `name`; the other fields are not sent */
 } kt_bk_form;

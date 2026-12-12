@@ -129,7 +129,7 @@ add_library(kt_core_test STATIC
     ${KT_COMMON}/kt_util.c ${KT_COMMON}/kt_json.c ${KT_COMMON}/kt_http.c ${KT_COMMON}/kt_mask.c
     ${KT_COMMON}/kt_thread.c ${KT_COMMON}/kt_dialog.c ${KT_COMMON}/kt_ini.c ${KT_COMMON}/kt_icon.c
     ${KT_COMMON}/kt_edit.c ${KT_COMMON}/kt_presenter.c
-    ${KT_COMMON}/kt_model_ops.c ${KT_COMMON}/kt_model_form.c ${KT_COMMON}/kt_backend_form.c ${KT_COMMON}/kt_backend_ops.c ${KT_COMMON}/kt_exchange.c
+    ${KT_COMMON}/kt_model_ops.c ${KT_COMMON}/kt_model_form.c ${KT_COMMON}/kt_backend_form.c ${KT_COMMON}/kt_backend_body.c ${KT_COMMON}/kt_backend_ops.c ${KT_COMMON}/kt_exchange.c
     ${KT_CJSON}/cJSON.c)
 set_target_properties(kt_core_test PROPERTIES POSITION_INDEPENDENT_CODE ON C_STANDARD 11 C_EXTENSIONS ON)
 target_include_directories(kt_core_test PUBLIC ${KT_COMMON} ${KT_CJSON})

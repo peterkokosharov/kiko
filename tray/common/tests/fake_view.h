@@ -298,7 +298,7 @@ static void fv_exchange_done(void *c, const kt_exchange_result *r)
 }
 
 /* Call after fv_init and before kt_presenter_new: the menu then offers "Export / Import...". */
-static void fv_enable_exchange(kt_view *out)
+static inline void fv_enable_exchange(kt_view *out)
 {
     out->show_exchange = fv_show_exchange;
     out->exchange_done = fv_exchange_done;
@@ -354,17 +354,17 @@ static void fv_providers_done(void *c, const kt_prov_result *r)
 }
 
 /* Call after fv_init and before kt_presenter_new: the menu then offers "Providers...". */
-static void fv_enable_providers(kt_view *out)
+static inline void fv_enable_providers(kt_view *out)
 {
     out->show_providers = fv_show_providers;
     out->providers_done = fv_providers_done;
 }
 
 /* Call after fv_init and before kt_presenter_new: the view answers model dialog results. */
-static void fv_enable_model(kt_view *out) { out->model_done = fv_model_done; }
+static inline void fv_enable_model(kt_view *out) { out->model_done = fv_model_done; }
 
 /* Call after fv_init and before kt_presenter_new: the Models item then opens the editor, not the table. */
-static void fv_enable_edit(kt_view *out) { out->show_models_edit = fv_show_edit; }
+static inline void fv_enable_edit(kt_view *out) { out->show_models_edit = fv_show_edit; }
 
 static void fv_run(void *c) { (void)c; }
 static void fv_quit(void *c) { ((fake_view *)c)->quit_called = 1; }

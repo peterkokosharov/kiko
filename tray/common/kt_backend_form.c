@@ -16,21 +16,49 @@ struct kt_bklist {
     int    n;
 };
 
-static void copy(char *dst, size_t sz, const char *src) { snprintf(dst, sz, "%s", src ? src : ""); }
+/* Copies at most sz-1 bytes, never cutting inside a UTF-8 sequence. */
+void kt_bk_copy(char *dst, size_t sz, const char *src)
+{
+    size_t n = src ? strlen(src) : 0;
+    if (!sz) return;
+    if (n >= sz) {
+        n = sz - 1;
+        while (n > 0 && ((unsigned char)src[n] & 0xC0) == 0x80) n--;   /* src[n] is a continuation byte: back up */
+    }
+    if (n) memcpy(dst, src, n);
+    dst[n] = '\0';
+}
 
-static void trim_copy(char *dst, size_t sz, const char *src)
+/* trimmed copy (spaces, tabs, CR, LF at both ends) */
+void kt_bk_trim_copy(char *dst, size_t sz, const char *src)
 {
     const char *s = src ? src : "", *end;
     size_t n;
+    char *tmp;
     while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') s++;
     end = s + strlen(s);
     while (end > s && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' || end[-1] == '\n')) end--;
-    n = (size_t)(end - s);
     if (!sz) return;
-    if (n >= sz) n = sz - 1;
-    memcpy(dst, s, n);
-    dst[n] = '\0';
+    n = (size_t)(end - s);
+    tmp = (char *)malloc(n + 1);
+    if (!tmp) { dst[0] = '\0'; return; }
+    memcpy(tmp, s, n);
+    tmp[n] = '\0';
+    kt_bk_copy(dst, sz, tmp);
+    free(tmp);
 }
+
+/* Characters (code points), as kiko counts them. */
+size_t kt_bk_chars(const char *s)
+{
+    size_t n = 0;
+    for (; s && *s; s++)
+        if (((unsigned char)*s & 0xC0) != 0x80) n++;
+    return n;
+}
+
+#define copy kt_bk_copy
+#define trim_copy kt_bk_trim_copy
 
 static int ieq(const char *a, const char *b) { return kt_strncasecmp(a, b, strlen(a) + 1) == 0 && strlen(a) == strlen(b); }
 
@@ -139,8 +167,13 @@ static void status_text(const kt_bk *b, char *buf, size_t sz)
         else copy(buf, sz, "ok");
         return;
     }
-    if (b->status_error[0]) snprintf(buf, sz, "%s: %.60s", b->status, b->status_error);
-    else copy(buf, sz, b->status);
+    if (b->status_error[0]) {
+        char cut[64];
+        copy(cut, sizeof cut, b->status_error);          /* at most 63 bytes, never inside a character */
+        snprintf(buf, sz, "%s: %s", b->status, cut);
+    } else {
+        copy(buf, sz, b->status);
+    }
 }
 
 void kt_bk_cell(const kt_bk *b, int col, char *buf, size_t sz)
@@ -156,7 +189,7 @@ void kt_bk_cell(const kt_bk *b, int col, char *buf, size_t sz)
         if (is_local_kind(b) && b->port > 0) { snprintf(buf, sz, "127.0.0.1:%d", b->port); break; }
         if (strncmp(u, "https://", 8) == 0) u += 8;
         else if (strncmp(u, "http://", 7) == 0) u += 7;
-        snprintf(buf, sz, "%.60s", u);
+        copy(buf, sz < 61 ? sz : 61, u);                 /* at most 60 bytes, never inside a character */
         break;
     }
     case 4:
@@ -359,6 +392,15 @@ static int check_conn(const kt_bk_form *f, char *err, size_t esz, int *field)
         *field = KT_BK_F_URL;
         return 1;
     }
+    {   /* a port, when given, is a whole number (kiko's own range rule applies to managed backends) */
+        char pt[12];
+        size_t i;
+        trim_copy(pt, sizeof pt, f->port);
+        for (i = 0; pt[i]; i++)
+            if (pt[i] < '0' || pt[i] > '9') {
+                snprintf(err, esz, "The port must be a number."); *field = KT_BK_F_PORT; return 1;
+            }
+    }
     if (f->managed) {
         long v = 0;
         char pt[12], *end;
@@ -381,7 +423,7 @@ static int check_conn(const kt_bk_form *f, char *err, size_t esz, int *field)
 
 int kt_bk_validate(const kt_bk_form *f, const kt_bklist *list, char *err, size_t esz)
 {
-    char dummy[4], nt[512];
+    char dummy[4], nt[KT_BK_NOTE_BYTES];
     int fld = 0;
     size_t i;
     if (!err || !esz) { err = dummy; esz = sizeof dummy; }
@@ -398,8 +440,8 @@ int kt_bk_validate(const kt_bk_form *f, const kt_bklist *list, char *err, size_t
         }
         if (f->from_catalogue) return KT_BK_OK;       /* kiko fills the rest and checks it */
     }
-    if (strcmp(f->kind, "provider") && strcmp(f->kind, "openai_compat") && strcmp(f->kind, "local_proxy")
-        && strcmp(f->kind, "cli_gateway")) {
+    if (!f->orig[0] && strcmp(f->kind, "provider") && strcmp(f->kind, "openai_compat")
+        && strcmp(f->kind, "local_proxy") && strcmp(f->kind, "cli_gateway")) {   /* an edit keeps the kind kiko has */
         snprintf(err, esz, "The kind must be one of provider, openai_compat, local_proxy, cli_gateway.");
         return KT_BK_F_KIND;
     }
@@ -421,80 +463,7 @@ int kt_bk_validate(const kt_bk_form *f, const kt_bklist *list, char *err, size_t
     trim_copy(nt, sizeof nt, f->note);
     for (i = 0; nt[i]; i++)
         if ((unsigned char)nt[i] < 32) { snprintf(err, esz, "The note must be one line."); return KT_BK_F_NOTE; }
-    if (strlen(nt) > 500) { snprintf(err, esz, "The note may have at most 500 characters."); return KT_BK_F_NOTE; }
+    if (kt_bk_chars(nt) > KT_BK_NOTE_MAX) { snprintf(err, esz, "The note may have at most 500 characters."); return KT_BK_F_NOTE; }
     return KT_BK_OK;
 }
 
-/* ---------------------------------------------------------------- bodies */
-
-static char *print_free(kt_json *obj)
-{
-    char *s = obj ? cJSON_PrintUnformatted(obj) : NULL;
-    char *out = s ? kt_strdup(s) : NULL;
-    if (s) cJSON_free(s);
-    cJSON_Delete(obj);
-    return out;
-}
-
-/* text field: absent when equal to before; null when cleared; the text otherwise. */
-static void put_text(kt_json *o, const char *key, const char *now, const char *before, int create)
-{
-    char a[512], b[512];
-    trim_copy(a, sizeof a, now);
-    trim_copy(b, sizeof b, before);
-    if (create) { if (a[0]) cJSON_AddStringToObject(o, key, a); return; }
-    if (strcmp(a, b) == 0) return;
-    if (a[0]) cJSON_AddStringToObject(o, key, a);
-    else cJSON_AddNullToObject(o, key);
-}
-
-static void put_port(kt_json *o, const char *now, const char *before, int create)
-{
-    char a[12], b[12];
-    trim_copy(a, sizeof a, now);
-    trim_copy(b, sizeof b, before);
-    if (create && !a[0]) return;
-    if (!create && strcmp(a, b) == 0) return;
-    if (a[0]) cJSON_AddNumberToObject(o, "port", (double)atoi(a));
-    else cJSON_AddNullToObject(o, "port");
-}
-
-static void put_flag(kt_json *o, const char *key, int now, const int *before)
-{
-    if (before && (now != 0) == (*before != 0)) return;
-    cJSON_AddBoolToObject(o, key, now != 0);
-}
-
-static char *body(const kt_bk_form *now, const kt_bk_form *before)
-{
-    kt_json *o = cJSON_CreateObject();
-    int create = before == NULL;
-    char kref[112], bref[112];
-    if (!o) return NULL;
-    if (create) {
-        cJSON_AddStringToObject(o, "name", now->name);
-        if (now->from_catalogue) {
-            cJSON_AddTrueToObject(o, "from_catalogue");
-            return print_free(o);
-        }
-    }
-    if (create || strcmp(now->kind, before->kind) != 0) cJSON_AddStringToObject(o, "kind", now->kind);
-    put_text(o, "provider_type", now->provider_type, before ? before->provider_type : "", create);
-    put_text(o, "base_url", now->base_url, before ? before->base_url : "", create);
-    kt_bk_key_ref(now, kref, sizeof kref);
-    if (before) kt_bk_key_ref(before, bref, sizeof bref); else bref[0] = '\0';
-    put_text(o, "key_ref", kref, bref, create);
-    put_text(o, "profile", now->profile, before ? before->profile : "", create);
-    put_text(o, "launcher", now->launcher, before ? before->launcher : "", create);
-    put_port(o, now->port, before ? before->port : "", create);
-    put_text(o, "note", now->note, before ? before->note : "", create);
-    put_flag(o, "confidential_ok", now->confidential_ok, before ? &before->confidential_ok : NULL);
-    put_flag(o, "allow_env_keys", now->allow_env_keys, before ? &before->allow_env_keys : NULL);
-    put_flag(o, "managed", now->managed, before ? &before->managed : NULL);
-    put_flag(o, "autostart", now->autostart, before ? &before->autostart : NULL);
-    put_flag(o, "enabled", now->enabled, before ? &before->enabled : NULL);
-    return print_free(o);
-}
-
-char *kt_bk_create_body(const kt_bk_form *f) { return body(f, NULL); }
-char *kt_bk_update_body(const kt_bk_form *now, const kt_bk_form *before) { return body(now, before); }

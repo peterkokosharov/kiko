@@ -124,7 +124,7 @@ static void test_validate(void)
     snprintf(f.launcher, sizeof f.launcher, "cgw");
     CHECK_INT(bad(&f, l, NULL), KT_BK_OK);
     snprintf(f.port, sizeof f.port, "80");              CHECK_INT(bad(&f, l, "1024 to 65535"), KT_BK_F_PORT);
-    snprintf(f.port, sizeof f.port, "x1");              CHECK_INT(bad(&f, l, "1024 to 65535"), KT_BK_F_PORT);
+    snprintf(f.port, sizeof f.port, "x1");              CHECK_INT(bad(&f, l, "must be a number"), KT_BK_F_PORT);
     snprintf(f.port, sizeof f.port, "4101");            CHECK_INT(bad(&f, l, NULL), KT_BK_OK);
     snprintf(f.kind, sizeof f.kind, "local_proxy");     CHECK_INT(bad(&f, l, "Only a cli_gateway"), KT_BK_F_KIND);
     /* profile and confidentiality */
@@ -474,6 +474,124 @@ static void test_test_delete_start(void)
     teardown();
 }
 
+
+/* ---------------------------------------------------------------- review fixes: UTF-8 notes, port, kinds, keys */
+
+static kt_bklist *one_backend(const char *kind, const char *note)
+{
+    char js[3000];
+    kt_json *j;
+    kt_bklist *l;
+    snprintf(js, sizeof js, "[{\"name\":\"nb\",\"kind\":\"%s\",\"base_url\":\"https://api.example.org/v1\","
+             "\"enabled\":true,\"confidential_ok\":true,\"note\":\"%s\"}]", kind, note);
+    j = kt_json_parse(js, strlen(js));
+    l = kt_bk_list_parse(j);
+    kt_json_free(j);
+    return l;
+}
+
+static void repeat(char *dst, const char *unit, int n)
+{
+    int i;
+    dst[0] = '\0';
+    for (i = 0; i < n; i++) strcat(dst, unit);
+}
+
+static void test_utf8_note(void)
+{
+    char note[2200], small[4];
+    kt_bklist *l;
+    kt_bk_form before, now;
+    char err[200], *b;
+    repeat(note, "\xD0\xB4", 300);                          /* 300 Cyrillic letters = 600 bytes */
+    l = one_backend("openai_compat", note);
+    kt_bk_form_from(kt_bk_list_get(l, 0), &before);
+    CHECK_INT((long)strlen(before.note), 600);              /* not cut at 511 bytes */
+    CHECK_INT((long)kt_bk_chars(before.note), 300);
+    now = before;
+    now.enabled = 0;
+    CHECK_INT(kt_bk_validate(&now, NULL, err, sizeof err), KT_BK_OK);     /* an unrelated edit still saves */
+    b = kt_bk_update_body(&now, &before);
+    CHECK_STR(b, "{\"enabled\":false}");                     /* the note is not resent, not damaged */
+    free(b);
+    kt_bk_list_free(l);
+    repeat(now.note, "\xD0\xB4", 500);
+    CHECK_INT(kt_bk_validate(&now, NULL, err, sizeof err), KT_BK_OK);     /* 500 characters: the limit */
+    repeat(now.note, "\xD0\xB4", 501);
+    CHECK_INT(kt_bk_validate(&now, NULL, err, sizeof err), KT_BK_F_NOTE);
+    CHECK(strstr(err, "at most 500 characters") != NULL);
+    /* a copy that does not fit is cut on a character boundary */
+    kt_bk_copy(small, sizeof small, "\xD0\xB4\xD0\xB4");   /* 4 bytes into 4 (3 usable): one letter */
+    CHECK_STR(small, "\xD0\xB4");
+    kt_bk_copy(small, sizeof small, "ab\xD0\xB4");           /* the letter would end at byte 4: dropped whole */
+    CHECK_STR(small, "ab");
+}
+
+static void test_port_kind_keys(void)
+{
+    kt_bk_form f;
+    kt_bklist *l;
+    char err[300], *b;
+    valid_new(&f);
+    snprintf(f.port, sizeof f.port, "12x");
+    CHECK_INT(bad(&f, NULL, "port must be a number"), KT_BK_F_PORT);     /* not managed: still a number */
+    snprintf(f.port, sizeof f.port, "4100");
+    CHECK_INT(bad(&f, NULL, NULL), KT_BK_OK);
+    /* an unknown kind (a newer kiko) is kept on Edit, not turned into "provider" */
+    l = one_backend("future_kind", "");
+    kt_bk_form_from(kt_bk_list_get(l, 0), &f);
+    CHECK_INT(kt_bk_validate(&f, NULL, err, sizeof err), KT_BK_OK);
+    {
+        kt_bk_form before = f;
+        snprintf(f.note, sizeof f.note, "x");
+        b = kt_bk_update_body(&f, &before);
+        CHECK_STR(b, "{\"note\":\"x\"}");
+        free(b);
+    }
+    kt_bk_list_free(l);
+    /* keystore:/work/NAME is a path reference of profile work */
+    valid_new(&f);
+    snprintf(f.profile, sizeof f.profile, "WORK");
+    snprintf(f.key, sizeof f.key, "keystore:/work/MY_KEY");
+    CHECK_INT(bad(&f, NULL, NULL), KT_BK_OK);
+    snprintf(f.profile, sizeof f.profile, "FREE");
+    CHECK_INT(bad(&f, NULL, "names profile work"), KT_BK_F_KEY);
+    /* a long status error is cut on a character boundary in the table */
+    {
+        char js[900], cell[80], cyr[300];
+        kt_json *j;
+        kt_bklist *bl;
+        repeat(cyr, "\xD0\xB4", 100);
+        snprintf(js, sizeof js, "[{\"name\":\"nb\",\"kind\":\"openai_compat\",\"enabled\":true,\"status\":\"down\","
+                 "\"status_error\":\"%s\"}]", cyr);
+        j = kt_json_parse(js, strlen(js));
+        bl = kt_bk_list_parse(j);
+        kt_json_free(j);
+        kt_bk_cell(kt_bk_list_get(bl, 0), 5, cell, sizeof cell);
+        CHECK_INT((long)((strlen(cell) - strlen("down: ")) % 2), 0);     /* whole letters only */
+        kt_bk_list_free(bl);
+    }
+}
+
+static void test_busy_refusal(void)
+{
+    kt_bk_form f;
+    int n0;
+    open_window();
+    valid_new(&f);
+    fake_set("/kiko/v1/backends", 0, 201, LIST);
+    n0 = V.npr;
+    V.events->on_prov_save(V.events->ctx, &f, NULL);       /* starts a call: the presenter is busy ... */
+    V.events->on_prov_test(V.events->ctx, "nvidia");       /* ... so this one is refused at once */
+    CHECK_INT(V.npr, n0 + 1);
+    CHECK_STR(V.pr_code, "busy");
+    CHECK_INT(V.pr_ok, 0);
+    WAIT(V.npr > n0 + 1);
+    settle();
+    CHECK_STR(V.pr_message, "myprov added.");
+    teardown();
+}
+
 int main(void)
 {
     kt_mutex_init(&g_http_mu);
@@ -484,5 +602,8 @@ int main(void)
     test_without_providers();
     test_add_edit();
     test_test_delete_start();
+    test_utf8_note();
+    test_port_kind_keys();
+    test_busy_refusal();
     KT_TEST_DONE();
 }
