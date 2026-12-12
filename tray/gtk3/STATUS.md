@@ -34,3 +34,5 @@ Next steps:
 2. Close the win/ gaps: Delete key, double-click edit.
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Providers screen (2026-12-12): the shared core (`tray/common/kt_backend_form.c`, `kt_backend_ops.c`, presenter events `on_prov_*`, view hooks `show_providers` + `providers_done`) now supports it; this port has no view for it yet (the Windows view `tray/win/win_providers.c` is the reference). The menu item appears as soon as the view sets both hooks.

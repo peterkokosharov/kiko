@@ -184,6 +184,14 @@ the backend's key, which `key_ref` then shows). `POST .../key_ref` accepts `/<pr
 `not_confidential`) on create, update and move. The tray's Add / Edit model dialog uses `POST /kiko/v1/models`, the
 partial `POST /kiko/v1/models/{name}` (only the changed fields), then `POST .../enabled` (pings first) or `.../ping`.
 
+The tray's **Providers** window (`tray/common/kt_backend_form.c`, `kt_backend_ops.c`; Windows view `tray/win/win_providers.c`)
+uses: `GET /kiko/v1/backends` (rows: key present / missing only, `status`, `status_ms`, `models`), `POST /kiko/v1/backends`
+(manual fields, or `{"name", "from_catalogue": true}` for nvidia, gemini, groq, openai, openrouter, opencode, claude-comp,
+claude-personal), the partial `POST /kiko/v1/backends/{name}` (changed fields only; a cleared box is sent as `null`),
+`POST .../delete` (`{}`; on 409 `in_use` the tray asks and repeats with `{"models":"disable"}`; 409 `backend_running` = stop it
+first), `POST .../test` (message "ok, N ms, M models listed") and `POST .../start|stop` (409 `not_managed`). Only a key
+reference (`NAME`, `/<profile>/NAME`, `env:NAME`, ...) is ever sent; a key value is never typed, sent or shown.
+
 ## Tray behaviour that depends on the contract
 
 | Situation | What the user sees |

@@ -19,6 +19,7 @@ Feature matrix (W = win/, G = gtk3/, Q = qt6/, M = mac/, T = tqt3/; yes / no / -
 | Edit models window: Enabled, Roles, Key, Status, Ping, Ping all, Save/Cancel | yes | yes | yes* | yes* | yes* |
 | Add model / Edit model form (name + backend list, key NAME check) | yes | yes | no | no | yes (not ready, see tqt3/STATUS.md) |
 | Delete model (last-of-role confirm) | yes | yes | no | no | yes (not ready) |
+| Providers screen (kiko backends: list, Add / from catalogue, Edit, Test, Delete + disable models, Start/Stop) | yes (win_providers.c, win_provform.c; live-tested 2026-12-12) | core ready, no view yet | no | no | core ready, no view yet |
 | Search box in Edit models | yes | yes | no | no | no |
 | Delete key, double-click row to edit | yes | no | no | no | no |
 | Models names/providers: model form "Name" + "Backend" drop-down | yes (win_model.c) | yes (gtk_model.c) | no | no | no |

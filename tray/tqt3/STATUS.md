@@ -34,3 +34,5 @@ instead of `/health`, mojibake, headers). Docs mismatches: applet is named `kiko
 
 Next steps (owner's Linux agent): fix H1-H6, build and run once on Q4OS (runbook in README.md), record toolchain
 versions here, then re-review and freeze. No C++ was changed in this documentation pass.
+
+Providers screen (2026-12-12): the shared core (`tray/common/kt_backend_form.c`, `kt_backend_ops.c`, presenter events `on_prov_*`, view hooks `show_providers` + `providers_done`) now supports it; this port has no view for it yet (the Windows view `tray/win/win_providers.c` is the reference). The menu item appears as soon as the view sets both hooks.

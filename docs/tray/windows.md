@@ -27,6 +27,7 @@ Words you will meet:
 | Change name, upstream id, backend, key NAME, context, max out | Yes (Edit... in the Edit models window, see "Edit a model") |
 | Add a new model | Yes (Add model..., see "Add a model") |
 | Delete a model | Yes (Delete..., see "Delete or disable a model") |
+| Add, change, test or delete a provider (kiko backend) | Yes (Providers..., see "Providers") |
 | Find a model in a long list | Yes (the Search box above the table) |
 | Type a key into the tray | Coming soon. Use the Windows Credential Manager (see "Keys"). |
 | Change settings (port, start command) | Coming soon. The Settings window only shows them. |
@@ -293,9 +294,33 @@ Do not ping again and again. Free models answer "too many requests" and then nee
 
 The web console also has pages **Logs** and **Text log** (`http://127.0.0.1:4001`).
 
+## 12. Providers
+
+A **provider** (kiko calls it a backend) is a place where models live: NVIDIA, OpenRouter, opencode.ai, the local Claude
+gateway, and so on. The **Providers...** item of the tray menu (just under Models) opens a window with one row per provider.
+
+1. Right-click the tray icon and choose **Providers...**.
+   You will see: the window "kiko - Providers" with the columns Name, Kind, Profile, Address, **Key**, Status and Models.
+   Key says only **present** or **missing** (never the key itself). A red Status is a provider that did not answer; "disabled"
+   is grey. "!c" after the profile means the provider may log or train on your data, so it is never used in a WORK chain.
+2. **Add...** - fill in a new provider, or pick one from the catalogue list at the top (nvidia, gemini, groq, openai,
+   openrouter, opencode, claude-comp, claude-personal): kiko then fills in the address, key name and profile itself and you
+   only confirm. For your own provider: Name (lower case letters, digits, `-`), Kind (`openai_compat` = an https address,
+   `local_proxy` / `cli_gateway` = an address on this PC), Base URL, Profile, and the **Key**: only the NAME of the key
+   (for example `OPENROUTER_API_KEY`) or `/free/NAME`, `env:NAME`. Never type the key itself; add it in the Credential
+   Manager (see "Keys"). A wrong value is refused with a red sentence and the cursor jumps to that box.
+3. **Edit...** (or double-click, or Enter) - the same window; the name cannot change. Only the boxes you changed are sent.
+4. **Test** (or F5) - kiko asks the provider for its model list once. The status line says "nvidia: ok, 88 ms, 3 models
+   listed by the provider." in green, or "failed (...)" with the reason in red.
+5. **Delete...** (or Del) - asks first. If models still use the provider, kiko says so and the tray asks once more:
+   "Delete the provider and disable those models?" (the models stay in the list, switched off). A provider that kiko runs
+   itself must be stopped first.
+6. **Start** / **Stop** - only for providers that kiko manages (the local Claude gateway); greyed otherwise.
+7. **Refresh** reloads the list. The Search box filters by name, kind, profile or address.
+
 ## Configuration (from the code, `tray/win/win_main.c`)
 
-The native tray reads, strongest first: the environment (`KIKO_TRAY_COMMAND`, `KIKO_PORT`, `KIKO_API_TOKEN`), then
+The native tray reads, strongest first: the environment (`KIKO_TRAY_COMMAND`, `KIKO_PORT`, `KIKO_API_TOKEN`; a tray started with another `KIKO_PORT` than 4000 may run next to the everyday one), then
 `kiko-tray.ini` next to the exe (`command`, `port`, `token_file`; `%VAR%` is expanded in `token_file`), then the
 defaults: port 4000, token file `api-token` in the `.kiko` folder of your user profile, and **no start command**
 (Start then says so). The Settings window only shows these values.
@@ -321,6 +346,10 @@ a real click is needed to open it), the Import and Doctor modes, Edit model (exi
 | Logs | ![Logs](screenshots/windows/08_Logs.png) |
 | Export / Import (Export mode) | ![Export / Import](screenshots/windows/09_Export_import.png) |
 | Add model | ![Add model](screenshots/windows/10_Add_model.png) |
+| Providers (list) | ![Providers](screenshots/windows/11_Providers.png) |
+| Providers: Test ok | ![Providers test](screenshots/windows/12_Providers_test.png) |
+| Providers: Add provider | ![Add provider](screenshots/windows/13_Add_provider.png) |
+| Providers: delete while models use it | ![Delete in use](screenshots/windows/14_Providers_delete_in_use.png) |
 
 The window frames show a thin black edge (a capture artefact). The user name in Status and Settings was replaced by "user".
 

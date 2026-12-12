@@ -10,6 +10,8 @@ kiko 0.4.0 is the first cleaned-up version; the package version is the one in `p
 
 ## 0.4.0
 
+- tray: **Providers** screen (kiko backends) in the shared C core and the Windows tray: list with key present/missing, Add (manual or from the catalogue), Edit, Test, Delete (in_use: disable its models), Start/Stop. A tray with `KIKO_PORT` other than 4000 gets its own single-instance mutex.
+
 ### Removed: the LiteLLM-era leftovers
 
 - The old full proxy files in `gateway/` (`kiko_build.py`, `installer.cfg`, `install.sh`, `kiko.service`, `deb/`),
