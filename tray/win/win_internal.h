@@ -12,6 +12,7 @@
 #include <winsock2.h>
 #include <windows.h>
 
+#include "kt_backend_form.h"
 #include "kt_edit.h"
 #include "kt_model_form.h"
 #include "kt_presenter.h"
@@ -85,6 +86,22 @@ int  wm_is_message(MSG *msg);                      /* 1 = consumed (keyboard nav
 void wdel_set_events(const kt_events *events);
 void wdel_ask(HWND owner, const char *name);
 void wdel_done(const kt_model_result *r);          /* DELETE answers */
+
+/* win_providers.c: the "Providers" window (kiko backends: list, Add / Edit / Delete, Test, Start / Stop). */
+void wp_init(HINSTANCE hinst);
+void wp_set_events(const kt_events *events);
+void wp_show(const kt_bklist *list, const char *status, int focus);   /* create, or re-sync (raise when focus) */
+void wp_done(const kt_prov_result *r);                                /* the answer of every kt_events.on_prov_* call */
+void wp_close(void);
+int  wp_is_message(MSG *msg);                                         /* 1 = consumed (keyboard navigation) */
+/* win_provform.c: the Add / Edit provider dialog (modal over the Providers window). */
+void wpf_init(HINSTANCE hinst);
+void wpf_set_events(const kt_events *events);
+int  wpf_open(HWND owner, const kt_bk_form *form, const char *key_state);   /* 0 = shown (or already open) */
+void wpf_done(const kt_prov_result *r);                                /* SAVE answers */
+void wpf_close(void);
+int  wpf_is_open(void);
+int  wpf_is_message(MSG *msg);                                         /* 1 = consumed (keyboard navigation) */
 
 /* win_host.c: start/stop kiko as a child process. */
 void win_host_init(const wchar_t *command_line);

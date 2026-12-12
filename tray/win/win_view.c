@@ -390,6 +390,13 @@ static void v_model_done(void *ctx, const kt_model_result *r)
     else wm_done(r);
 }
 
+static void v_show_providers(void *ctx, const struct kt_bklist *l, const char *status, int focus)
+{
+    (void)ctx;
+    wp_show(l, status, focus);
+}
+static void v_providers_done(void *ctx, const kt_prov_result *r) { (void)ctx; wp_done(r); }
+
 static void v_notify(void *ctx, const char *text)
 {
     NOTIFYICONDATAW n;
@@ -485,6 +492,8 @@ int win_view_create(HINSTANCE hinst, kt_view *out)
     out->show_exchange = v_show_exchange;
     out->exchange_done = v_exchange_done;
     out->model_done = v_model_done;
+    out->show_providers = v_show_providers;
+    out->providers_done = v_providers_done;
     return 0;
 }
 
