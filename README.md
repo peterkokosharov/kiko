@@ -86,6 +86,25 @@ tests; the `kiko-wrt` daemon does not build yet).
 | `tray/mac/` | not maintained | macOS - NSStatusItem, never built |
 | `tray/tqt3/` | not maintained | Q4OS/Trinity - TQt3 applet, never built |
 
+## Folder index
+
+Every folder has a `README.md` (what is here, how to build / test, what green looks like) and a `STATUS.md` (state,
+open items, last checked). Folders that are packaged or hash-checked keep these as sidecar files next to them
+(for example `gateway/kiko_lite.STATUS.md`, `tray/tools.README.md`, `rust/lib-kit.STATUS.md`).
+
+| Folder | One line |
+|---|---|
+| `.github/workflows/` | CI workflows (tests, Windows tray, PyPI publishing, kernel gates) |
+| `docs/` | Install, build, API contract, design notes, research; user guides of the trays in `docs/tray/` |
+| `gateway/` | The proxy `kiko_lite`, `kikolib`, `kiko_runtime_lib`, demos and the gateway tests |
+| `web/` | Admin web UI (stdlib Python) |
+| `spy/` | Live log viewer (stdlib Python) |
+| `tray/` | Tray apps: shared C core `common/`, `win/`, `gtk3/`, `tk/`, `python/`, `wincore/`, experimental `qt6/`, `mac/`, `tqt3/` |
+| `tools/` | Test runner, header check, Windows portable installer and their tests |
+| `packaging/` | `.deb` build scripts and the `pkgkit` packaging kit |
+| `rust/` | Rust kernel with a C ABI (experimental, kit-checked) |
+| `embedded/` | libkiko and the OpenWrt proxy (experimental) |
+
 ## Testing
 
 All tests: `python tools/run_tests.py` (writes `test-results.txt`). Prerequisites, per-suite commands and the manual
