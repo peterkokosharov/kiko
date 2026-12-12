@@ -39,6 +39,7 @@ typedef struct {
     UINT  dpi;
     int   is_edit, busy;
     kt_bk_form before;
+    char  extra_kind[20];     /* a kind this tray does not know (a newer kiko): kept as an extra list item */
     COLORREF msg_color;
 } pf_dlg;
 
@@ -104,7 +105,8 @@ static void sync_enabled(void)
 static void fill(const kt_bk_form *f)
 {
     wu_set_text(d.name, f->name);
-    select_item(d.kind, KINDS, 4, f->kind, 0);
+    if (d.extra_kind[0]) SendMessageW(d.kind, CB_SETCURSEL, 4, 0);
+    else select_item(d.kind, KINDS, 4, f->kind, 0);
     wu_set_text(d.ptype, f->provider_type);
     wu_set_text(d.url, f->base_url);
     select_item(d.profile, PROFILES, 4, f->profile, 0);
@@ -126,7 +128,7 @@ static void read_form(kt_bk_form *f)
     int k = (int)SendMessageW(d.kind, CB_GETCURSEL, 0, 0), p = (int)SendMessageW(d.profile, CB_GETCURSEL, 0, 0), c;
     *f = d.before;
     read_text(d.name, f->name, sizeof f->name);
-    snprintf(f->kind, sizeof f->kind, "%s", (k >= 0 && k < 4) ? KINDS[k] : "");
+    snprintf(f->kind, sizeof f->kind, "%s", (k >= 0 && k < 4) ? KINDS[k] : (k == 4 ? d.extra_kind : ""));
     read_text(d.ptype, f->provider_type, sizeof f->provider_type);
     read_text(d.url, f->base_url, sizeof f->base_url);
     snprintf(f->profile, sizeof f->profile, "%s", (p >= 0 && p < 4) ? PROFILES[p] : "");
@@ -289,7 +291,7 @@ static void create_fields(const char *key_state)
     d.port = edit(ID_PORT, 292, 100, 11);
     SetWindowPos(d.port, NULL, px(340), px(292), px(90), px(24), SWP_NOZORDER);
     label(L"Note:", 324);                   d.note = edit(ID_NOTE, 324, 380, 500);
-    d.conf = ctl(L"BUTTON", L"Confidential OK (off = may log or train on data; never in a WORK chain)", chk, 0, ID_CONF,
+    d.conf = ctl(L"BUTTON", L"Confidential OK (off = may log or train on data)", chk, 0, ID_CONF,
                  160, 358, 390, 22);
     d.envkeys = ctl(L"BUTTON", L"Allow env keys", chk, 0, ID_ENVKEYS, 160, 380, 180, 22);
     d.managed = ctl(L"BUTTON", L"Managed by kiko (cli_gateway)", chk, 0, ID_MANAGED, 160, 402, 220, 22);
@@ -362,12 +364,23 @@ int wpf_open(HWND owner, const kt_bk_form *form, const char *key_state)
     if (!d.font) d.font = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
     create_fields(key_state);
     add_items(d.kind, KINDS, 4, NULL);
+    if (form->kind[0]) {                              /* keep a kind we do not know instead of turning it into "provider" */
+        int i, known = 0;
+        for (i = 0; i < 4; i++) known |= strcmp(KINDS[i], form->kind) == 0;
+        if (!known) {
+            const char *one[1];
+            snprintf(d.extra_kind, sizeof d.extra_kind, "%s", form->kind);
+            one[0] = d.extra_kind;
+            add_items(d.kind, one, 1, NULL);
+        }
+    }
     add_items(d.profile, PROFILES, 4, NULL);
     if (d.cat) {
-        const char *names[16];
         int i, n = kt_bk_catalogue_count();
-        for (i = 0; i < n && i < 16; i++) names[i] = kt_bk_catalogue_name(i);
-        add_items(d.cat, names, n, "(custom: fill in below)");
+        const char **names = (const char **)calloc((size_t)(n ? n : 1), sizeof *names);
+        for (i = 0; names && i < n; i++) names[i] = kt_bk_catalogue_name(i);
+        add_items(d.cat, names, names ? n : 0, "(custom: fill in below)");
+        free(names);
         SendMessageW(d.cat, CB_SETCURSEL, 0, 0);
     }
     fill(form);

@@ -34,3 +34,7 @@ Next steps:
 2. Fix the stale lines in GUI-LAYER.md (paths, "not compiled").
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Open work (Providers review 2026-12-12):
+- L5: `kt_bk_validate` accepts a name-shaped key VALUE (letters, digits, `_`) as a key reference, like the tk tray and kiko's own `key_name_problem`; kiko never echoes it. Optional: refuse known key prefixes (sk-, AIza, gsk_, nvapi-) in the form.
+- L8: `kt_presenter.c` is over the 500-line rule (about 1800 lines; the Providers wiring is about 190 of them) and `tray/win/win_view.c` too. A split (for example `kt_presenter_prov.c` for the Providers section) is open work; the presenter struct would have to move to an internal header first.

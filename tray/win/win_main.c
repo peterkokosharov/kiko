@@ -158,6 +158,7 @@ int WINAPI WinMain(HINSTANCE hinst, HINSTANCE hprev, LPSTR cmdline, int show)
         rc = 1;
         goto done;
     }
+    win_view_set_port(port);
     if (!view.claim_single_instance(view.ctx)) {
         MessageBoxW(NULL, L"kiko-tray is already running (look for its icon near the clock).", L"kiko-tray",
                     MB_ICONINFORMATION | MB_OK);

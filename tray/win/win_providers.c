@@ -133,6 +133,15 @@ static void act_add(void)
     wpf_open(w.hwnd, &f, "");
 }
 
+/* where a missing key has to be put, by the source of its reference */
+static const char *missing_hint(const char *ref)
+{
+    if (strncmp(ref, "env:", 4) == 0) return "missing - set that environment variable before kiko starts";
+    if (strncmp(ref, "dotenv:", 7) == 0) return "missing - add it to kiko's .env file";
+    if (ref[0] == '/' || strncmp(ref, "keystore:", 9) == 0) return "missing - add it in the Credential Manager";
+    return "missing - set the environment variable or add it in the Credential Manager";
+}
+
 static void act_edit(void)
 {
     int r = sel_row();
@@ -141,7 +150,7 @@ static void act_edit(void)
     if (r < 0) return;
     kt_bk_form_from(&w.rows[r], &f);
     if (!w.rows[r].key_ref[0]) snprintf(ks, sizeof ks, "Stored key: none needed");
-    else snprintf(ks, sizeof ks, "Stored key: %s", w.rows[r].key_present ? "present" : "missing - add it in the Credential Manager");
+    else snprintf(ks, sizeof ks, "Stored key: %s", w.rows[r].key_present ? "present" : missing_hint(w.rows[r].key_ref));
     wpf_open(w.hwnd, &f, ks);
 }
 
@@ -425,6 +434,11 @@ void wp_close(void)
 int wp_is_message(MSG *msg)
 {
     if (wpf_is_message(msg)) return 1;       /* the Add / Edit dialog first: it is modal over this window */
+    /* Enter on the list = Edit.  IsDialogMessage would turn it into IDOK (ignored here), so catch it first. */
+    if (w.hwnd && msg->message == WM_KEYDOWN && msg->wParam == VK_RETURN && msg->hwnd == w.list) {
+        act_edit();
+        return 1;
+    }
     if (w.hwnd && msg->hwnd && (msg->hwnd == w.hwnd || IsChild(w.hwnd, msg->hwnd)))
         return IsDialogMessageW(w.hwnd, msg) ? 1 : 0;
     return 0;

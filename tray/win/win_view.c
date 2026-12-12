@@ -338,15 +338,17 @@ static void v_bind(void *ctx, const kt_events *e)
     wd_set_events(e);
 }
 
+static int g_port = 4000;
+void win_view_set_port(int port) { g_port = port; }
+
 static int v_claim_single_instance(void *ctx)
 {
     (void)ctx;
     /* One tray per kiko port: the default port 4000 keeps the old name; KIKO_PORT=4012 (a second, separate kiko) gets
      * its own, so a test tray can run next to the everyday one. */
     wchar_t name[64] = L"Local\\kiko-tray-single-instance";
-    const wchar_t *port = _wgetenv(L"KIKO_PORT");
-    if (port && _wtoi(port) > 0 && _wtoi(port) < 65536 && _wtoi(port) != 4000)
-        _snwprintf(name, 64, L"Local\\kiko-tray-single-instance-%d", _wtoi(port));
+    if (g_port > 0 && g_port < 65536 && g_port != 4000)       /* the port the tray really uses: env, ini or default */
+        _snwprintf(name, 64, L"Local\\kiko-tray-single-instance-%d", g_port);
     g_single_mutex = CreateMutexW(NULL, FALSE, name);
     if (g_single_mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         CloseHandle(g_single_mutex);

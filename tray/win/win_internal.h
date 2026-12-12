@@ -30,6 +30,7 @@ char    *kt_win_narrow(const wchar_t *wide);
 /* win_view.c: the tray icon, hidden window, menu and message loop. */
 int  win_view_create(HINSTANCE hinst, kt_view *out);   /* 0 = ok */
 void win_view_destroy(void);
+void win_view_set_port(int port);   /* the kiko port in use (env, ini or default); before claim_single_instance */
 
 /* win_dialogs.c: native dialog windows. */
 int  wd_init(HINSTANCE hinst);
