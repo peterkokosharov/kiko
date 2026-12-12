@@ -25,4 +25,6 @@ folder). Without `[logs] file` the server pane stays empty.
   the kiko logger must not write secrets, and a non-loopback bind logs a warning (plain HTTP).
 
 Layout: `app.py` (hub, polling thread, routes) · `sources.py` (`LogTail`, `DbPoll`) · `ring.py` · `ui.py` ·
-`__main__.py`. Tests: `.venv/Scripts/python -m pytest tests/kiko/test_spy.py`.
+`__main__.py`. Tests: `cd gateway && python -m pytest tests/kiko/test_spy.py` with `PYTHONPATH=<repo>:<repo>/gateway` (20 tests; green = `20 passed`).
+Red: read the failing assertion; `spy` imports `kikolib`, so a wrong PYTHONPATH shows as ImportError.
+Not packaged: runs only from a repo checkout. State: [STATUS.md](STATUS.md).
