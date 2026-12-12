@@ -20,3 +20,5 @@ Next steps:
 1. Add a test that validates an exported file against the XSD (stdlib has no XSD validator; dev-only tool).
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README added, file lists re-counted; other claims not re-verified)

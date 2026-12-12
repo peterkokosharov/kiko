@@ -37,3 +37,5 @@ Next steps:
 4. Re-run the A/B tests on a dated record if the pages are to keep "tested" claims.
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README added, file lists re-counted; other claims not re-verified)

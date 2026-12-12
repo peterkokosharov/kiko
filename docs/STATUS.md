@@ -4,7 +4,7 @@ Purpose: user, install, design and test documentation for kiko. Sub-folders have
 
 State: partial
 Evidence:
-- 35 root docs; several describe the removed LiteLLM-era gateway or a pre-compile state of the trays.
+- 24 root files (counted 2026-12-12; this line said 35); several describe the removed LiteLLM-era gateway or a pre-compile state of the trays.
 - `git log -1` on docs/design: 9617c3e 2026-12-04; HEAD is 203 commits after the checked-in test run.
 
 What works:
@@ -59,3 +59,5 @@ TESTING.md - accurate (0.4.0 pass)
 test-results.txt - removed from the repo 2026-12-06; `tools/run_tests.py` writes it locally (ignored by git).
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README added, file lists re-counted; other claims not re-verified)

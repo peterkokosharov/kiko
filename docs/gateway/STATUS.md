@@ -27,3 +27,5 @@ Next steps:
 2. Write a short developer guide from gateway/kiko_lite (app.py routes, db.py, resolver.py) if one is wanted.
 
 Audited: 2026-12-06 (refreshed after the 0.4.0 clean-up); evidence = file:line / git log
+
+Last checked: 2026-12-12 (README added, file lists re-counted; other claims not re-verified)
