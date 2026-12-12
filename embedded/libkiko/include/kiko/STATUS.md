@@ -25,3 +25,5 @@ Next steps:
 1. Declare the streaming client call or drop it; freeze headers before the server lane
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (13 headers re-counted; README added)

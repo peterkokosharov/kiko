@@ -25,3 +25,5 @@ Next steps:
 1. Keep this copy, delete ../service/, point the Makefile at a real daemon target
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README added; service files re-compared with cmp (identical))

@@ -35,3 +35,5 @@ Next steps:
 3. Refresh README to the real module list
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README rewritten to the real module list; test_main.c is 508 lines; build not re-run)

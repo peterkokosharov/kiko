@@ -46,3 +46,5 @@ Project documentation set (SPEC, PLAN, TEAM, TESTING, REQUIREMENTS en/bg, REPORT
 Last commit 8ba05e9 2026-12-05. docs/STATUS.md already exists and is the project's own log; do not replace it.
 docs/PLAN.md:3 still says "Status: plan". docs/TESTING.md describes fuzzing, Docker and real-router levels;
 only the unit level and the SDK smoke exist. REQUIREMENTS.bg.md is a Bulgarian copy; sync not checked.
+
+Last checked: 2026-12-12 (file lists and README re-read; build and tests not re-run, no cmake or compiler here; libkiko README fixed, docs list completed)

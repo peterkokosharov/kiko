@@ -26,3 +26,5 @@ Next steps:
 1. Add a runner that starts the mock and tests http_client; add the FIXES regression tests
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README added; not run)

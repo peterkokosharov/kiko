@@ -25,3 +25,5 @@ Next steps:
 1. Add gate.sh and call it from CI
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README added; not run)

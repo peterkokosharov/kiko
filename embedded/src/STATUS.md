@@ -27,3 +27,5 @@ Next steps:
 1. Make one daemon target build and pass a gate script (FIXES WRT-01..06)
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README added; main.c is 35 lines; not built)

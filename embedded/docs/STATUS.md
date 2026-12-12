@@ -57,3 +57,5 @@ Use an OpenWRT SDK/rootfs image matching target arch (x86_64 first), install/bui
 ## Latest milestone (2026-12-05, x86_64 SDK)
 - `kiko_wrtd` (uloop/ustream server) routes `/health`, `/v1/models`, and proxies `POST /v1/chat/completions` to `KIKO_UPSTREAM=http://...` (non-stream + SSE stream, dev plain-HTTP client).
 - Verified end-to-end in OpenWrt SDK container against local mock upstream: non-stream JSON completion proxied; SSE `data:` chunks + `[DONE]` proxied.
+
+Last checked: 2026-12-12 (README added; this file is the project log dated 2026-12-04, not edited)

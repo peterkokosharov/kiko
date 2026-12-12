@@ -26,3 +26,5 @@ Next steps:
 1. Work through WRT-06/07/11/13 first (small, testable)
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (11 .c files re-counted; README added; not compiled)

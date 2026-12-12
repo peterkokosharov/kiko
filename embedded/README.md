@@ -47,6 +47,23 @@ packaging. See `docs/FIXES-2026-12-05.md`.
   estimates, parallel lanes, risks
 - [docs/TEAM.md](docs/TEAM.md) - roles, review rules, C safety checklist
 - [docs/TESTING.md](docs/TESTING.md) - unit, mock upstream, contract, fuzzing, Docker/OpenWrt, real router
+- [docs/LIBKIKO-REQUIREMENTS.md](docs/LIBKIKO-REQUIREMENTS.md) (+ `.bg.md`) - what libkiko must do (wins over PLAN.md where they differ)
+- [docs/REPORT.md](docs/REPORT.md), [docs/FIXES-2026-12-05.md](docs/FIXES-2026-12-05.md) - day report and the review fix list (WRT-01..20)
+- [docs/phase0-findings.md](docs/phase0-findings.md) - partial measurements of the real kiko
+- [docs/STATUS.md](docs/STATUS.md) (project log) and `docs/log/` (dated session logs)
+
+## Folders and how to build
+
+| Folder | What |
+|---|---|
+| `libkiko/` | the C library and its unit tests (see its README) |
+| `src/` | kiko-wrt program: `main.c` placeholder (the only file in the CMake target), `kiko_wrtd.c` and `health_server.c` drafts (not built) |
+| `openwrt/`, `service/` | OpenWrt package skeleton and placeholder procd/UCI files (the two file sets are identical) |
+| `scripts/` | `sdk-smoke-x86_64.sh` (needs docker and an OpenWrt SDK image) |
+| `tests/fixtures/` | planned sanitized fixtures (empty) |
+
+Build and test (needs cmake + a C compiler; not verified on the 2026-12-12 check host): `bash libkiko/scripts/check.sh`.
+Green = ends with `OK`. Red = see `libkiko/README.md`. Folder state: [STATUS.md](STATUS.md).
 
 ## License
 
