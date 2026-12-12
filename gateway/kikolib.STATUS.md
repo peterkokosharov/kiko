@@ -70,3 +70,5 @@ Platform calls:
   ctypes (pattern: `rust/python/kikokernel/_ffi.py`); `test_kikolib_stdlib_only.py` forbids non-stdlib imports.
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README/STATUS pass; docs re-read against file lists, code not re-run)

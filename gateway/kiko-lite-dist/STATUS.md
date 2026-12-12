@@ -30,3 +30,5 @@ Next steps:
 1. Align CHANGELOG.md with CHANGES.md once 0.4.0 is tagged.
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README/STATUS pass; docs re-read against file lists, code not re-run)

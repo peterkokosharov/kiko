@@ -1,14 +1,14 @@
 # STATUS - gateway/tests (covers tests/kiko/; sidecar file, kit-frozen folders stay untouched)
 
-Purpose: tests of the gateway. `tests/kiko/` (81 tracked files) are the real tests; the vendored LiteLLM test tree and
+Purpose: tests of the gateway. `tests/kiko/` (84 tracked files) are the real tests; the vendored LiteLLM test tree and
 the dead full-proxy modules were removed in 0.4.0.
 
 State: done
 Evidence:
 - Part 1 of the clean-up: 6ed4164 (removed the vendored tree, about 4,000 files, and the dead modules), ef83436
   (`conftest.py` without the LiteLLM fixtures; `tools/run_tests.py` without the "stale" bucket: every error is a failure).
-- `git ls-files gateway/tests` = 83 files. `pytest tests/kiko --collect-only` (cwd `gateway`, PYTHONPATH = repo root and
-  `gateway`) collects 1,859 tests with no collection error (checked 2026-12-06).
+- `git ls-files gateway/tests` = 86 files (checked 2026-12-12). `pytest tests/kiko --collect-only` (cwd `gateway`, PYTHONPATH = repo root and
+  `gateway`) collected 1,859 tests on 2026-12-06; collect-only on 2026-12-12 gave 1,837 (difference not reconciled); coordinator full run 2026-12-12: 0 failed, about 85+ skipped.
 
 What works:
 - All modules left target the live code: `test_kiko_lite_*`, `test_kikolib_*`, `test_kiko_backends_*`,
@@ -31,3 +31,5 @@ Next steps:
 2. Ask the kit owner before touching this folder (`rust/lib-kit/tools/check_kit.py` freezes `gateway/tests/kiko/`).
 
 Audited: 2026-12-06 (refreshed after the 0.4.0 clean-up); evidence = file:line / git log
+
+Last checked: 2026-12-12 (README/STATUS pass; docs re-read against file lists, code not re-run)

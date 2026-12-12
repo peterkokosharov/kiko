@@ -27,3 +27,5 @@ Next steps:
 1. Add a second example for the embedded case if people ask for it.
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README/STATUS pass; docs re-read against file lists, code not re-run)

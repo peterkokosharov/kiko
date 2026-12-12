@@ -26,7 +26,7 @@ Missing / known gaps:
 - Header lines are mixed in one file: `app.py:3` `LLM:` and `:4` `AI models:`.
 - `cli.py:219,240-248` still parses LiteLLM-style config (`model_list`, `litellm_params`) to import old configs;
   `app.py:812,1221` serves `/model/info` in LiteLLM shape for one client. Intentional compatibility, not dead.
-- No README in the folder; the user-facing text is `docs/gateway/KIKO-LITE-README.md`.
+- No README inside the folder (code only); sidecar `kiko_lite.README.md` added 2026-12-12; user-facing text is `docs/gateway/KIKO-LITE-README.md`.
 
 Docs accuracy: partly stale
 - Python floor aligned in 0.4.0: `docs/gateway/KIKO-LITE-README.md`, the PyPI package and the .deb all say 3.12
@@ -42,3 +42,5 @@ Next steps:
    allow-list. 3. Verify the [memory] provider URLs.
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README/STATUS pass; docs re-read against file lists, code not re-run)

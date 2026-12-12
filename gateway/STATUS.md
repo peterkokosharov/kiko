@@ -19,7 +19,7 @@ Missing / known gaps:
   (`test_kiko_lite_cli.py`, `test_kikolib_yaml_utils.py`) and by `kiko import`. They are in the old LiteLLM-style
   YAML shape that `kiko import` reads once; the live gateway keeps its settings in `kiko.toml` + SQLite
   (`kiko_runtime_lib/README.md`). `kiko-config.yaml:5` names another product's CLI.
-- `dist/` is git-ignored and empty; no README at this level (this file is the map).
+- `dist/` is git-ignored and empty; `README.md` is the map of the folder.
 
 Docs accuracy: accurate
 - `docs/gateway/DEV.md` and `STRIP-MANIFEST.md` (LiteLLM layout) were removed with the code they described.
@@ -31,3 +31,5 @@ Next steps:
 1. Decide whether the two YAML samples move to `gateway/examples/` (the tests name them by path; change both together).
 
 Audited: 2026-12-06 (refreshed after the 0.4.0 clean-up); evidence = file:line / git log
+
+Last checked: 2026-12-12 (README/STATUS pass; docs re-read against file lists, code not re-run)
