@@ -23,7 +23,7 @@ Missing / known gaps:
 Last checked: 2026-12-12 (README and user guide added; code not re-built here)
 
 Docs accuracy: partly stale
-- User guide: `docs/tray/windows.md` (no screenshots yet: owner to add); `README.md` added 2026-12-12.
+- User guide: `docs/tray/windows.md` (11 screenshots, 2026-12-12; icon-area shot still missing); `README.md` added 2026-12-12.
 - `docs/BUILD-MATRIX.md` Windows row does not mention Edit / Export; `docs/TEST-PLAN-WINDOWS.md` not checked.
 
 Duplicates / overlaps: tray/tk and tray/python (Python Windows trays) do the same job; win/ is the only one that CI

@@ -7,7 +7,7 @@ State: partial
 Last checked: 2026-12-12 (links of all files checked by script; images of gtk3 opened once: they are GTK3 screenshots)
 
 Open items:
-- `windows.md` has no screenshots: to be added by the owner.
+- `windows.md` has 11 screenshots (`screenshots/windows/`); still missing: tray icon area (Windows 11 overflow flyout needs a real click), Import / Doctor modes, Edit model, Delete confirmation.
 - `windows.bg.md` is a Bulgarian copy of the former `docs/TRAY-USER-GUIDE.md`: same length (302 lines) before the
   2026-12-12 edit; it does NOT yet have the new section "Configuration (from the code)" of `windows.md`, and there is
   no Bulgarian copy of `gtk3.html` or `tqt3.md`. Not diffed line by line.

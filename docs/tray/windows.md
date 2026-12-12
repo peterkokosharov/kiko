@@ -300,7 +300,29 @@ The native tray reads, strongest first: the environment (`KIKO_TRAY_COMMAND`, `K
 defaults: port 4000, token file `api-token` in the `.kiko` folder of your user profile, and **no start command**
 (Start then says so). The Settings window only shows these values.
 
-Screenshots: to be added by the owner (none exist yet for the Windows tray).
+## Screens (kiko-tray 0.1.0, Windows, 2026-12-12)
+
+Tray menu (right-click the icon):
+
+![Tray menu](screenshots/windows/tray-menu.png)
+
+Not yet captured: the tray icon area itself (in Windows 11 the icon sits in the overflow flyout behind the chevron;
+a real click is needed to open it), the Import and Doctor modes, Edit model (existing), the Delete confirmation.
+
+| Screen | Image |
+|---|---|
+| Status (double-click the icon) | ![Status](screenshots/windows/01_Status.png) |
+| Model classes | ![Model classes](screenshots/windows/02_Model_classes.png) |
+| Keys (names only, values masked) | ![Keys](screenshots/windows/03_Keys.png) |
+| Costs | ![Costs](screenshots/windows/04_Costs.png) |
+| Settings (read-only) | ![Settings](screenshots/windows/05_Settings.png) |
+| About | ![About](screenshots/windows/06_About.png) |
+| Edit models | ![Edit models](screenshots/windows/07_Edit_models.png) |
+| Logs | ![Logs](screenshots/windows/08_Logs.png) |
+| Export / Import (Export mode) | ![Export / Import](screenshots/windows/09_Export_import.png) |
+| Add model | ![Add model](screenshots/windows/10_Add_model.png) |
+
+The window frames show a thin black edge (a capture artefact). The user name in Status and Settings was replaced by "user".
 
 ## Quick reminders
 

@@ -3,7 +3,7 @@
 The reference tray: icon next to the clock, menu, Edit models / Add / Edit / Delete model, Export / Import / Doctor,
 start and stop of a configured command. It is the Win32 *view* of the shared C core in `../common`.
 
-**User guide:** [`docs/tray/windows.md`](../../docs/tray/windows.md) (screenshots: to be added by the owner).
+**User guide:** [`docs/tray/windows.md`](../../docs/tray/windows.md) (screenshots included).
 State: [`STATUS.md`](STATUS.md).
 
 | File | What it is |
