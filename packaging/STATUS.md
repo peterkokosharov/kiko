@@ -31,3 +31,5 @@ Next steps:
 Audited: 2026-12-06, read-only; evidence = file:line / git log
 
 CI (.github): see the "CI (.github)" section of the root STATUS.md.
+
+Last checked: 2026-12-12 (README added; `python -I -m unittest discover -s packaging/tests` = 6 tests OK on Windows; .deb scripts not run (no dpkg))

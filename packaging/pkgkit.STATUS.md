@@ -25,3 +25,5 @@ Next steps:
 1. Decide whether tools/win is rebuilt on pkgkit or declared the kiko-specific variant.
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (README read, matches files; `manifest.py check packaging/pkgkit` printed OK; pkgkit tests in packaging/tests: 6 OK)

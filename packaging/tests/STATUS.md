@@ -22,3 +22,5 @@ Next steps:
 1. Add a Linux smoke test that builds the .deb and checks its control file (Depends, Version).
 
 Audited: 2026-12-06, read-only; evidence = file:line / git log
+
+Last checked: 2026-12-12 (ran on Windows with Python 3.14: Ran 6 tests, OK (3 s))
