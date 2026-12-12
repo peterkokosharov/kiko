@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "kt_backend_ops.h"
 #include "kt_edit.h"
 #include "kt_exchange.h"
 #include "kt_json.h"
@@ -58,6 +59,10 @@ struct kt_presenter {
     kt_edit   *edit;        /* the Edit models state; created on first use */
     int        edit_open;   /* the Edit models window is (being) shown */
     int        model_busy;  /* a model dialog save / delete runs */
+    kt_bklist *bk;          /* the Providers list as last loaded (NULL = none yet) */
+    char       bk_status[480];
+    int        prov_busy;   /* a Providers call runs */
+    int        prov_open;   /* the Providers window is (being) shown */
 };
 
 /* ---------------------------------------------------------------- small helpers */
@@ -103,6 +108,7 @@ static void rebuild_menu(kt_presenter *p)
     ITEM(KT_ID_STATUS, "Status", 1);
     ITEM(KT_ID_LOGS, "Logs", 1);
     ITEM(KT_ID_MODELS, "Models", 1);
+    if (p->view.show_providers && p->view.providers_done) ITEM(KT_ID_PROVIDERS, "Providers...", 1);
     if (p->view.show_exchange && p->view.exchange_done) ITEM(KT_ID_EXCHANGE, "Export / Import...", 1);
     ITEM(KT_ID_CLASSES, "Model classes", 1);
     ITEM(KT_ID_KEYS, "Keys", 1);
@@ -1320,6 +1326,189 @@ static void ev_model_key_check(void *ctx, const char *key_ref)
     model_submit(p, j);
 }
 
+/* ---------------------------------------------------------------- Providers (kt_backend_form.c / kt_backend_ops.c) */
+
+typedef struct {
+    kt_presenter *p;
+    kt_prov_kind  kind;
+    kt_bk_form    now, before;
+    int           has_before;
+    int           flag;          /* DELETE: disable the models; START / STOP: unused */
+    char          name[48];
+    kt_bops_out   out;
+    kt_bklist    *list;          /* the reloaded list (NULL = the reload failed) */
+} prov_job;
+
+static void prov_drop(void *arg)
+{
+    prov_job *j = (prov_job *)arg;
+    if (j) kt_bk_list_free(j->list);
+    free(j);
+}
+
+static void prov_show(kt_presenter *p, int focus)
+{
+    if (p->view.show_providers) p->view.show_providers(p->view.ctx, p->bk, p->bk_status, focus);
+}
+
+static void prov_answer(kt_presenter *p, const prov_job *j)
+{
+    kt_prov_result r;
+    memset(&r, 0, sizeof r);
+    r.kind = j->kind;
+    r.ok = j->out.ok;
+    r.name = j->out.name[0] ? j->out.name : j->name;
+    r.code = j->out.code;
+    r.message = j->out.message;
+    r.test_ok = j->out.test_ok;
+    r.test_ms = j->out.test_ms;
+    r.upstream_models = j->out.upstream_models;
+    if (p->view.providers_done) p->view.providers_done(p->view.ctx, &r);
+}
+
+static void ui_prov_done(void *arg)
+{
+    prov_job *j = (prov_job *)arg;
+    kt_presenter *p = j->p;
+    p->prov_busy = 0;
+    if (j->list) {
+        kt_bk_list_free(p->bk);
+        p->bk = j->list;
+        j->list = NULL;
+    }
+    if (j->kind == KT_PR_LIST) snprintf(p->bk_status, sizeof p->bk_status, "%s", j->out.message);
+    else if (j->out.message[0]) snprintf(p->bk_status, sizeof p->bk_status, "%s", j->out.message);
+    if (p->prov_open) prov_show(p, 0);
+    if (j->kind != KT_PR_LIST) prov_answer(p, j);
+    prov_drop(j);
+}
+
+static void prov_run(void *arg)
+{
+    prov_job *j = (prov_job *)arg;
+    kt_mops_ctx c;
+    kt_bops_out lo;
+    c.http = j->p->http;
+    c.port = j->p->port;
+    c.token = j->p->token;
+    c.token_source = j->p->token_source;
+    switch (j->kind) {
+    case KT_PR_SAVE: kt_bops_save(&c, &j->now, j->has_before ? &j->before : NULL, NULL, &j->out); break;
+    case KT_PR_DELETE: kt_bops_delete(&c, j->name, j->flag, &j->out); break;
+    case KT_PR_TEST: kt_bops_test(&c, j->name, &j->out); break;
+    case KT_PR_START: kt_bops_action(&c, j->name, 1, &j->out); break;
+    case KT_PR_STOP: kt_bops_action(&c, j->name, 0, &j->out); break;
+    default: break;
+    }
+    if (j->kind == KT_PR_LIST || j->out.ok) {
+        kt_bops_list(&c, &j->list, &lo);          /* kiko's truth after every call that changed something */
+        if (j->kind == KT_PR_LIST) j->out = lo;
+    }
+    post(j->p, ui_prov_done, j);
+}
+
+/* A refusal before anything is sent: answered at once, on the UI thread. */
+static void prov_refuse(kt_presenter *p, prov_job *j, const char *code, const char *why)
+{
+    snprintf(j->out.code, sizeof j->out.code, "%s", code);
+    snprintf(j->out.message, sizeof j->out.message, "%s", why);
+    prov_answer(p, j);
+    prov_drop(j);
+}
+
+static void prov_submit(kt_presenter *p, prov_job *j)
+{
+    char err[300];
+    if (p->prov_busy) { prov_refuse(p, j, "busy", "Please wait: the last call is still running."); return; }
+    if (j->kind == KT_PR_SAVE && kt_bk_validate(&j->now, j->has_before ? NULL : p->bk, err, sizeof err) != KT_BK_OK) {
+        char msg[400];
+        snprintf(msg, sizeof msg, "Not %s: %s", j->has_before ? "saved" : "added", err);
+        prov_refuse(p, j, "invalid", msg);
+        return;
+    }
+    p->prov_busy = 1;
+    if (kt_worker_submit(p->worker, prov_run, prov_drop, j) != 0) {
+        p->prov_busy = 0;
+        prov_refuse(p, j, "closing", "could not start (the tray is closing)");
+    }
+}
+
+static prov_job *prov_job_new(kt_presenter *p, kt_prov_kind kind)
+{
+    prov_job *j = p->view.providers_done ? (prov_job *)calloc(1, sizeof *j) : NULL;
+    if (!j) return NULL;
+    j->p = p;
+    j->kind = kind;
+    return j;
+}
+
+static void prov_open_window(kt_presenter *p)
+{
+    prov_job *j;
+    p->prov_open = 1;
+    if (!p->bk_status[0]) snprintf(p->bk_status, sizeof p->bk_status, "loading...");
+    prov_show(p, 1);
+    if (p->prov_busy || !(j = prov_job_new(p, KT_PR_LIST))) return;
+    p->prov_busy = 1;
+    if (kt_worker_submit(p->worker, prov_run, prov_drop, j) != 0) { p->prov_busy = 0; prov_drop(j); }
+}
+
+static void ev_prov_refresh(void *ctx)
+{
+    kt_presenter *p = (kt_presenter *)ctx;
+    prov_job *j;
+    if (p->prov_busy || !(j = prov_job_new(p, KT_PR_LIST))) return;
+    snprintf(p->bk_status, sizeof p->bk_status, "loading...");
+    prov_show(p, 0);
+    p->prov_busy = 1;
+    if (kt_worker_submit(p->worker, prov_run, prov_drop, j) != 0) { p->prov_busy = 0; prov_drop(j); }
+}
+
+static void ev_prov_save(void *ctx, const kt_bk_form *now, const kt_bk_form *before)
+{
+    kt_presenter *p = (kt_presenter *)ctx;
+    prov_job *j = now ? prov_job_new(p, KT_PR_SAVE) : NULL;
+    if (!j) return;
+    j->now = *now;
+    if (before) { j->before = *before; j->has_before = 1; }
+    snprintf(j->name, sizeof j->name, "%s", now->name);
+    prov_submit(p, j);
+}
+
+static void ev_prov_delete(void *ctx, const char *name, int disable_models)
+{
+    kt_presenter *p = (kt_presenter *)ctx;
+    prov_job *j = name ? prov_job_new(p, KT_PR_DELETE) : NULL;
+    if (!j) return;
+    snprintf(j->name, sizeof j->name, "%s", name);
+    j->flag = disable_models ? 1 : 0;
+    prov_submit(p, j);
+}
+
+static void ev_prov_test(void *ctx, const char *name)
+{
+    kt_presenter *p = (kt_presenter *)ctx;
+    prov_job *j = name ? prov_job_new(p, KT_PR_TEST) : NULL;
+    if (!j) return;
+    snprintf(j->name, sizeof j->name, "%s", name);
+    if (!p->prov_busy) {
+        snprintf(p->bk_status, sizeof p->bk_status, "testing %s ...", name);
+        prov_show(p, 0);
+    }
+    prov_submit(p, j);
+}
+
+static void ev_prov_action(void *ctx, const char *name, int start)
+{
+    kt_presenter *p = (kt_presenter *)ctx;
+    prov_job *j = name ? prov_job_new(p, start ? KT_PR_START : KT_PR_STOP) : NULL;
+    if (!j) return;
+    snprintf(j->name, sizeof j->name, "%s", name);
+    prov_submit(p, j);
+}
+
+static void ev_prov_closed(void *ctx) { ((kt_presenter *)ctx)->prov_open = 0; }
+
 /* ---------------------------------------------------------------- Export / Import */
 
 typedef struct {
@@ -1498,6 +1687,7 @@ static void ev_menu_item(void *ctx, const char *id)
     else if (strcmp(id, KT_ID_RESTART) == 0) start_action(p, KT_ACT_RESTART);
     else if (strcmp(id, KT_ID_QUIT) == 0) p->view.quit(p->view.ctx);   /* leaves kiko running */
     else if (strcmp(id, KT_ID_MODELS) == 0 && p->view.show_models_edit) edit_open_window(p);
+    else if (strcmp(id, KT_ID_PROVIDERS) == 0 && p->view.show_providers) prov_open_window(p);
     else if (strcmp(id, KT_ID_EXCHANGE) == 0 && p->view.show_exchange) p->view.show_exchange(p->view.ctx);
     else open_dialog(p, id);   /* unknown ids are ignored by dialog_run */
 }
@@ -1556,6 +1746,12 @@ kt_presenter *kt_presenter_new(const kt_view *view, const kt_host *host, const k
     p->events.on_model_save = ev_model_save;
     p->events.on_model_delete = ev_model_delete;
     p->events.on_model_key_check = ev_model_key_check;
+    p->events.on_prov_refresh = ev_prov_refresh;
+    p->events.on_prov_save = ev_prov_save;
+    p->events.on_prov_delete = ev_prov_delete;
+    p->events.on_prov_test = ev_prov_test;
+    p->events.on_prov_action = ev_prov_action;
+    p->events.on_prov_closed = ev_prov_closed;
     kt_mutex_init(&p->mu);
     kt_cond_init(&p->poll_wake);
     kt_net_startup();
@@ -1598,6 +1794,7 @@ void kt_presenter_free(kt_presenter *p)
     kt_worker_free(p->ping_worker);   /* drops queued pings; a running one ends within its timeout */
     kt_worker_free(p->worker);
     kt_edit_free(p->edit);
+    kt_bk_list_free(p->bk);
     kt_cond_destroy(&p->poll_wake);
     kt_mutex_destroy(&p->mu);
     if (p->token) kt_secure_zero(p->token, strlen(p->token));

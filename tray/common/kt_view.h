@@ -91,6 +91,22 @@ typedef struct {               /* presenter -> view; valid only during the call 
     int         key_present;   /* KEY */
 } kt_model_result;
 
+/* ---- Providers screen (optional; see kt_view.show_providers) ---- */
+struct kt_bklist;        /* kt_backend_form.h: the backends as kiko lists them */
+struct kt_bk_form;       /* kt_backend_form.h: the fields of the Add / Edit provider dialog */
+typedef enum { KT_PR_LIST = 0, KT_PR_SAVE, KT_PR_DELETE, KT_PR_TEST, KT_PR_START, KT_PR_STOP } kt_prov_kind;
+
+typedef struct {               /* presenter -> view; valid only during the call */
+    kt_prov_kind kind;
+    int          ok;           /* the call succeeded (TEST: kiko answered, see test_ok); SAVE with no change is ok too */
+    const char  *name;
+    const char  *code;         /* a refusal's error code ("in_use", "exists", "bad_url", "invalid", ...), "" otherwise */
+    const char  *message;      /* one plain sentence */
+    int          test_ok;      /* TEST: the provider answered */
+    int          test_ms;
+    int          upstream_models;
+} kt_prov_result;
+
 /* ---- Export / Import window (optional; texts and rules in kt_exchange.h) ---- */
 typedef enum { KT_EX_EXPORT = 0, KT_EX_PREVIEW, KT_EX_APPLY, KT_EX_DOCTOR } kt_ex_action;
 
@@ -141,6 +157,16 @@ typedef struct kt_events {
     void (*on_model_save)(void *ctx, const struct kt_model_form *now, const struct kt_model_form *before);
     void (*on_model_delete)(void *ctx, const char *name, int force);
     void (*on_model_key_check)(void *ctx, const char *key_ref);
+    /* Providers screen (only when the view has show_providers and providers_done).  Every call is answered with
+     * providers_done and then show_providers (the reloaded list).  Save: before = the form as the dialog opened, NULL for
+     * a new provider.  Delete: disable_models = 0 first; a 409 code "in_use" comes back so the view can ask once more
+     * and send disable_models = 1.  Data is copied before the call returns. */
+    void (*on_prov_refresh)(void *ctx);
+    void (*on_prov_save)(void *ctx, const struct kt_bk_form *now, const struct kt_bk_form *before);
+    void (*on_prov_delete)(void *ctx, const char *name, int disable_models);
+    void (*on_prov_test)(void *ctx, const char *name);
+    void (*on_prov_action)(void *ctx, const char *name, int start);    /* managed backends: Start (1) / Stop (0) */
+    void (*on_prov_closed)(void *ctx);                                 /* the window is gone */
 } kt_events;
 
 /* ---- the view: presenter -> GUI layer ---- */
@@ -176,6 +202,11 @@ typedef struct kt_view {
     /* OPTIONAL (NULL = the Edit models window offers no Add / Edit / Delete): the answer to on_model_save,
      * on_model_delete or on_model_key_check.  After a SAVE or DELETE the presenter also reloads the table. */
     void (*model_done)(void *ctx, const kt_model_result *result);
+    /* OPTIONAL (NULL = no "Providers..." menu item; required together with providers_done): create or re-sync the
+     * Providers window with the list of backends and one status line (focus = 1: bring it to the front, as a menu click
+     * does; 0: a refresh must never steal the focus).  The list is valid only during the call. */
+    void (*show_providers)(void *ctx, const struct kt_bklist *list, const char *status, int focus);
+    void (*providers_done)(void *ctx, const kt_prov_result *result);
 } kt_view;
 
 #ifdef __cplusplus

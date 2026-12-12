@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Author: Peter Kokosharov <peter.kokosharov@gmail.com>
- * AI models: claude-opus-5-5
+ * AI models: claude-opus-5-5, claude-sonnet-5-5
  * kt_model_ops.h - the calls behind the model dialog, run on a worker thread (they block on HTTP):
  *   save:   POST /kiko/v1/models (add) or POST /kiko/v1/models/{name} (edit, only the changed fields), then
  *           POST .../enabled {"enabled":true} when the model should be on (kiko pings it first and leaves it off
@@ -15,6 +15,7 @@
 #include <stddef.h>
 
 #include "kt_http.h"
+#include "kt_json.h"
 #include "kt_model_form.h"
 
 #ifdef __cplusplus
@@ -36,6 +37,18 @@ typedef struct {
     char message[480];
     int  key_present;           /* key */
 } kt_mops_out;
+
+/* One call of the management API (also used by kt_backend_ops.c).  0 = HTTP 200 / 201 with a JSON body in r->j (the
+ * caller frees it with kt_json_free); -1 = r->msg says why in one plain sentence (r->code = error.code, r->status). */
+typedef struct {
+    int      status;        /* HTTP status, 0 = no answer */
+    kt_json *j;             /* parsed body of a 200 / 201 */
+    char     code[48];
+    char     msg[400];
+} kt_mops_reply;
+
+int kt_mops_call(const kt_mops_ctx *c, const char *method, const char *path, const char *body, int timeout_ms,
+                 kt_mops_reply *r);
 
 #define KT_MOPS_TIMEOUT_MS      15000
 #define KT_MOPS_PING_TIMEOUT_MS 60000   /* the server waits up to 40 s for a ping */

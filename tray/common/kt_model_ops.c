@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Author: Peter Kokosharov <peter.kokosharov@gmail.com>
- * AI models: claude-opus-5-5
+ * AI models: claude-opus-5-5, claude-sonnet-5-5
  */
 #include "kt_model_ops.h"
 
@@ -9,13 +9,6 @@
 #include <string.h>
 
 #include "kt_json.h"
-
-typedef struct {
-    int      status;        /* HTTP status, 0 = no answer */
-    kt_json *j;             /* parsed body of a 200 / 201 */
-    char     code[48];
-    char     msg[400];
-} reply_t;
 
 static void copy(char *dst, size_t sz, const char *src) { snprintf(dst, sz, "%s", src ? src : ""); }
 
@@ -33,7 +26,7 @@ static int path_safe(const char *s, int allow_slash)
     return 1;
 }
 
-static void error_text(const kt_mops_ctx *c, int status, const kt_json *body, reply_t *r)
+static void error_text(const kt_mops_ctx *c, int status, const kt_json *body, kt_mops_reply *r)
 {
     const kt_json *err = kt_json_get(body, "error");
     copy(r->code, sizeof r->code, kt_json_string(kt_json_get(err, "code"), ""));
@@ -48,8 +41,8 @@ static void error_text(const kt_mops_ctx *c, int status, const kt_json *body, re
 }
 
 /* 0 = HTTP 200/201 with a JSON body in r->j (caller frees); -1 = r->msg says why */
-static int call(const kt_mops_ctx *c, const char *method, const char *path, const char *body, int timeout_ms,
-                reply_t *r)
+int kt_mops_call(const kt_mops_ctx *c, const char *method, const char *path, const char *body, int timeout_ms,
+                 kt_mops_reply *r)
 {
     kt_http_resp resp;
     kt_json *j;
@@ -82,9 +75,9 @@ static int call(const kt_mops_ctx *c, const char *method, const char *path, cons
 static void switch_on(const kt_mops_ctx *c, const char *name, const char *verb, kt_mops_out *out)
 {
     char path[192];
-    reply_t r;
+    kt_mops_reply r;
     snprintf(path, sizeof path, "/kiko/v1/models/%s/enabled", name);
-    if (call(c, "POST", path, "{\"enabled\":true}", KT_MOPS_PING_TIMEOUT_MS, &r) == 0)
+    if (kt_mops_call(c, "POST", path, "{\"enabled\":true}", KT_MOPS_PING_TIMEOUT_MS, &r) == 0)
         snprintf(out->message, sizeof out->message, "%s %s and switched on (it answered the test).", name, verb);
     else if (strcmp(r.code, "ping_failed") == 0)
         snprintf(out->message, sizeof out->message, "%s %s, but it stays switched off: %s.", name, verb, r.msg);
@@ -97,9 +90,9 @@ static void switch_on(const kt_mops_ctx *c, const char *name, const char *verb, 
 static void ping_after(const kt_mops_ctx *c, const char *name, const char *verb, kt_mops_out *out)
 {
     char path[192];
-    reply_t r;
+    kt_mops_reply r;
     snprintf(path, sizeof path, "/kiko/v1/models/%s/ping", name);
-    if (call(c, "POST", path, "{}", KT_MOPS_PING_TIMEOUT_MS, &r) != 0)
+    if (kt_mops_call(c, "POST", path, "{}", KT_MOPS_PING_TIMEOUT_MS, &r) != 0)
         snprintf(out->message, sizeof out->message, "%s %s. Ping not done: %s.", name, verb, r.msg);
     else if (kt_json_bool(kt_json_get(r.j, "ok"), 0))
         snprintf(out->message, sizeof out->message, "%s %s. Ping ok, %d ms.", name, verb,
@@ -116,14 +109,14 @@ static int write_record(const kt_mops_ctx *c, const kt_model_form *now, const kt
 {
     char path[192];
     char *body = before ? kt_mf_update_body(now, before, retarget) : kt_mf_create_body(now);
-    reply_t r;
+    kt_mops_reply r;
     int rc;
     *wrote = 0;
     if (!body) { snprintf(out->message, sizeof out->message, "Not saved: a value could not be read."); return -1; }
     if (before && strcmp(body, "{}") == 0) { free(body); return 0; }
     if (before) snprintf(path, sizeof path, "/kiko/v1/models/%s", before->orig);
     else snprintf(path, sizeof path, "/kiko/v1/models");
-    rc = call(c, "POST", path, body, KT_MOPS_TIMEOUT_MS, &r);
+    rc = kt_mops_call(c, "POST", path, body, KT_MOPS_TIMEOUT_MS, &r);
     free(body);
     if (rc != 0) {
         copy(out->code, sizeof out->code, r.code);
@@ -160,12 +153,12 @@ void kt_mops_save(const kt_mops_ctx *c, const kt_model_form *now, const kt_model
 void kt_mops_delete(const kt_mops_ctx *c, const char *name, int force, kt_mops_out *out)
 {
     char path[192];
-    reply_t r;
+    kt_mops_reply r;
     memset(out, 0, sizeof *out);
     copy(out->name, sizeof out->name, name);
     if (!path_safe(name, 0)) { snprintf(out->message, sizeof out->message, "Not deleted: the name is not valid."); return; }
     snprintf(path, sizeof path, "/kiko/v1/models/%s/delete", name);
-    if (call(c, "POST", path, force ? "{\"force\":true}" : "{}", KT_MOPS_TIMEOUT_MS, &r) == 0) {
+    if (kt_mops_call(c, "POST", path, force ? "{\"force\":true}" : "{}", KT_MOPS_TIMEOUT_MS, &r) == 0) {
         out->ok = 1;
         snprintf(out->message, sizeof out->message, "%s deleted.", name);
     } else {
@@ -178,11 +171,11 @@ void kt_mops_delete(const kt_mops_ctx *c, const char *name, int force, kt_mops_o
 void kt_mops_key(const kt_mops_ctx *c, const char *key_ref, kt_mops_out *out)
 {
     char path[192];
-    reply_t r;
+    kt_mops_reply r;
     memset(out, 0, sizeof *out);
     if (!path_safe(key_ref, 1)) { snprintf(out->message, sizeof out->message, "not a key NAME"); return; }
     snprintf(path, sizeof path, "/kiko/v1/key_status?ref=%s", key_ref);
-    if (call(c, "GET", path, NULL, KT_MOPS_TIMEOUT_MS, &r) == 0) {
+    if (kt_mops_call(c, "GET", path, NULL, KT_MOPS_TIMEOUT_MS, &r) == 0) {
         out->ok = 1;
         out->key_present = kt_json_bool(kt_json_get(r.j, "present"), 0);
     } else {

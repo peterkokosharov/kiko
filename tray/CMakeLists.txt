@@ -71,7 +71,7 @@ endif()
 find_package(Threads REQUIRED)
 add_library(kt_common STATIC
   common/kt_util.c common/kt_json.c common/kt_http.c common/kt_mask.c common/kt_thread.c
-  common/kt_dialog.c common/kt_ini.c common/kt_icon.c common/kt_edit.c common/kt_exchange.c common/kt_model_form.c common/kt_model_ops.c
+  common/kt_dialog.c common/kt_ini.c common/kt_icon.c common/kt_edit.c common/kt_exchange.c common/kt_model_form.c common/kt_model_ops.c common/kt_backend_form.c common/kt_backend_ops.c
   common/kt_presenter.c)
 target_include_directories(kt_common PUBLIC common)
 target_compile_definitions(kt_common PUBLIC KT_VERSION="${PROJECT_VERSION}")

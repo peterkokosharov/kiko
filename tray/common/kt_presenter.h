@@ -72,6 +72,7 @@ void     kt_presenter_poll_now(kt_presenter *p);                         /* queu
 #define KT_ID_STATUS   "status"
 #define KT_ID_LOGS     "logs"
 #define KT_ID_MODELS   "models"
+#define KT_ID_PROVIDERS "providers"
 #define KT_ID_EXCHANGE "exchange"
 #define KT_ID_CLASSES  "classes"
 #define KT_ID_KEYS     "keys"
