@@ -12,17 +12,17 @@ equivalent is used (e.g. `nemotron-ultra-253b-instruct` → `nemotron-3-ultra-55
 
 | Alias | Class | Provider / upstream id | Key name | Result |
 |---|---|---|---|---|
-| `nemotron-ultra` | OPUS | nvidia/nvidia/nemotron-3-ultra-550b-a55b | NVIDIA_API_KEY | OK, 45 tok |
+| `nemotron-ultra` | OPUS | nvidia/nvidia/nemotron-3-ultra-550b-a55b | NVIDIA_API_KEY | OK, 45 tok; live 2026-12-13 OK |
 | `gpt-astra` | OPUS | openrouter/openai/gpt-6.2-astra | OPENROUTER_API_KEY | OK, 16 tok |
-| `nemotron-super` | SONNET | nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b | NVIDIA_API_KEY | OK, 44 tok |
-| `llama-nemotron` | SONNET | nvidia/nvidia/nemotron-3.5-lightning-30b-a3b | NVIDIA_API_KEY | OK with `--thinking off`, 23 tok |
-| `nvidia-large` | SONNET | nvidia/mistralai/mistral-large-4-1t-a52b | NVIDIA_API_KEY | OK, 33 tok |
+| `nemotron-super` | SONNET | nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b | NVIDIA_API_KEY | OK, 44 tok; live 2026-12-13 OK (this is the 3.5 Super VL, see note) |
+| `llama-nemotron` | SONNET | nvidia/nvidia/nemotron-3.5-lightning-30b-a3b | NVIDIA_API_KEY | OK with `--thinking off`, 23 tok; live 2026-12-13 OK |
+| `nvidia-large` | SONNET | nvidia/mistralai/mistral-large-4-1t-a52b | NVIDIA_API_KEY | 2026-11-22 OK, 33 tok; live 2026-12-13 HTTP 400 DEGRADED (NVIDIA side) |
 | `gemini-lite` | HAIKU | gemini/gemini-flash-lite-latest | GEMINI_API_KEY | OK, 7 tok — fastest |
 | `gemini-35-lite` | HAIKU | gemini/gemini-3.5-flash-lite | GEMINI_API_KEY | OK, 7 tok |
 | `ministral-3b` | HAIKU | mistral/ministral-3b-latest | MISTRAL_API_KEY | OK, 10 tok |
-| `muse-glimmer` | FABLE | nvidia/meta/muse-glimmer-30b | NVIDIA_API_KEY | OK, 162 tok |
+| `muse-glimmer` | FABLE | nvidia/meta/muse-glimmer-30b | NVIDIA_API_KEY | RETIRED: end of life 2026-11-24 (NVIDIA); was OK, 162 tok |
 | `codestral` | CODER | mistral/codestral-latest | MISTRAL_API_KEY | OK, 10 tok |
-| `nemotron-vl` | EYES | nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b | NVIDIA_API_KEY | OK with `--thinking off`, 23 tok (text checked; image input not checked) |
+| `nemotron-vl` | EYES | nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b | NVIDIA_API_KEY | OK with `--thinking off`, 23 tok (text checked; image input not checked); live 2026-12-13 OK |
 | `gemini-tutor` | TUTOR | gemini/gemini-3.5-flash-lite | GEMINI_API_KEY | OK, 7 tok |
 | `router-mini` | ROUTER | mistral/ministral-3b-latest | MISTRAL_API_KEY | OK, 10 tok |
 
@@ -74,11 +74,11 @@ llmhub has no context or price fields, so every figure here comes from A/C/D.
 | `gpt-astra` | OPUS | openai/gpt-6.2-astra via OpenRouter | 1.05M | 128k | OPENROUTER_API_KEY | no (no key) | C openai |
 | `nemotron-super` | SONNET | nvidia/nemotron-3.5-super-vl-120b-a12b | 1048576 | 8k | NVIDIA_API_KEY | yes | C nvidia |
 | `llama-nemotron` | SONNET | nvidia/nemotron-3.5-lightning-30b-a3b | 262144 | 262144 | NVIDIA_API_KEY | yes | C nvidia |
-| `nvidia-large` | SONNET | mistralai/mistral-large-4-1t-a52b | 1048576 | 262144 | NVIDIA_API_KEY | yes | C mistral/mistral-large-4 (same model, Mistral API figures) |
+| `nvidia-large` | SONNET | mistralai/mistral-large-4-1t-a52b | 1048576 | 262144 | NVIDIA_API_KEY | yes (degraded 2026-12-13) | C mistral/mistral-large-4 (same model, Mistral API figures) |
 | `gemini-lite` | HAIKU | gemini/gemini-flash-lite-latest | 1048576 | 64k | GEMINI_API_KEY | yes | C google |
 | `gemini-35-lite` | HAIKU | gemini/gemini-3.5-flash-lite | 1048576 | 64k | GEMINI_API_KEY | yes | C google |
 | `ministral-3b` | HAIKU | mistral/ministral-3b-latest | 131072 | 131072 | MISTRAL_API_KEY | no (no key) | C mistral |
-| `muse-glimmer` | FABLE | nvidia/meta/muse-glimmer-30b | 131072 | 131072 | NVIDIA_API_KEY | yes | C nvidia |
+| `muse-glimmer` | FABLE | nvidia/meta/muse-glimmer-30b | 131072 | 131072 | NVIDIA_API_KEY | retired (EOL 2026-11-24) | C nvidia |
 | `codestral` | CODER | mistral/codestral-latest | 256000 | 4096 | MISTRAL_API_KEY | no (no key) | C mistral |
 | `nemotron-vl` | EYES | nvidia/nemotron-3.5-super-vl-120b-a12b | 1048576 | 8k | NVIDIA_API_KEY | yes | C nvidia |
 | `gemini-tutor` | TUTOR | gemini/gemini-3.5-flash-lite | 1048576 | 64k | GEMINI_API_KEY | yes | C google |
@@ -123,7 +123,7 @@ provider that really answers.
 | Alias | Class | Stand-in for | Served by (provider id) | Context / out | Ping | Enabled |
 |---|---|---|---|---|---|---|
 | `codestral-nv` | CODER | codestral (Mistral) | NVIDIA `poolside/laguna-xs-2.1` (closest coder by role, not the same model) | 262144 / 16384 (C nvidia) | 200 OK | yes |
-| `router-mini-nv` | ROUTER | router-mini / ministral-3b (Mistral) | NVIDIA `nvidia/nemotron-3.5-bolt-e4b` (small model by role) | unknown (not in models.dev) | 200 OK | yes |
+| `router-mini-nv` | ROUTER | router-mini / ministral-3b (Mistral) | NVIDIA `nvidia/nemotron-3.5-bolt-e4b` (small model by role) | unknown (not in models.dev) | 200 OK; live 2026-12-13 HTTP 400 DEGRADED | yes |
 | `ministral-3b-nv` | HAIKU | ministral-3b (Mistral) | NVIDIA `google/gemma-3-4b-it` | 131072 / 16384 (C nvidia) | 404 | no |
 | `gpt-4o-mini-nv` | HAIKU | hub-gpt-4o-mini (OpenAI) | NVIDIA `google/gemma-3-12b-it` | 131072 / 16384 (C nvidia) | 404 | no |
 
@@ -238,3 +238,25 @@ routes: [`docs/API-CONTRACT.md`](API-CONTRACT.md).
   re-pointing needs `allow_retarget=1`, deleting models that are not in the file needs `prune=1`.
 * **Doctor**: `GET /kiko/v1/doctor[?ping=1]` or `kiko-lite doctor --json [--ping]` - per model key present, last (or
   live) ping and config problems (duplicate names, unknown provider, missing / stale key_ref) as JSON.
+
+## Live check 2026-12-13
+
+Ping "Reply OK" through `kiko-lite` on 127.0.0.1:4000, NVIDIA-served models only.
+
+| Alias | Upstream id | Result |
+|---|---|---|
+| `nemotron-ultra` | nvidia/nvidia/nemotron-3-ultra-550b-a55b | OK |
+| `nemotron-super`, `nemotron-vl` | nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b | OK |
+| `llama-nemotron` | nvidia/nvidia/nemotron-3.5-lightning-30b-a3b | OK |
+| `nvidia-large` | nvidia/mistralai/mistral-large-4-1t-a52b | HTTP 400 "DEGRADED function cannot be invoked" (NVIDIA side, since the night of 12-13; earlier also HTTP 529 overloaded) |
+| `router-mini-nv` | nvidia/nvidia/nemotron-3.5-bolt-e4b | HTTP 400 DEGRADED |
+| `muse-glimmer` | nvidia/meta/muse-glimmer-30b | Retired: end of life on 2026-11-24 per the NVIDIA error message. Remove the alias or remap it to a live model. |
+
+Notes:
+
+* `nemotron-super` points to the 3.5 Super VL model, not to a separate text-only Super. Anyone comparing "Super"
+  results should know they come from the vision-language model.
+* Practical limit seen: Super VL on a ~112k-token prompt with `max_tokens` 32000 spent all tokens on reasoning and
+  returned empty content (`finish=length`). Split large inputs.
+
+Sources: live pings through kiko-lite (2026-12-13); NVIDIA API error messages (2026-12-13).
