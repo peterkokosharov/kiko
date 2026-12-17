@@ -17,17 +17,19 @@ from __future__ import annotations
 
 from .base import BoundedHandler
 from .config import apply_env, default_config, find_ini, parse_text
+from .exchange import ExchangeError, export_records, import_records
 from .files import FileBackend
 from .model import Limits, LogConfig, LogConfigError, RecordOptions, limits_from, record_options_from
+from .reader import LogReader
 from .routing import effective_routes, where
 from .runtime import LogStore, configure, current, maintain, shutdown
 from .sqlite import SqliteBackend
 from .streams import MemoryBackend, NullBackend, StreamBackend
 
 __all__ = [
-    "BoundedHandler", "FileBackend", "Limits", "LogConfig", "LogConfigError", "LogStore", "MemoryBackend",
+    "BoundedHandler", "ExchangeError", "FileBackend", "Limits", "LogConfig", "LogConfigError", "LogReader", "LogStore", "MemoryBackend",
     "NullBackend", "RecordOptions", "SqliteBackend", "StreamBackend", "apply_env", "configure", "current",
-    "default_config", "effective_routes", "find_ini", "limits_from", "maintain", "parse_text", "pruner",
+    "default_config", "effective_routes", "export_records", "find_ini", "import_records", "limits_from", "maintain", "parse_text", "pruner",
     "record_options_from", "shutdown", "where",
 ]
 

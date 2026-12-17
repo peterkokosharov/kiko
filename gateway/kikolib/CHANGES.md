@@ -9,6 +9,12 @@ one writer per name), `stderr`, `stdout`, `null`, `memory`. Every backend that o
 `retention_days` and `max_mb` (`keep = yes` is the only exception) and a log write never raises into the program.
 Env overrides `<APP>_LOG_LEVEL`, `<APP>_LOG_ROUTE`; reload when logs.ini changes. Additive; no existing module changed.
 
+Job 2: `LogReader` (read API for a sqlite backend; read-only, falls back to `query_only` on a cleanly closed WAL
+database), `python -m kikolib.logstore.cli` (show, check, where, routes, route, set, add-backend, remove, usage,
+enforce, emit, export, import) with a line-preserving `logs.ini` writer (comments kept, validated before writing,
+`.bak`, atomic replace), and the `logstore-1` exchange format (zip with manifest + one jsonl per UTC day; idempotent
+import). Live sqlite rows carry no uid; import matches by uid or by content.
+
 ## 0.3.2 - new yaml_utils module; neutral wording
 
 New module `yaml_utils`: a safe reader (`load`) and writer (`dump`) for the YAML subset config files use
