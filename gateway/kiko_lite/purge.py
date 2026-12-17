@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from kikolib import logs as klogs
+from kikolib import config as kconfig, logs as klogs
 
 from .db import default_path
 
@@ -22,6 +22,7 @@ logger = logging.getLogger("kiko_lite.purge")
 
 BUSY_MS = 30_000  # a lock held by the running gateway is waited for up to 30 s
 RETENTION_INTERVAL = 6 * 3600.0  # the retention loop runs at start and then every 6 hours
+DEFAULT_RETENTION_DAYS = 2  # [logs] log_retention_days (kiko.toml; not in the kikolib settings table)
 BATCH = 200  # rows per DELETE transaction
 BATCH_PAUSE = 0.05  # seconds between two batches
 VACUUM_CHUNK = 2000  # pages freed per ``incremental_vacuum`` step (the write lock is released between steps)
@@ -96,6 +97,18 @@ def retention_pass(db_path: str | Path, days: int) -> int:
     finally:
         con.close()
     return deleted
+
+
+def configured_days(cfg: dict[str, Any] | None = None) -> int:
+    """``[logs] log_retention_days`` of kiko.toml: 0 = off, default 2; a bad value falls back to the default.
+    Read from the file at each run (``cfg`` None = the current kiko.toml)."""
+    cfg = kconfig.load_config() if cfg is None else cfg
+    raw = (cfg.get("logs") or {}).get("log_retention_days", DEFAULT_RETENTION_DAYS)
+    if isinstance(raw, bool) or not isinstance(raw, int) or not 0 <= raw <= kconfig.MAX_RETENTION_DAYS:
+        logger.warning("[logs] log_retention_days must be a whole number 0-%d: using %d",
+                       kconfig.MAX_RETENTION_DAYS, DEFAULT_RETENTION_DAYS)
+        return DEFAULT_RETENTION_DAYS
+    return raw
 
 
 def make_pruner(db_path: str | Path, days: Callable[[], int], interval: float = RETENTION_INTERVAL) -> klogs.Pruner:

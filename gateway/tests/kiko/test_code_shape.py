@@ -57,7 +57,7 @@ ALLOWED = {
     "gateway/kiko_runtime_lib/gateway.py::Gateway.from_config()": 8,
     "gateway/kiko_runtime_lib/server.py": 530,
     "gateway/kiko_runtime_lib/supervisor.py::BackendSupervisor.__init__()": 8,
-    "gateway/kikolib/config.py": 540,
+    "gateway/kikolib/config.py": 536,
     "gateway/kikolib/server.py": 775,
     "gateway/kikolib/server.py::serve": 63,
     "gateway/kikolib/server.py::serve()": 8,

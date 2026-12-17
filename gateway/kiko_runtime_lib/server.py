@@ -290,8 +290,8 @@ class Server:
         self._pruner = klogs.Pruner(self._db.prune_logs, days)  # [logs] retention_days
         self._pruner.start()  # at start, then once a day
         from kiko_lite import purge  # here, not at import: kiko_lite.cli imports this package
-        self._resp_pruner = purge.make_pruner(self._db.path, lambda: kconfig.value(  # [logs] log_retention_days
-            "logs.log_retention_days", None if self.config.legacy else self._toml()))
+        self._resp_pruner = purge.make_pruner(self._db.path, lambda: purge.configured_days(  # [logs] log_retention_days
+            None if self.config.legacy else self._toml()))
         self._resp_pruner.start()  # at start, then every 6 hours
         auto = self.config.backends_autostart
         if self.supervisor is not None and (auto if auto is not None else self._forever):

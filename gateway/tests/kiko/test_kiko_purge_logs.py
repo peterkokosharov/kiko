@@ -117,3 +117,11 @@ def test_purge_switches_plain_wal_db_to_incremental(tmp_path):
     assert con.execute("PRAGMA auto_vacuum").fetchone()[0] == 2
     assert con.execute("SELECT COUNT(*) FROM responses").fetchone()[0] == 1
     con.close()
+
+
+def test_configured_days():
+    assert purge.configured_days({}) == 2
+    assert purge.configured_days({"logs": {"log_retention_days": 0}}) == 0
+    assert purge.configured_days({"logs": {"log_retention_days": 7}}) == 7
+    assert purge.configured_days({"logs": {"log_retention_days": -1}}) == 2
+    assert purge.configured_days({"logs": {"log_retention_days": "x"}}) == 2

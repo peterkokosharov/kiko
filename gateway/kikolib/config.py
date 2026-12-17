@@ -134,13 +134,9 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("Logs", "logs", "retention_days", "int", 0,
             "Delete billing rows and stored responses older than this many days, at proxy start and once a day "
             f"(0 = keep everything; at most {MAX_RETENTION_DAYS}).", "the proxy (log pruner)"),
-    Setting("Logs", "logs", "log_retention_days", "int", 2,
-            "Delete the stored prompts and answers (table responses; the billing rows stay) older than this many "
-            f"days, at proxy start and every 6 hours, then free the space (0 = keep everything; at most {MAX_RETENTION_DAYS}). "
-            "Separate from retention_days, which also deletes billing rows.", "the proxy (text log pruner)"),
     Setting("Logs", "logs", "store_text", "bool", True,
             "Store the prompts and answers of every request in kiko.db (the Text log page of the web UI). "
-            "false = store nothing; the billing rows are not affected. Old rows are pruned by log_retention_days (default 2 days) and retention_days.",
+            "false = store nothing; the billing rows are not affected. Old rows are pruned by retention_days.",
             "the proxy (text log)"),
     Setting("Logs", "logs", "file", "str", "",
             "Also write the log to this file: a relative path inside the config folder, ending in .log (no absolute "
@@ -180,7 +176,7 @@ def parse_value(setting: Setting, raw: Any) -> Any:
             raise ValueError(f"{label}: the base port must be 1-{MAX_BASE_PORT} (spy uses base + 2)")
         if t == "int" and n < 0:
             raise ValueError(f"{label}: must not be negative")
-        if setting.name in ("logs.retention_days", "logs.log_retention_days") and n > MAX_RETENTION_DAYS:
+        if setting.name == "logs.retention_days" and n > MAX_RETENTION_DAYS:
             raise ValueError(f"{label}: at most {MAX_RETENTION_DAYS} days")
         return n
     if t == "float":

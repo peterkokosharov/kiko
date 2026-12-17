@@ -18,7 +18,7 @@ kiko 0.4.0 is the first cleaned-up version; the package version is the one in `p
   `auto_vacuum=INCREMENTAL`; an existing one needs one `purge-logs` run to switch. Deletes run in batches of 200 rows
   (one commit each, so the proxy keeps writing); the VACUUM at the end locks the db for a while, so run the first big
   purge with the proxy stopped. **Upgrade note:** with the default `log_retention_days = 2` an existing install
-  deletes Text-log history older than 2 days at the first start; set 0 to keep everything.
+  deletes Text-log history older than 2 days at the first start; set 0 to keep everything. The setting is read from kiko.toml only (it is not in the web settings page, kikolib stays at 0.3.2); the Text-log setting `store_text` is unchanged.
 - tray: **Providers** screen (kiko backends) in the shared C core and the Windows tray: list with key present/missing, Add (manual or from the catalogue), Edit, Test, Delete (in_use: disable its models), Start/Stop. A tray with `KIKO_PORT` other than 4000 gets its own single-instance mutex.
 
 ### Removed: the LiteLLM-era leftovers
