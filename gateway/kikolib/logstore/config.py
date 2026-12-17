@@ -58,8 +58,11 @@ def user_config_dirs(app: str, env: Mapping[str, str]) -> list[Path]:
 
 
 def program_dir() -> Path | None:
+    """The folder of the running script, or None when there is none (``python -c``, a REPL)."""
     arg0 = sys.argv[0] if sys.argv else ""
-    return Path(arg0).resolve().parent if arg0 else None
+    if not arg0 or not Path(arg0).is_file():
+        return None
+    return Path(arg0).resolve().parent
 
 
 def candidates(app: str, path: str | os.PathLike[str] | None, env: Mapping[str, str],
@@ -117,6 +120,16 @@ def _unknown(section: str, keys: Mapping[str, str], allowed: set[str], warnings:
             warnings.append(f"[{section}] unknown key '{key}' ignored")
 
 
+def _int_capacity(raw: str, name: str) -> int:
+    try:
+        value = int(str(raw).strip())
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise ValueError(f"[backend.{name}] capacity must be a whole number of at least 1, got {raw!r}")
+    return value
+
+
 def _backend(name: str, raw: Mapping[str, str], defaults: dict[str, str], warnings: list[str]) -> BackendSpec:
     kind = raw.get("type", "").strip()
     if kind not in TYPES:
@@ -129,7 +142,12 @@ def _backend(name: str, raw: Mapping[str, str], defaults: dict[str, str], warnin
             raise ValueError(f"[backend.{name}] path is required for type {kind}")
         limits_from(merged)
     record_options_from(merged)
-    parse_bool(merged.get("archive", "no"), f"[backend.{name}] archive")
+    if parse_bool(merged.get("archive", "no"), f"[backend.{name}] archive"):
+        warnings.append(f"[backend.{name}] archive = yes is accepted, but nothing is archived yet (phase 2)")
+    if "async" in raw and parse_bool(raw["async"], f"[backend.{name}] async"):
+        warnings.append(f"[backend.{name}] async = yes is accepted, but writes are synchronous for now")
+    if kind == "memory":
+        _int_capacity(merged.get("capacity", "1000"), name)
     path = Path(raw["path"].strip()) if kind in BOUNDED else None
     return BackendSpec(name, kind, level, path, tuple(sorted(merged.items())))
 
@@ -194,6 +212,8 @@ def check_routes(cfg: LogConfig) -> list[str]:
         fallback = spec.opt("fallback")
         if fallback and fallback not in cfg.backends:
             problems.append(f"[backend.{spec.name}] fallback '{fallback}' is not a backend")
+        elif fallback and cfg.backends[fallback].type in BOUNDED:
+            problems.append(f"[backend.{spec.name}] fallback '{fallback}' must be stderr, stdout, null or memory")
     return problems
 
 

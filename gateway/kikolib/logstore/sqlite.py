@@ -35,7 +35,9 @@ TABLES = (
     "CREATE INDEX IF NOT EXISTS log_rid ON log(rid)",
     "CREATE INDEX IF NOT EXISTS log_model_ts ON log(model, ts)",
 )
-INSERT_LOG = ("INSERT OR IGNORE INTO log (ts, logger, level, kind, rid, model, msg, fields, body_bytes, uid) "
+# Live writes are a plain INSERT with uid NULL (identical records in one tick must both stay); only the import
+# path (job 2) uses INSERT OR IGNORE on the content uid.
+INSERT_LOG = ("INSERT INTO log (ts, logger, level, kind, rid, model, msg, fields, body_bytes, uid) "
               "VALUES (?,?,?,?,?,?,?,?,?,?)")
 
 
@@ -105,8 +107,8 @@ class SqliteBackend(BoundedHandler):
         conn.execute("BEGIN IMMEDIATE")
         try:
             cur = conn.execute(INSERT_LOG, (entry.ts, entry.logger, entry.levelno, entry.kind, entry.rid, entry.model,
-                                            entry.msg, entry.fields, body_bytes, entry.uid))
-            if cur.rowcount == 1 and entry.body is not None:
+                                            entry.msg, entry.fields, body_bytes, None))
+            if entry.body is not None:
                 conn.execute("INSERT INTO body (seq, data) VALUES (?, ?)", (cur.lastrowid, entry.body))
             conn.execute("COMMIT")
         except BaseException:

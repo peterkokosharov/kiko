@@ -49,7 +49,7 @@ class FileBackend(BoundedHandler):
         path = Path(path)
         self.dir, self.stem, self.suffix = path.parent, path.stem, path.suffix or ".log"
         self._pattern = re.compile(rf"^{re.escape(self.stem)}-(\d{{8}})-(\d{{3,}}){re.escape(self.suffix)}$")
-        self._flock = FileLock(self.dir / (self.stem + ".lock"))
+        self._flock = FileLock(self.dir / (self.stem + self.suffix + ".lock"))
         self._fd: int | None = None
         self._size = 0
         self._active: Path | None = None

@@ -47,6 +47,7 @@ class LogStore:
         self.handlers: dict[str, tuple[BackendSpec, logging.Handler]] = {}
         self.signature: tuple[str, int, int] | None = None
         self._routed: set[str] = set()
+        self._polling = False
         self._last_poll = time.monotonic()
         self._warned_signature: object = None
         self._lock = threading.RLock()
@@ -103,6 +104,10 @@ class LogStore:
             return False
         if not self._lock.acquire(blocking=False):
             return False
+        if self._polling:       # a record logged by the reload itself must not start another reload
+            self._lock.release()
+            return False
+        self._polling = True
         try:
             self._last_poll = now
             found, _ = self._found()
@@ -111,6 +116,7 @@ class LogStore:
                 return False
             return self._reload(signature)
         finally:
+            self._polling = False
             self._lock.release()
 
     def _reload(self, signature: tuple[str, int, int]) -> bool:
@@ -122,8 +128,15 @@ class LogStore:
                 log.warning("logs.ini changed but is invalid, keeping the running routing: %s", "; ".join(exc.problems))
             self.signature = signature
             return False
+        try:
+            self._apply(cfg)
+        except Exception as exc:
+            if self._warned_signature != signature:
+                self._warned_signature = signature
+                log.warning("logs.ini changed but cannot be applied (%s: %s), keeping the previous routing",
+                            type(exc).__name__, exc)
+            return False
         self.signature = signature
-        self._apply(cfg)
         for text in cfg.warnings:
             log.warning("%s", text)
         log.info("logs.ini reloaded from %s", signature[0])
@@ -158,6 +171,21 @@ class LogStore:
         return self._stderr
 
     def _apply(self, cfg: LogConfig) -> None:
+        """Make ``cfg`` the running routing. When building fails, the previous configuration is rebuilt from scratch
+        (loggers never stay on closed handlers) and the error is re-raised."""
+        try:
+            self._apply_now(cfg)
+        except Exception:
+            for _, handler in self.handlers.values():
+                handler.close()
+            self.handlers = {}
+            try:
+                self._apply_now(self.config)
+            except Exception:
+                pass
+            raise
+
+    def _apply_now(self, cfg: LogConfig) -> None:
         used = sorted({t for r in cfg.routes.values() for t in r.to})
         old = self.handlers
         new: dict[str, tuple[BackendSpec, logging.Handler]] = {}
@@ -165,16 +193,22 @@ class LogStore:
             spec = cfg.backends[name]
             if name in old and old[name][0] != spec and spec.type == "file":
                 old[name][1].close()
-        for name in used:
-            spec = cfg.backends[name]
-            if name in old and old[name][0] == spec:
-                new[name] = old[name]
-                continue
-            handler = self._build(spec, self._fallback_for(cfg, spec))
-            enforce = getattr(handler, "enforce", None)
-            if spec.type in ("sqlite", "file") and enforce is not None:
-                enforce()
-            new[name] = (spec, handler)
+        try:
+            for name in used:
+                spec = cfg.backends[name]
+                if name in old and old[name][0] == spec:
+                    new[name] = old[name]
+                    continue
+                handler = self._build(spec, self._fallback_for(cfg, spec))
+                new[name] = (spec, handler)
+                enforce = getattr(handler, "enforce", None)
+                if spec.type in ("sqlite", "file") and enforce is not None:
+                    enforce()
+        except Exception:
+            for name, (_, handler) in new.items():
+                if name not in old or old[name][1] is not handler:
+                    handler.close()
+            raise
         self._rewire(cfg, new)
         keep = {id(h) for _, h in new.values()}
         for _, handler in old.values():

@@ -238,6 +238,62 @@ def test_invalid_edit_keeps_the_old_routing_and_warns_once(tmp_path, caplog):
     assert store.poll(force=True) is True
 
 
+def test_an_edit_that_cannot_be_built_keeps_logging_working(tmp_path, caplog, monkeypatch):
+    ini = write_ini(tmp_path / "logs.ini", mem_ini(root="level = INFO; to = m1"))
+    store = logstore.configure(APP, ini, env={}, exe_dir=None, poll_seconds=3600)    # only forced polls
+    from kikolib.logstore import runtime
+    real = runtime.MemoryBackend
+
+    def broken(options, capacity=1000, tick=None):
+        if capacity == 7:                                              # only the new edit asks for this
+            raise RuntimeError("cannot build")
+        return real(options, capacity, tick)
+
+    new_text = mem_ini(root="level = INFO; to = m2").replace("[backend.m2]\ntype = memory\n",
+                                                             "[backend.m2]\ntype = memory\ncapacity = 7\n")
+    write_ini(ini, new_text, bump=1)
+    monkeypatch.setattr(runtime, "MemoryBackend", broken)
+    with caplog.at_level(logging.WARNING):
+        assert store.poll(force=True) is False
+        assert store.poll(force=True) is False
+    monkeypatch.setattr(runtime, "MemoryBackend", real)
+    assert caplog.text.count("cannot be applied") == 1
+    assert store.config.routes["root"].to == ("m1",)                 # the old routing is back, on live handlers
+    logging.getLogger("a").info("still logging")
+    assert "still logging" in user(store, "m1")
+    assert store.poll(force=True) is True                            # signature was not committed: retried
+    logging.getLogger("a").info("on the new one")
+    assert "on the new one" in user(store, "m2")
+
+
+@pytest.mark.parametrize("capacity", ["0", "-5", "many"])
+def test_bad_memory_capacity_is_a_config_error(tmp_path, capacity):
+    text = f"[backend.m]\ntype = memory\ncapacity = {capacity}\n"
+    with pytest.raises(logstore.LogConfigError, match="capacity"):
+        cfgmod.parse_text(text, "x", tmp_path)
+
+
+def test_fallback_must_not_be_a_disk_backend(tmp_path):
+    text = ("[backend.a]\ntype = file\npath = a.log\nfallback = b\n[backend.b]\ntype = sqlite\npath = b.db\n")
+    with pytest.raises(logstore.LogConfigError, match="fallback"):
+        cfgmod.parse_text(text, "x", tmp_path)
+
+
+def test_async_and_archive_are_accepted_with_a_not_yet_warning(tmp_path):
+    text = "[backend.a]\ntype = file\npath = a.log\nasync = yes\narchive = yes\n"
+    joined = " ".join(cfgmod.parse_text(text, "x", tmp_path).warnings)
+    assert "async = yes" in joined and "nothing is archived" in joined
+
+
+def test_program_dir_is_none_without_a_script(monkeypatch, tmp_path):
+    monkeypatch.setattr("sys.argv", ["-c"])
+    assert cfgmod.program_dir() is None
+    script = tmp_path / "prog.py"
+    script.write_text("", encoding="utf-8")
+    monkeypatch.setattr("sys.argv", [str(script)])
+    assert cfgmod.program_dir() == tmp_path.resolve()
+
+
 def test_deleted_file_keeps_the_running_routing(tmp_path):
     ini = write_ini(tmp_path / "logs.ini", mem_ini(root="level = INFO; to = m1"))
     store = logstore.configure(APP, ini, env={}, exe_dir=None, poll_seconds=0)

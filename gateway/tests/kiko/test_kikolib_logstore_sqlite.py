@@ -42,7 +42,7 @@ def test_roundtrip_head_body_and_pragmas(tmp_path):
     assert rows(db, "SELECT data FROM body") == [("the whole body",)]
     assert rows(db, "PRAGMA user_version") == [(1,)] and rows(db, "PRAGMA auto_vacuum") == [(2,)]
     uids = rows(db, "SELECT uid FROM log")
-    assert len({u[0] for u in uids}) == 2 and all(len(u[0]) == 64 for u in uids)
+    assert uids == [(None,), (None,)]                     # live rows carry no uid (only imported rows do)
 
 
 def test_wal_mode_is_on_and_a_second_open_keeps_the_data(tmp_path):
@@ -57,12 +57,12 @@ def test_wal_mode_is_on_and_a_second_open_keeps_the_data(tmp_path):
     again.close()
 
 
-def test_the_same_record_is_stored_once(tmp_path):
+def test_identical_live_records_are_both_stored(tmp_path):
     b = backend(tmp_path)
     rec = make_record(msg="dup", body="b", rid="x")
     b.handle(rec)
     b.handle(rec)
-    assert b.usage()["records"] == 1 and rows(tmp_path / "logs" / "logs.db", "SELECT COUNT(*) FROM body") == [(1,)]
+    assert b.usage()["records"] == 2 and rows(tmp_path / "logs" / "logs.db", "SELECT COUNT(*) FROM body") == [(2,)]
 
 
 def test_body_none_stores_no_body_and_body_is_capped_with_a_marker(tmp_path):
@@ -92,6 +92,29 @@ def test_secrets_are_masked_in_message_fields_and_body(tmp_path):
         assert secret not in stored, secret
     assert "Authorization: ***" in stored
     assert redact("harmless prose, sk-short") == "harmless prose, sk-short"
+
+
+def test_authorization_header_values_are_masked_with_their_scheme(tmp_path):
+    cases = ["Authorization: Bearer tok_secret_123", '{"authorization": "Bearer tok_secret_123"}',
+             "authorization=Basic dXNlcjpwYXNz", "Authorization: Token tok_secret_123", "x-api-key: tok_secret_123"]
+    for text in cases:
+        out = redact(text)
+        assert "tok_secret_123" not in out and "dXNlcjpwYXNz" not in out, out
+    assert redact('{"authorization": "Bearer tok_secret_123"}') == '{"authorization": "***"}'
+
+
+def test_a_key_at_the_cap_edge_is_masked_before_the_cut(tmp_path):
+    opts = RecordOptions(body="full", body_max_kb=1)
+    b = SqliteBackend("c", tmp_path / "c.db", Limits(), opts)
+    key = "sk-ant-api03-ABCDEFGHIJKLMNOP"
+    b.handle(make_record(msg="m", body="y" * (1024 - 8) + key))        # the key starts 8 bytes before the cut
+    b.close()
+    (data,) = rows(tmp_path / "c.db", "SELECT data FROM body")[0]
+    assert "sk-ant-api" not in data and "ABCDEF" not in data
+    big = SqliteBackend("d", tmp_path / "d.db", Limits(), RecordOptions())
+    big.handle(make_record(msg="z" * (8 * 1024 - 8) + key))
+    big.close()
+    assert "sk-ant-api" not in rows(tmp_path / "d.db", "SELECT msg FROM log")[0][0]
 
 
 def test_redact_can_be_switched_off(tmp_path):

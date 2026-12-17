@@ -40,7 +40,7 @@ def names(tmp_path):
 def test_segment_name_text_line_and_private_lock(tmp_path):
     b = backend(tmp_path, clock=Clock())
     b.handle(make_record("kiko.web", logging.WARNING, "hello %s" % "x", created=T0, rid="r1", model="m", body="big"))
-    assert names(tmp_path) == [f"app-{DAY0}-001.log"] and (tmp_path / "logs" / "app.lock").exists()
+    assert names(tmp_path) == [f"app-{DAY0}-001.log"] and (tmp_path / "logs" / "app.log.lock").exists()
     line = (tmp_path / "logs" / f"app-{DAY0}-001.log").read_text(encoding="utf-8")
     assert line == f"2027-01-15T08:00:00.000Z WARNING kiko.web hello x rid=r1 model=m\n"     # no body: body = none
     assert b.current_path() == tmp_path / "logs" / f"app-{DAY0}-001.log"
@@ -107,6 +107,17 @@ def test_restart_continues_the_segment_of_the_day_and_starts_a_new_line_after_a_
     lines = path.read_text(encoding="utf-8").splitlines()
     assert names(tmp_path) == [f"app-{DAY0}-001.log"] and len(lines) == 3
     assert lines[1] == "torn line without newline" and lines[2].endswith("after the crash")
+
+
+def test_same_stem_with_another_suffix_is_another_writer(tmp_path):
+    log_b = backend(tmp_path, clock=Clock())
+    jsonl = FileBackend("audit", tmp_path / "logs" / "app.jsonl", Limits(), JSONL, clock=Clock())
+    log_b.handle(make_record(msg="to log"))
+    jsonl.handle(make_record(msg="to jsonl"))
+    assert log_b.dropped == 0 and jsonl.dropped == 0
+    assert (tmp_path / "logs" / f"app-{DAY0}-001.jsonl").exists()
+    log_b.close()
+    jsonl.close()
 
 
 # ---- retention -------------------------------------------------------------------------------------------------

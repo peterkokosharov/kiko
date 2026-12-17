@@ -22,7 +22,7 @@ FIELDS_MAX = 4 * 1024
 JSONL_KEYS = ("ts", "level", "logger", "msg", "kind", "rid", "model", "fields")
 
 _SECRETS = [
-    (re.compile(r"(?i)\b(authorization|x-api-key)([\"']?\s*[:=]\s*[\"']?)[^\s\"',}]+"), r"\1\2***"),
+    (re.compile(r"(?i)\b(authorization|x-api-key)([\"']?\s*[:=]\s*[\"']?)(?:(?:Bearer|Basic|Token)\s+)?[^\s\"',}]+"), r"\1\2***"),
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer ***"),
     (re.compile(r"sk-ant-[A-Za-z0-9_-]{8,}"), "sk-ant-***"),
     (re.compile(r"sk-[A-Za-z0-9_-]{16,}"), "sk-***"),
@@ -110,16 +110,19 @@ def _message(record: logging.LogRecord) -> str:
 def build_entry(record: logging.LogRecord, options: RecordOptions) -> Entry:
     """Capped and (when ``options.redact``) masked entry of ``record``. May raise on a broken ``%`` format; the
     backends call it inside their never-raise guard."""
-    msg = cap_text(_message(record), MSG_MAX)
+    msg = _message(record)
     body = None
     raw_body = getattr(record, "body", None)
     if options.body == "full" and raw_body is not None:
-        body = cap_text(str(raw_body), options.body_max_kb * 1024)
-    fields = _fields_text(getattr(record, "fields", None), options.redact)
-    kind, rid, model = (_text_or_none(getattr(record, k, None)) for k in ("kind", "rid", "model"))
-    if options.redact:
+        body = str(raw_body)
+    if options.redact:                      # mask first, then cut: a key at the cap edge must not survive half-cut
         msg = redact(msg)
         body = redact(body) if body is not None else None
+    msg = cap_text(msg, MSG_MAX)
+    if body is not None:
+        body = cap_text(body, options.body_max_kb * 1024)
+    fields = _fields_text(getattr(record, "fields", None), options.redact)
+    kind, rid, model = (_text_or_none(getattr(record, k, None)) for k in ("kind", "rid", "model"))
     return Entry(record.created, record.levelno, record.levelname, record.name, msg, kind, rid, model, fields, body)
 
 
