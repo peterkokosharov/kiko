@@ -140,7 +140,7 @@ SETTINGS: tuple[Setting, ...] = (
             "Separate from retention_days, which also deletes billing rows.", "the proxy (text log pruner)"),
     Setting("Logs", "logs", "store_text", "bool", True,
             "Store the prompts and answers of every request in kiko.db (the Text log page of the web UI). "
-            "false = store nothing; the billing rows are not affected. Old rows are pruned by retention_days.",
+            "false = store nothing; the billing rows are not affected. Old rows are pruned by log_retention_days (default 2 days) and retention_days.",
             "the proxy (text log)"),
     Setting("Logs", "logs", "file", "str", "",
             "Also write the log to this file: a relative path inside the config folder, ending in .log (no absolute "

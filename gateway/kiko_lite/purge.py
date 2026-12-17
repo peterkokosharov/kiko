@@ -9,6 +9,7 @@ import argparse
 import logging
 import sqlite3
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,8 @@ logger = logging.getLogger("kiko_lite.purge")
 
 BUSY_MS = 30_000  # a lock held by the running gateway is waited for up to 30 s
 RETENTION_INTERVAL = 6 * 3600.0  # the retention loop runs at start and then every 6 hours
+BATCH = 200  # rows per DELETE transaction
+BATCH_PAUSE = 0.05  # seconds between two batches
 VACUUM_CHUNK = 2000  # pages freed per ``incremental_vacuum`` step (the write lock is released between steps)
 
 
@@ -42,14 +45,20 @@ def _delete_old(con: sqlite3.Connection, days: int) -> int:
     ``datetime('now')``, so the comparison is a plain text one); commits. No table = 0 rows."""
     if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='responses'").fetchone() is None:
         return 0
-    n = con.execute("DELETE FROM responses WHERE created_at < datetime('now', ?)", (f"-{days} days",)).rowcount
-    con.commit()
-    return n
+    total = 0
+    while True:  # batches with a commit each: the write lock is free between them (the proxy keeps writing)
+        n = con.execute("DELETE FROM responses WHERE rowid IN (SELECT rowid FROM responses"
+                        " WHERE created_at < datetime('now', ?) LIMIT ?)", (f"-{days} days", BATCH)).rowcount
+        con.commit()
+        total += n
+        if n == 0:
+            return total
+        time.sleep(BATCH_PAUSE)
 
 
-def _checkpoint(con: sqlite3.Connection) -> None:
+def _checkpoint(con: sqlite3.Connection, mode: str) -> None:
     if str(con.execute("PRAGMA journal_mode").fetchone()[0]).lower() == "wal":
-        con.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        con.execute(f"PRAGMA wal_checkpoint({mode})").fetchall()
 
 
 def purge_logs(db_path: str | Path, days: int = 1, vacuum: bool = True) -> tuple[int, int, int]:
@@ -65,7 +74,7 @@ def purge_logs(db_path: str | Path, days: int = 1, vacuum: bool = True) -> tuple
         if vacuum:
             con.execute("PRAGMA auto_vacuum=INCREMENTAL")  # takes effect with the VACUUM below
             con.execute("VACUUM")
-        _checkpoint(con)
+        _checkpoint(con, "TRUNCATE")  # manual run: shrink the WAL file too
     finally:
         con.close()
     return deleted, before, db_bytes(db_path)
@@ -83,7 +92,7 @@ def retention_pass(db_path: str | Path, days: int) -> int:
                 con.commit()
         elif deleted:
             logger.info("log retention: the db is not auto_vacuum=INCREMENTAL, run 'kiko purge-logs' once to shrink it")
-        _checkpoint(con)
+        _checkpoint(con, "PASSIVE")  # never blocks the proxy
     finally:
         con.close()
     return deleted
@@ -112,6 +121,8 @@ def cmd_purge_logs(args: argparse.Namespace) -> int:
 
 def add_parser(add: Any) -> None:  # --db comes from the common options of the cli
     s = add("purge-logs", cmd_purge_logs,
-            "delete stored request/answer text (responses) older than N days and shrink the db; billing is kept")
+            "delete stored request/answer text (responses) older than N days and shrink the db; billing is kept. "
+            "Deleting is done in small batches and is safe while the proxy runs, but the final VACUUM locks the "
+            "db for a while (minutes on a multi-GB file): run the first big purge with the proxy stopped")
     s.add_argument("--days", type=int, default=1, help="keep the last N days (default 1, at least 1)")
     s.add_argument("--no-vacuum", action="store_true", help="only delete, do not VACUUM (the file does not shrink)")

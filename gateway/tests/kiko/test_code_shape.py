@@ -39,7 +39,7 @@ ALLOWED = {
     "gateway/kiko_lite/catalog_xml.py::run_import": 79,
     "gateway/kiko_lite/chat_front.py::convert_request": 75,
     "gateway/kiko_lite/cli.py": 1057,
-    "gateway/kiko_lite/db.py": 1335,
+    "gateway/kiko_lite/db.py": 1342,
     "gateway/kiko_lite/db.py::Database.add_billing()": 11,
     "gateway/kiko_lite/db.py::Database.create_model()": 9,
     "gateway/kiko_lite/doctor.py::report": 136,

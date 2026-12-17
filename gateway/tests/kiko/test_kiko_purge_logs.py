@@ -100,3 +100,20 @@ def test_retention_error_does_not_kill_loop(tmp_path):
     time.sleep(0.2)
     assert p._thread.is_alive()
     p.stop()
+
+
+def test_purge_switches_plain_wal_db_to_incremental(tmp_path):
+    path = tmp_path / "plain.db"
+    con = sqlite3.connect(path)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("CREATE TABLE responses (id TEXT PRIMARY KEY, input_json TEXT, output_json TEXT, created_at TEXT)")
+    con.executemany("INSERT INTO responses VALUES (?,?,?,?)",
+                    [(f"o{i}", "x", "y", "2020-01-01 00:00:00") for i in range(450)] + [("n", "x", "y", "2999-01-01 00:00:00")])
+    con.commit()
+    assert con.execute("PRAGMA auto_vacuum").fetchone()[0] == 0
+    con.close()
+    assert purge.purge_logs(path, days=1)[0] == 450  # more than one batch
+    con = sqlite3.connect(path)
+    assert con.execute("PRAGMA auto_vacuum").fetchone()[0] == 2
+    assert con.execute("SELECT COUNT(*) FROM responses").fetchone()[0] == 1
+    con.close()

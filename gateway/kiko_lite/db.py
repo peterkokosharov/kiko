@@ -1299,10 +1299,17 @@ class Database:
         cutoff = (now - timedelta(days=days)).isoformat()  # billing.ts is ISO 8601
         cutoff_sql = (now - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")  # responses.created_at: datetime('now')
         deleted = 0
-        with self._write() as con:
-            for table, column, bound in (("billing", "ts", cutoff), ("responses", "created_at", cutoff_sql)):
-                if self._has_table(con, table):
-                    deleted += con.execute(f"DELETE FROM {table} WHERE {column} < ?", (bound,)).rowcount
+        for table, column, bound in (("billing", "ts", cutoff), ("responses", "created_at", cutoff_sql)):
+            while True:  # small batches, one commit each: the proxy writers are never locked out for long
+                with self._write() as con:
+                    if not self._has_table(con, table):
+                        break
+                    n = con.execute(f"DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table}"
+                                    f" WHERE {column} < ? LIMIT 200)", (bound,)).rowcount
+                deleted += n
+                if n == 0:
+                    break
+                time.sleep(0.05)
         return deleted
 
     def month_spent(self) -> float:
