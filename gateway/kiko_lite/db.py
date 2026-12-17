@@ -263,8 +263,11 @@ class Database:
             con = sqlite3.connect(ro_uri(self.path.resolve()), uri=True, timeout=self._busy)
             con.row_factory = sqlite3.Row
             return con
+        fresh = not self.path.exists() or self.path.stat().st_size == 0
         con = sqlite3.connect(str(self.path), timeout=self._busy)
         con.row_factory = sqlite3.Row
+        if fresh:  # only a new, empty file takes it (the retention loop frees pages); an old file: purge-logs
+            con.execute("PRAGMA auto_vacuum=INCREMENTAL")
         end = time.monotonic() + self._busy
         while True:  # switching to WAL may fail at once with "locked" (no busy wait): retry within the timeout
             try:

@@ -144,6 +144,7 @@ no_probe = ""             # comma separated model aliases never probed
 
 [logs]
 retention_days = 0        # delete billing rows and stored responses older than this; 0 = keep all
+log_retention_days = 2    # delete stored responses (prompts/answers) older than this, at start and every 6 h; billing is kept; 0 = off
 store_text = true         # keep every prompt and answer in kiko.db (web page "Text log"); false = store nothing
 # file = "logs/kiko.log"  # also log to this file; relative to the config folder
 ```

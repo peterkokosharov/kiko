@@ -12,6 +12,7 @@ The stdlib-only gateway. Entry points: `python -m kiko_lite` (`__main__.py` -> `
 | `resolver.py`, `backends.py`, `backend_probe.py`, `request_check.py`, `toolshim.py` | routing, failover, validation |
 | `providers/` | OpenAI-compatible upstream adapter and per-provider quirks |
 | `db.py`, `db_schema.py`, `catalog_xml.py`, `prices.py`, `exchange.py` | SQLite model table, billing log, XML catalog |
+| `purge.py` | `kiko purge-logs [--days N] [--no-vacuum] [--db PATH]`: manual cleanup of the stored text (`responses`, never `billing`), then VACUUM; also the automatic loop for `[logs] log_retention_days` (default 2, 0 = off; start + every 6 h; frees space with `incremental_vacuum`) |
 | `management.py`, `model_api.py`, `keys.py`, `launchers.py`, `doctor.py`, `health.py`, `ui.py` | management API for trays, keys, status page |
 | `writers.py`, `yaml_lite.py`, `cli_parser.py` | config writers, small YAML reader, CLI parsing |
 

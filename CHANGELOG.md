@@ -10,6 +10,12 @@ kiko 0.4.0 is the first cleaned-up version; the package version is the one in `p
 
 ## 0.4.0
 
+- gateway: **log retention for the text log.** New command `kiko purge-logs [--days N] [--no-vacuum] [--db PATH]` deletes
+  stored prompts/answers (`responses`) older than N days (default 1, at least 1), switches the file to
+  `auto_vacuum=INCREMENTAL`, VACUUMs it and truncates the WAL; `billing` is never touched. New setting
+  `[logs] log_retention_days` (default 2, 0 = off): the proxy deletes old `responses` rows at start and every 6 hours
+  and frees the space with `PRAGMA incremental_vacuum` in small steps. New databases are created with
+  `auto_vacuum=INCREMENTAL`; an existing one needs one `purge-logs` run to switch.
 - tray: **Providers** screen (kiko backends) in the shared C core and the Windows tray: list with key present/missing, Add (manual or from the catalogue), Edit, Test, Delete (in_use: disable its models), Start/Stop. A tray with `KIKO_PORT` other than 4000 gets its own single-instance mutex.
 
 ### Removed: the LiteLLM-era leftovers

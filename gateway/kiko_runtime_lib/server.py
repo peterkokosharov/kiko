@@ -145,6 +145,7 @@ class Server:
         self._page: Any = None  # status page (db mode): its port is set after the bind
         self._api: Any = None  # management API (db mode): idem
         self._pruner: klogs.Pruner | None = None
+        self._resp_pruner: klogs.Pruner | None = None
         self._started_at: float | None = None
         self._torn_down = False
         self._log_keys: list[str] = []
@@ -288,6 +289,10 @@ class Server:
             days = lambda: kconfig.value("logs.retention_days", self._toml())  # noqa: E731
         self._pruner = klogs.Pruner(self._db.prune_logs, days)  # [logs] retention_days
         self._pruner.start()  # at start, then once a day
+        from kiko_lite import purge  # here, not at import: kiko_lite.cli imports this package
+        self._resp_pruner = purge.make_pruner(self._db.path, lambda: kconfig.value(  # [logs] log_retention_days
+            "logs.log_retention_days", None if self.config.legacy else self._toml()))
+        self._resp_pruner.start()  # at start, then every 6 hours
         auto = self.config.backends_autostart
         if self.supervisor is not None and (auto if auto is not None else self._forever):
             self.supervisor.start_background()  # managed backends: autostart, then a health check every 30 s
@@ -307,8 +312,9 @@ class Server:
             self._torn_down = True
             self._state = "stopping"
         try:
-            if self._pruner is not None:
-                self._pruner.stop()
+            for pruner in (self._pruner, self._resp_pruner):
+                if pruner is not None:
+                    pruner.stop()
             if self.mode == "db" and self.app is not None:
                 self.app.health.stop()
                 self.app.results.stop(5.0)  # write what is still queued (at most 5 s)

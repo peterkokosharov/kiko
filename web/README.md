@@ -56,6 +56,7 @@ and from the database only when the file has no such key.
 [kiko]
 base_port = 4000        # proxy 4000, web 4001, spy 4002
 [logs]
+log_retention_days = 2 # prune only the stored prompts/answers older than 2 days (default; 0 = off; billing kept)
 retention_days = 30     # prune billing rows and stored responses older than 30 days (proxy start, then daily)
 store_text = true       # keep the prompts and answers in kiko.db (the Text log); false = store nothing
 file = "logs/kiko.log"  # proxy and web also log to this file (relative to the config folder)
