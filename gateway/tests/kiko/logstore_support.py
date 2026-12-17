@@ -69,3 +69,15 @@ def clean_logging():
     logstore.shutdown()
     root.handlers[:] = handlers
     root.setLevel(level)
+
+
+def fill_db(db: Path, specs: list[dict], days: int = 3650) -> None:
+    """Write records (dicts: logger, level, msg, ts, + extras like rid/model/body/fields) to a sqlite store at ``db``."""
+    from kikolib.logstore import Limits, RecordOptions, SqliteBackend
+    backend = SqliteBackend("seed", db, Limits(days, 10240, keep=True), RecordOptions(body="full"))
+    for spec in specs:
+        spec = dict(spec)
+        rec = make_record(spec.pop("logger", "t.x"), spec.pop("level", logging.INFO), spec.pop("msg", "m"),
+                          created=spec.pop("ts"), **spec)
+        backend.handle(rec)
+    backend.close()
