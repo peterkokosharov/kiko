@@ -21,6 +21,7 @@ __all__ = [
     "http",
     "keystore",
     "logs",
+    "logstore",
     "posix",
     "retry",
     "server",

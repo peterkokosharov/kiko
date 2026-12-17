@@ -60,6 +60,7 @@ backend (priority 5) beats `stdlib` (priority 10). To pin the stdlib backend eit
 | `tomlwrite.py` | TOML writer: update / insert / remove a key, keeps comments, atomic, refuses what it cannot represent | done |
 | `yaml_utils.py` | safe YAML-subset reader / writer (`load`, `dump`, `YAMLError` with line numbers); size and depth limits | done (0.3.2) |
 | `logs.py` | `[logs] file` handler and the `[logs] retention_days` pruner | done |
+| `logstore/` | logging facade on stdlib `logging`: `logs.ini` routing, bounded `sqlite` / `file` / `stderr` / `stdout` / `null` / `memory` backends, reload (phase 1, unreleased) | done |
 | `dotenv.py` | `.env` reader | done |
 | `tokens.py` | fallback token estimate (not a tokenizer) | done |
 | `http.py` | HTTP client on `http.client` + `ssl`: keep-alive pool, streamed SSE lines, proxy CONNECT, OS trust store | done |

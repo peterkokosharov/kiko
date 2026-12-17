@@ -1,5 +1,14 @@
 # kikolib changes
 
+## Unreleased - logstore package (phase 1)
+
+New package `kikolib.logstore`: `configure(app)` binds stdlib `logging` loggers to backends chosen only by a
+`logs.ini` (lookup: path argument, `<APP>_LOGS_INI`, next to the program, the app's config folder, built-in
+default). Backends: `sqlite` (logs.db, head/body tables, WAL, incremental vacuum), `file` (segments, never renamed,
+one writer per name), `stderr`, `stdout`, `null`, `memory`. Every backend that owns disk space enforces
+`retention_days` and `max_mb` (`keep = yes` is the only exception) and a log write never raises into the program.
+Env overrides `<APP>_LOG_LEVEL`, `<APP>_LOG_ROUTE`; reload when logs.ini changes. Additive; no existing module changed.
+
 ## 0.3.2 - new yaml_utils module; neutral wording
 
 New module `yaml_utils`: a safe reader (`load`) and writer (`dump`) for the YAML subset config files use
