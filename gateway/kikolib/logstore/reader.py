@@ -34,7 +34,8 @@ def open_readonly(path: Path, retries: int = 5) -> sqlite3.Connection:
             time.sleep(0.02 * (attempt + 1))
     if not Path(path).exists():
         raise FileNotFoundError(str(path))
-    conn = sqlite3.connect(Path(path), timeout=30, check_same_thread=False)
+    # mode=rw never creates a file: a database that vanished meanwhile is an error, not an empty new one
+    conn = sqlite3.connect(f"file:{Path(path).as_posix()}?mode=rw", uri=True, timeout=30, check_same_thread=False)
     conn.execute("PRAGMA query_only=1")
     return conn
 

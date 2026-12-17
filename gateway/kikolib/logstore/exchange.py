@@ -11,7 +11,8 @@ Identity (idempotent import). ``uid`` is the SHA-256 of ``ts|logger|rid|msg|body
 export time (so it does not depend on ``--no-bodies``); the n-th identical record of one export gets
 ``sha256(uid + "#n")`` so genuinely repeated records survive. Live rows carry no uid (NULL): on import a record is
 skipped when its uid exists, or when the database holds enough NULL-uid rows with the same ts (+-1 ms), logger, rid
-and message. So re-importing an export into the database it came from, or importing the same file twice, adds nothing.
+and message (each line is matched to one specific unused live row). The uid covers ts, logger, rid, message and
+body only: level, kind, model and fields are not part of the identity. So re-importing an export into the database it came from, or importing the same file twice, adds nothing.
 """
 
 from __future__ import annotations
@@ -62,15 +63,31 @@ def parse_time(text: str | float | None) -> float | None:
 
 
 def _ts_from_iso(text: str) -> float:
-    return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    try:
+        stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        value = (stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)).timestamp()
+    except (OverflowError, OSError) as exc:          # a year the platform cannot represent
+        raise ValueError(str(exc)) from None
+    if not 0 <= value < 4_102_444_800:               # 1970 .. 2100: anything else is junk, not a log record
+        raise ValueError("timestamp out of range")
+    return value
 
 
 def _level_no(name: Any) -> int:
+    """A level number from a name (``INFO``, ``Level 25``) or an int; raises ValueError for anything else."""
+    if name is None:
+        return logging.INFO
+    if isinstance(name, bool):
+        raise TypeError("level")
     if isinstance(name, int):
+        if not 0 <= name <= 1000:
+            raise ValueError("level out of range")
         return name
-    value = logging.getLevelNamesMapping().get(str(name).upper())
-    if value is None and str(name).startswith("Level "):
-        return int(str(name)[6:])
+    if not isinstance(name, str):
+        raise TypeError("level")
+    if name.startswith("Level "):
+        return _level_no(int(name[6:]))
+    value = logging.getLevelNamesMapping().get(name.upper())
     return value if isinstance(value, int) else logging.INFO
 
 
@@ -170,20 +187,48 @@ def _digest_member(zf: zipfile.ZipFile, name: str) -> tuple[str, int]:
     return digest.hexdigest(), lines
 
 
+def _read_manifest(zf: zipfile.ZipFile, path: Path) -> dict[str, Any]:
+    """The manifest of an archive, checked for shape; raises ExchangeError for anything unusable."""
+    if "manifest.json" not in zf.namelist():
+        raise ExchangeError(f"{path.name}: no manifest.json")
+    if zf.getinfo("manifest.json").file_size > MAX_MANIFEST_BYTES:
+        raise ExchangeError(f"{path.name}: manifest.json is too large")
+    try:
+        manifest = json.loads(zf.read("manifest.json"))
+    except ValueError:
+        raise ExchangeError(f"{path.name}: manifest.json is not valid JSON") from None
+    if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
+        found = manifest.get("format") if isinstance(manifest, dict) else None
+        raise ExchangeError(f"{path.name}: unknown format {found!r}")
+    members = manifest.get("members")
+    if not isinstance(members, list) or len(members) > MAX_MEMBERS or not _is_count(manifest.get("records")):
+        raise ExchangeError(f"{path.name}: malformed manifest (members or records)")
+    for m in members:
+        if not (isinstance(m, dict) and isinstance(m.get("name"), str) and isinstance(m.get("sha256"), str)
+                and _is_count(m.get("records"))):
+            raise ExchangeError(f"{path.name}: malformed manifest entry")
+    return manifest
+
+
+def _is_count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def verify_zip(path: Path) -> dict[str, Any]:
-    """Check an archive: zip integrity, manifest format, every member's SHA-256 and record count and the total.
+    """Check an archive: zip integrity, manifest shape, every member's size, SHA-256 and record count and the total.
     Returns the manifest; raises ExchangeError naming the first problem."""
     with zipfile.ZipFile(path) as zf:
         bad = zf.testzip()
         if bad:
             raise ExchangeError(f"{path.name}: corrupt member {bad}")
-        if "manifest.json" not in zf.namelist():
-            raise ExchangeError(f"{path.name}: no manifest.json")
-        manifest = json.loads(zf.read("manifest.json"))
-        if manifest.get("format") != FORMAT:
-            raise ExchangeError(f"{path.name}: unknown format {manifest.get('format')!r}")
+        manifest = _read_manifest(zf, path)
         total = 0
         for member in manifest["members"]:
+            try:
+                if zf.getinfo(member["name"]).file_size > MAX_MEMBER_BYTES:
+                    raise ExchangeError(f"{path.name}: member {member['name']} is larger than the import limit")
+            except KeyError:
+                raise ExchangeError(f"{path.name}: member {member['name']} is missing") from None
             digest, lines = _digest_member(zf, member["name"])
             if digest != member["sha256"]:
                 raise ExchangeError(f"{path.name}: checksum mismatch in {member['name']}")
@@ -195,12 +240,21 @@ def verify_zip(path: Path) -> dict[str, Any]:
     return manifest
 
 
+def _max_seq(db: Path) -> int:
+    with LogReader(db) as reader:
+        row = reader.conn.execute("SELECT MAX(seq) FROM log").fetchone()
+    return int(row[0] or 0)
+
+
 def export_records(db: Path, out: Path, loggers: Iterable[str] = (), since: float | None = None,
                    until: float | None = None, with_bodies: bool = True) -> ExportResult:
     """Export ``db`` (read-only, streamed) to ``out``: ``.zip`` = archive with manifest, anything else = plain
     jsonl. A zip is verified before it gets its final name; on failure nothing is left behind."""
     names = list(loggers)
     where, args = _clauses(names, since, until)
+    last_seq = _max_seq(db)                       # rows a writer adds while we export are not part of this export
+    where = (where + " AND " if where else "") + "l.seq <= ?"
+    args = [*args, last_seq]
     tmp = out.with_name(out.name + f".{os.getpid()}.tmp")
     out.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -227,6 +281,12 @@ def export_records(db: Path, out: Path, loggers: Iterable[str] = (), since: floa
 
 # ---- import ---------------------------------------------------------------------------------------------------
 
+MAX_MEMBER_BYTES = 1 << 30      # a member that declares more than this uncompressed is refused (zip bomb guard)
+MAX_MEMBERS = 4000              # about eleven years of daily members
+MAX_LINE = 2 * 1024 * 1024      # a longer line is counted as bad and skipped, never held in memory
+MAX_MANIFEST_BYTES = 16 * 1024 * 1024
+
+
 @dataclass
 class ImportResult:
     read: int = 0
@@ -237,86 +297,144 @@ class ImportResult:
     oldest: float | None = None
 
 
-def _members(path: Path, result: ImportResult) -> Iterator[Iterator[bytes]]:
-    """Line streams of the usable members; a zip member that fails its checksum or count is refused whole."""
+def _lines_of(stream: Any) -> Iterator[bytes | None]:
+    """Lines of a binary stream, never more than ``MAX_LINE`` bytes in memory; an oversize line is skipped to its end
+    and reported as None."""
+    while True:
+        line = stream.readline(MAX_LINE + 1)
+        if not line:
+            return
+        if len(line) > MAX_LINE and not line.endswith(b"\n"):
+            while True:
+                rest = stream.readline(MAX_LINE)
+                if not rest or rest.endswith(b"\n"):
+                    break
+            yield None
+        else:
+            yield line
+
+
+def _members(path: Path, result: ImportResult) -> Iterator[Iterator[bytes | None]]:
+    """Line streams of the usable members; a zip member that fails its checksum, count or size limit is refused whole."""
     if path.suffix.lower() != ".zip":
-        yield iter(path.read_bytes().splitlines())
+        with open(path, "rb") as f:
+            yield _lines_of(f)
         return
-    manifest = verify_manifest_members(path, result)
+    names = verify_manifest_members(path, result)
     with zipfile.ZipFile(path) as zf:
-        for name in manifest:
-            yield iter(zf.read(name).splitlines())
+        for name in names:
+            with zf.open(name) as f:
+                yield _lines_of(f)
 
 
 def verify_manifest_members(path: Path, result: ImportResult) -> list[str]:
-    """Names of the members whose checksum and count match the manifest (the others are listed in ``refused``)."""
+    """Names of the members whose checksum, count and size match the manifest (the others are in ``refused``)."""
     good = []
     with zipfile.ZipFile(path) as zf:
-        if "manifest.json" not in zf.namelist():
-            raise ExchangeError(f"{path.name}: no manifest.json")
-        manifest = json.loads(zf.read("manifest.json"))
-        if manifest.get("format") != FORMAT:
-            raise ExchangeError(f"{path.name}: unknown format {manifest.get('format')!r}")
-        for member in manifest["members"]:
+        for member in _read_manifest(zf, path)["members"]:
+            name = member["name"]
             try:
-                digest, lines = _digest_member(zf, member["name"])
-            except (zipfile.BadZipFile, KeyError, OSError, zlib_error):
-                result.refused.append(member["name"])
+                if zf.getinfo(name).file_size > MAX_MEMBER_BYTES:
+                    raise ValueError("too large")
+                digest, lines = _digest_member(zf, name)
+            except (zipfile.BadZipFile, KeyError, OSError, ValueError, zlib_error):
+                result.refused.append(name)
                 continue
             if digest == member["sha256"] and lines == member["records"]:
-                good.append(member["name"])
+                good.append(name)
             else:
-                result.refused.append(member["name"])
+                result.refused.append(name)
     return good
+
+
+def _text(rec: dict[str, Any], key: str, required: bool = False) -> str | None:
+    value = rec.get(key)
+    if value is None and not required:
+        return None
+    if not isinstance(value, str):
+        raise TypeError(key)
+    return value
+
+
+def _parse(rec: Any) -> dict[str, Any]:
+    """The typed fields of one record line; raises ValueError / TypeError / KeyError for anything malformed."""
+    if not isinstance(rec, dict):
+        raise TypeError("record is not an object")
+    fields = rec.get("fields")
+    if fields is not None and not isinstance(fields, dict):
+        raise TypeError("fields")
+    uid = _text(rec, "uid")
+    if uid is not None and len(uid) > 128:
+        raise ValueError("uid")
+    return {"ts": _ts_from_iso(_text(rec, "ts", True) or ""), "logger": _text(rec, "logger", True),
+            "msg": _text(rec, "msg", True), "kind": _text(rec, "kind"), "rid": _text(rec, "rid"),
+            "model": _text(rec, "model"), "body": _text(rec, "body"), "uid": uid,
+            "level": _level_no(rec.get("level")),
+            "fields": json.dumps(fields, ensure_ascii=False, separators=(",", ":")) if fields else None}
 
 
 class _Importer:
     def __init__(self, backend: BoundedHandler, result: ImportResult) -> None:
         self.conn = backend.conn  # type: ignore[attr-defined]
         self.result = result
-        self.seen_null: Counter[tuple[Any, ...]] = Counter()
+        self.used: set[int] = set()       # seqs of live NULL-uid rows already matched to an import line
         self.pending = 0
 
-    def _exists(self, uid: str, rec: dict[str, Any], ts: float) -> bool:
-        if self.conn.execute("SELECT 1 FROM log WHERE uid = ?", (uid,)).fetchone():
-            return True
-        key = (rec.get("logger"), rec.get("rid") or "", rec.get("msg"), round(ts, 3))
-        have = self.conn.execute(
-            "SELECT COUNT(*) FROM log WHERE uid IS NULL AND ts BETWEEN ? AND ? AND logger = ? "
-            "AND COALESCE(rid, '') = ? AND msg = ?", (ts - 0.001, ts + 0.001, key[0], key[1], key[2])).fetchone()[0]
-        self.seen_null[key] += 1
-        return self.seen_null[key] <= have
+    def _matches_live(self, rec: dict[str, Any]) -> bool:
+        """Match this line to ONE specific unused live row (same logger/rid/msg, nearest ts within +-1 ms)."""
+        ts = rec["ts"]
+        rows = self.conn.execute(
+            "SELECT seq FROM log WHERE uid IS NULL AND ts BETWEEN ? AND ? AND logger = ? "
+            "AND COALESCE(rid, '') = ? AND msg = ? ORDER BY ABS(ts - ?), seq",
+            (ts - 0.001, ts + 0.001, rec["logger"], rec["rid"] or "", rec["msg"], ts)).fetchall()
+        for (seq,) in rows:
+            if seq not in self.used:
+                self.used.add(seq)
+                return True
+        return False
 
-    def add(self, line: bytes) -> None:
-        self.result.read += 1
-        try:
-            rec = json.loads(line)
-            ts = _ts_from_iso(str(rec["ts"]))
-            logger, msg = str(rec["logger"]), str(rec["msg"])
-        except (ValueError, KeyError, TypeError):
-            self.result.bad_lines += 1
-            return
-        body = rec.get("body")
-        uid = rec.get("uid") or uid_of(ts, logger, rec.get("rid"), msg, body)
-        if self._exists(uid, rec, ts):
-            self.result.skipped += 1
-            return
-        fields = json.dumps(rec["fields"], ensure_ascii=False, separators=(",", ":")) if rec.get("fields") else None
+    def _exists(self, rec: dict[str, Any]) -> bool:
+        if self.conn.execute("SELECT 1 FROM log WHERE uid = ?", (rec["uid"],)).fetchone():
+            return True
+        return self._matches_live(rec)
+
+    def _insert(self, rec: dict[str, Any]) -> None:
+        body = rec["body"]
         if self.pending == 0:
             self.conn.execute("BEGIN IMMEDIATE")
+        self.pending += 1
         cur = self.conn.execute(
             "INSERT OR IGNORE INTO log (ts, logger, level, kind, rid, model, msg, fields, body_bytes, uid) "
             "VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (ts, logger, _level_no(rec.get("level")), rec.get("kind"), rec.get("rid"), rec.get("model"), msg, fields,
-             len(body.encode("utf-8", "replace")) if body else 0, uid))
-        if cur.rowcount == 1:
-            if body is not None:
-                self.conn.execute("INSERT INTO body (seq, data) VALUES (?, ?)", (cur.lastrowid, body))
-            self.result.added += 1
-            self.result.oldest = ts if self.result.oldest is None else min(self.result.oldest, ts)
-        else:
+            (rec["ts"], rec["logger"], rec["level"], rec["kind"], rec["rid"], rec["model"], rec["msg"], rec["fields"],
+             len(body.encode("utf-8", "replace")) if body else 0, rec["uid"]))
+        if cur.rowcount != 1:
             self.result.skipped += 1
-        self.pending += 1
+            return
+        if body is not None:
+            self.conn.execute("INSERT INTO body (seq, data) VALUES (?, ?)", (cur.lastrowid, body))
+        self.result.added += 1
+        oldest = self.result.oldest
+        self.result.oldest = rec["ts"] if oldest is None else min(oldest, rec["ts"])
+
+    def add(self, line: bytes | None) -> None:
+        self.result.read += 1
+        try:
+            if line is None:
+                raise ValueError("line too long")
+            rec = _parse(json.loads(line))
+            rec["uid"] = rec["uid"] or uid_of(rec["ts"], rec["logger"], rec["rid"], rec["msg"], rec["body"])
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
+            self.result.bad_lines += 1
+            return
+        if self._exists(rec):
+            self.result.skipped += 1
+            return
+        try:
+            self._insert(rec)
+        except (ValueError, OverflowError):        # e.g. text SQLite cannot store; the line is bad, the batch stays
+            self.result.bad_lines += 1
+            return
         if self.pending >= BATCH:
             self.commit()
 
@@ -328,16 +446,21 @@ class _Importer:
 
 def import_records(src: Path, db: Path) -> ImportResult:
     """Import a ``logstore-1`` zip or a plain jsonl file into the sqlite store at ``db`` (created when missing).
-    Idempotent (see the module note). A zip member with a bad checksum is refused whole (listed in ``refused``)."""
+    Idempotent (see the module note). A zip member with a bad checksum or an oversize declared size is refused whole
+    (listed in ``refused``); a malformed or oversize line is counted in ``bad_lines`` and skipped; the source is
+    streamed, never read whole."""
+    src = Path(src)
+    if not src.is_file():
+        raise FileNotFoundError(f"{src}: no such file")
     result = ImportResult()
     backend = SqliteBackend("import", db, Limits(3650, 10240, keep=True), RecordOptions(body="full"))
     if not backend._ensure_open():
         raise ExchangeError(f"cannot open {db}")
     importer = _Importer(backend, result)
     try:
-        for lines in _members(Path(src), result):
+        for lines in _members(src, result):
             for line in lines:
-                if line.strip():
+                if line is None or line.strip():
                     importer.add(line)
         importer.commit()
     except BaseException:
