@@ -129,7 +129,7 @@ class LogStore:
             return False
         if not self._lock.acquire(blocking=False):
             return False
-        if self._polling:       # a record logged by the reload itself must not start another reload
+        if self._polling or self._closed:   # a record logged by the reload itself must not start another reload
             self._lock.release()
             return False
         self._polling = True

@@ -14,7 +14,9 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import sqlite3
 import sys
+import zipfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -30,7 +32,8 @@ OK, FAILED, BAD = 0, 1, 2
 
 
 class CliError(Exception):
-    """Reported as one line on stderr with exit code ``code``."""
+    """Reported as one line on stderr with exit code ``code`` (a bad value or file name is 2, a failed operation 1;
+    ``main`` maps ValueError to 2 and ExchangeError, OSError, sqlite3.Error and BadZipFile to 1)."""
 
     def __init__(self, message: str, code: int = BAD) -> None:
         super().__init__(message)
@@ -40,7 +43,9 @@ class CliError(Exception):
 def _ini_path(args: argparse.Namespace, must_exist: bool = True) -> Path | None:
     if args.ini:
         path = Path(args.ini)
-        return path if path.exists() or not must_exist else None
+        if must_exist and not path.is_file():
+            raise CliError(f"{path}: no such file")
+        return path
     found, _ = cfgmod.find_ini(args.app, None, os.environ, None)
     return found
 
@@ -123,8 +128,9 @@ def _pairs(items: Sequence[str]) -> dict[str, str]:
     return pairs
 
 
-def _edit(args: argparse.Namespace, edit: Callable[[str], str]) -> int:
-    path = _ini_path(args, must_exist=False) or (Path(args.ini) if args.ini else None)
+def _edit(args: argparse.Namespace, edit: Callable[[str], str], create: bool = False) -> int:
+    """Apply a line-preserving edit. A named ``--ini`` that does not exist is an error unless ``create`` (add-backend)."""
+    path = _ini_path(args, must_exist=not create)
     if path is None:
         raise CliError("no logs.ini found; pass --ini PATH")
     try:
@@ -161,7 +167,7 @@ def cmd_add_backend(args: argparse.Namespace) -> int:
             raise CliError(f"[{section}] already exists; use set")
         return inifile.add_section(text, section, pairs)
 
-    return _edit(args, edit)
+    return _edit(args, edit, create=True)
 
 
 def cmd_remove(args: argparse.Namespace) -> int:
@@ -223,12 +229,20 @@ def cmd_enforce(args: argparse.Namespace) -> int:
 
 
 def cmd_emit(args: argparse.Namespace) -> int:
+    level = parse_level(args.level)
     store = LogStore(args.app, _ini_path(args), None, None, None).start()
     try:
-        logging.getLogger(args.logger).log(parse_level(args.level), "%s", args.message)
+        reached = store.where(args.logger, level)
+        before = {n: getattr(h, "dropped", 0) for n, (_, h) in store.handlers.items()}
+        logging.getLogger(args.logger).log(level, "%s", args.message)
+        failed = [n for n, (_, h) in store.handlers.items() if getattr(h, "dropped", 0) > before.get(n, 0)]
     finally:
         store.close()
-    return OK
+    print("reached: " + (", ".join(name for name, _ in reached) or "no backend"))
+    for name in failed:
+        print(f"backend '{name}' could not write the record (dropped; WARNING and above go to its fallback)",
+              file=sys.stderr)
+    return FAILED if failed else OK
 
 
 def _db_for(cfg: LogConfig, args: argparse.Namespace) -> tuple[Path, BackendSpec | None]:
@@ -247,12 +261,8 @@ def cmd_export(args: argparse.Namespace) -> int:
     db, _spec = _db_for(cfg, args)
     if not db.exists():
         raise CliError(f"{db} does not exist")
-    try:
-        res = export_records(db, Path(args.file), args.logger or (), parse_time(args.since), parse_time(args.until),
-                             not args.no_bodies)
-    except ExchangeError as exc:
-        print(f"export failed verification: {exc}", file=sys.stderr)
-        return FAILED
+    res = export_records(db, Path(args.file), args.logger or (), parse_time(args.since), parse_time(args.until),
+                         not args.no_bodies)
     print(f"exported {res.records} records to {res.path}" + (f" ({len(res.members)} days)" if res.members else ""))
     return OK
 
@@ -260,11 +270,7 @@ def cmd_export(args: argparse.Namespace) -> int:
 def cmd_import(args: argparse.Namespace) -> int:
     cfg, _ = _load(args)
     db, spec = _db_for(cfg, args)
-    try:
-        res = import_records(Path(args.file), db)
-    except ExchangeError as exc:
-        print(f"import refused: {exc}", file=sys.stderr)
-        return FAILED
+    res = import_records(Path(args.file), db)
     print(f"read {res.read}, added {res.added}, skipped as already present {res.skipped}, bad lines {res.bad_lines}")
     for name in res.refused:
         print(f"refused member (checksum or count does not match the manifest): {name}", file=sys.stderr)
@@ -338,6 +344,15 @@ def main(argv: Sequence[str] | None = None, app: str = "app") -> int:
     except CliError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return exc.code
+    except ExchangeError as exc:                                                   # an archive that does not verify
+        print(f"error: {exc}", file=sys.stderr)
+        return FAILED
+    except (OSError, sqlite3.Error, zipfile.BadZipFile) as exc:                     # the operation failed
+        print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return FAILED
+    except ValueError as exc:                                                      # bad value or bad configuration
+        print(f"error: {exc}", file=sys.stderr)
+        return BAD
 
 
 if __name__ == "__main__":

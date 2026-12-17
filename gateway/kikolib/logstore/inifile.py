@@ -22,8 +22,24 @@ _SECTION = re.compile(r"^\s*\[([^\]]+)\]\s*$")
 _KEY = re.compile(r"^(\s*)([^\s=:#;\[][^=:]*?)(\s*[=:]\s*)(.*)$")
 
 
+_NAME = re.compile(r"^[A-Za-z0-9_.\-]+$")
+_BAD_VALUE = re.compile(r"[\r\n\[\]]")
+
+
+def _check(section: str | None = None, key: str | None = None, value: str | None = None) -> None:
+    """Refuse text that would break the line structure: names are letters, digits, ``_ . -``; values have no
+    line break and no square brackets (they could forge a section header)."""
+    for what, name in (("section", section), ("key", key)):
+        if name is not None and not _NAME.match(name):
+            raise ValueError(f"{what} name {name!r} may only use letters, digits, '_', '.' and '-'")
+    if value is not None and _BAD_VALUE.search(value):
+        raise ValueError(f"value {value!r} may not contain a line break or square brackets")
+
+
 def _split(text: str) -> tuple[list[str], str]:
-    eol = "\r\n" if "\r\n" in text else "\n"
+    """The lines and the file's own line ending (the dominant one when mixed)."""
+    crlf = text.count("\r\n")
+    eol = "\r\n" if crlf > text.count("\n") - crlf else "\n"
     return text.replace("\r\n", "\n").split("\n"), eol
 
 
@@ -63,6 +79,7 @@ def _key_line(lines: list[str], start: int, end: int, key: str) -> int | None:
 
 def set_key(text: str, section: str, key: str, value: str) -> str:
     """Set ``key = value`` in ``[section]`` (the section is created at the end of the file when missing)."""
+    _check(section, key, value)
     lines, eol = _split(text)
     rng = _section_range(lines, section)
     if rng is None:
@@ -84,6 +101,7 @@ def set_key(text: str, section: str, key: str, value: str) -> str:
 
 
 def remove_key(text: str, section: str, key: str) -> str:
+    _check(section, key)
     lines, eol = _split(text)
     rng = _section_range(lines, section)
     at = _key_line(lines, *rng, key) if rng else None
@@ -94,6 +112,9 @@ def remove_key(text: str, section: str, key: str) -> str:
 
 def add_section(text: str, section: str, pairs: Mapping[str, str]) -> str:
     """Append ``[section]`` with ``pairs`` at the end of the file (after one blank line)."""
+    _check(section)
+    for k, v in pairs.items():
+        _check(key=k, value=v)
     lines, eol = _split(text)
     while lines and not lines[-1].strip():
         lines.pop()
@@ -112,6 +133,7 @@ def has_section(text: str, section: str) -> bool:
 def remove_section(text: str, section: str) -> str:
     """Remove the header and the keys of ``[section]`` (and one blank line after them); comments above the next
     section stay with that section."""
+    _check(section)
     lines, eol = _split(text)
     rng = _section_range(lines, section)
     if rng is None:
@@ -125,16 +147,20 @@ def remove_section(text: str, section: str) -> str:
 
 
 def write_checked(path: Path, new_text: str, app: str = "") -> LogConfig:
-    """Validate ``new_text``; only then keep ``<path>.bak`` and replace ``path`` atomically. Raises LogConfigError
-    (file untouched) when the result is not a valid configuration."""
-    cfg = parse_text(new_text, str(path), path.resolve().parent, app)
-    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-    if path.exists():
-        bak = path.with_name(path.name + ".bak")
-        bak.write_bytes(path.read_bytes())
-    tmp.write_bytes(new_text.encode("utf-8"))
+    """Validate ``new_text``; only then keep ``<path>.bak`` and replace ``path`` atomically (the new text is fsynced
+    before the replace). A symlink is followed: the file it points to is replaced and the link stays. Raises
+    LogConfigError (file untouched) when the result is not a valid configuration."""
+    target = Path(os.path.realpath(path))
+    cfg = parse_text(new_text, str(path), target.parent, app)
+    tmp = target.with_name(target.name + f".{os.getpid()}.tmp")
+    if target.exists():
+        target.with_name(target.name + ".bak").write_bytes(target.read_bytes())
     try:
-        os.replace(tmp, path)
+        with open(tmp, "wb") as f:
+            f.write(new_text.encode("utf-8"))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, target)
     finally:
         if tmp.exists():
             tmp.unlink()
@@ -142,6 +168,6 @@ def write_checked(path: Path, new_text: str, app: str = "") -> LogConfig:
 
 
 def edit_file(path: Path, edit: Callable[[str], str], app: str = "") -> LogConfig:
-    """Read ``path`` (missing = empty), apply ``edit`` to its text, ``write_checked`` the result."""
-    text = path.read_bytes().decode("utf-8") if path.exists() else ""
+    """Read ``path`` (missing = empty; a UTF-8 BOM is dropped), apply ``edit`` to its text, ``write_checked`` it."""
+    text = path.read_bytes().decode("utf-8-sig") if path.exists() else ""
     return write_checked(path, edit(text), app)
