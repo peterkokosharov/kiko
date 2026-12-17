@@ -34,6 +34,30 @@ log = logging.getLogger(__name__)
 AUTO: Any = object()     # "use the folder of the running program" (None = look nowhere there)
 
 
+def make_backend(spec: BackendSpec, fallback: logging.Handler | None = None,
+                 clock: Callable[[], float] | None = None, tick: Callable[[], None] | None = None) -> logging.Handler:
+    """The handler for one configured backend (nothing is opened until the first record or ``enforce``)."""
+    opts = dict(spec.options)
+    record_opts = record_options_from(opts)
+    common: dict[str, Any] = {"clock": clock, "fallback": fallback, "tick": tick}
+    handler: logging.Handler
+    if spec.type == "sqlite" and spec.path is not None:
+        handler = SqliteBackend(spec.name, spec.path, limits_from(opts), record_opts, **common)
+    elif spec.type == "file" and spec.path is not None:
+        handler = FileBackend(spec.name, spec.path, limits_from(opts), record_opts, **common)
+    elif spec.type in ("stderr", "stdout"):
+        handler = StreamBackend(spec.type, record_opts, tick)
+    elif spec.type == "memory":
+        handler = MemoryBackend(record_opts, int(opts.get("capacity", "1000")), tick)
+    else:
+        handler = NullBackend(tick)
+    if spec.level is not None:
+        handler.setLevel(spec.level)
+    handler.set_name(spec.name)
+    handler.logstore_owned = True  # type: ignore[attr-defined]
+    return handler
+
+
 class LogStore:
     """The running configuration of one program: its backends, its routing and the reload state."""
 
@@ -48,6 +72,7 @@ class LogStore:
         self.signature: tuple[str, int, int] | None = None
         self._routed: set[str] = set()
         self._polling = False
+        self._closed = False
         self._last_poll = time.monotonic()
         self._warned_signature: object = None
         self._lock = threading.RLock()
@@ -100,7 +125,7 @@ class LogStore:
     def poll(self, force: bool = False) -> bool:
         """Reload when logs.ini changed (at most every ``poll_seconds`` unless ``force``). True when rebuilt."""
         now = time.monotonic()
-        if not force and now - self._last_poll < self.poll_seconds:
+        if self._closed or (not force and now - self._last_poll < self.poll_seconds):
             return False
         if not self._lock.acquire(blocking=False):
             return False
@@ -135,6 +160,7 @@ class LogStore:
                 self._warned_signature = signature
                 log.warning("logs.ini changed but cannot be applied (%s: %s), keeping the previous routing",
                             type(exc).__name__, exc)
+            self.signature = signature      # remembered as seen: no rebuild churn until the file changes again
             return False
         self.signature = signature
         for text in cfg.warnings:
@@ -144,25 +170,7 @@ class LogStore:
 
     # ---- building ----
     def _build(self, spec: BackendSpec, fallback: logging.Handler | None) -> logging.Handler:
-        opts = dict(spec.options)
-        record_opts = record_options_from(opts)
-        common: dict[str, Any] = {"clock": self.clock, "fallback": fallback, "tick": self.poll}
-        handler: logging.Handler
-        if spec.type == "sqlite" and spec.path is not None:
-            handler = SqliteBackend(spec.name, spec.path, limits_from(opts), record_opts, **common)
-        elif spec.type == "file" and spec.path is not None:
-            handler = FileBackend(spec.name, spec.path, limits_from(opts), record_opts, **common)
-        elif spec.type in ("stderr", "stdout"):
-            handler = StreamBackend(spec.type, record_opts, self.poll)
-        elif spec.type == "memory":
-            handler = MemoryBackend(record_opts, int(opts.get("capacity", "1000")), self.poll)
-        else:
-            handler = NullBackend(self.poll)
-        if spec.level is not None:
-            handler.setLevel(spec.level)
-        handler.set_name(spec.name)
-        handler.logstore_owned = True  # type: ignore[attr-defined]
-        return handler
+        return make_backend(spec, fallback, self.clock, self.poll)
 
     def _fallback_for(self, cfg: LogConfig, spec: BackendSpec) -> logging.Handler:
         name = spec.opt("fallback")
@@ -263,6 +271,7 @@ class LogStore:
     def close(self) -> None:
         """Detach from every logger and close every backend (files and locks are released)."""
         with self._lock:
+            self._closed = True
             for name in list(self._routed):
                 self._bind(RouteSpec(name, None, (), True), {})
             self._routed = set()

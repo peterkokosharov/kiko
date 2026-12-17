@@ -48,6 +48,25 @@ def cap_text(text: str, max_bytes: int) -> str:
     return f"{kept}[truncated {len(raw) - len(kept.encode('utf-8'))} bytes]"
 
 
+CUT_MARGIN = 512      # bytes kept past the cap while masking, so a key that starts before the cap is whole
+
+
+def mask_and_cap(text: str, max_bytes: int, redact_on: bool) -> str:
+    """Cut to ``max_bytes`` + a small margin, mask, then cut to ``max_bytes`` (a huge body is never regex-scanned in
+    full, and a secret at the cap edge is masked before the cut). The marker counts the bytes of the original."""
+    raw = text.encode("utf-8", "replace")
+    pre_cut = redact_on and len(raw) > max_bytes + CUT_MARGIN
+    if pre_cut:
+        text = raw[:max_bytes + CUT_MARGIN].decode("utf-8", "ignore")
+    if redact_on:
+        text = redact(text)
+    out = text.encode("utf-8", "replace")
+    if len(out) <= max_bytes and not pre_cut:
+        return text
+    kept = out[:max_bytes].decode("utf-8", "ignore")
+    return f"{kept}[truncated {len(raw) - len(kept.encode('utf-8'))} bytes]"
+
+
 @dataclass(frozen=True)
 class Entry:
     ts: float
@@ -110,17 +129,11 @@ def _message(record: logging.LogRecord) -> str:
 def build_entry(record: logging.LogRecord, options: RecordOptions) -> Entry:
     """Capped and (when ``options.redact``) masked entry of ``record``. May raise on a broken ``%`` format; the
     backends call it inside their never-raise guard."""
-    msg = _message(record)
+    msg = mask_and_cap(_message(record), MSG_MAX, options.redact)
     body = None
     raw_body = getattr(record, "body", None)
     if options.body == "full" and raw_body is not None:
-        body = str(raw_body)
-    if options.redact:                      # mask first, then cut: a key at the cap edge must not survive half-cut
-        msg = redact(msg)
-        body = redact(body) if body is not None else None
-    msg = cap_text(msg, MSG_MAX)
-    if body is not None:
-        body = cap_text(body, options.body_max_kb * 1024)
+        body = mask_and_cap(str(raw_body), options.body_max_kb * 1024, options.redact)
     fields = _fields_text(getattr(record, "fields", None), options.redact)
     kind, rid, model = (_text_or_none(getattr(record, k, None)) for k in ("kind", "rid", "model"))
     return Entry(record.created, record.levelno, record.levelname, record.name, msg, kind, rid, model, fields, body)

@@ -77,6 +77,11 @@ class BoundedHandler(logging.Handler):
     def usage(self) -> dict[str, Any]:
         raise NotImplementedError
 
+    @property
+    def available(self) -> bool:
+        """True once the destination is open (a second file writer or an unwritable folder stays False)."""
+        return self._opened
+
     # ---- shared ----
     def warn(self, key: str, text: str, *args: object) -> None:
         """One warning per ``key`` per minute, through the stdlib logger of this package."""

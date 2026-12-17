@@ -261,9 +261,33 @@ def test_an_edit_that_cannot_be_built_keeps_logging_working(tmp_path, caplog, mo
     assert store.config.routes["root"].to == ("m1",)                 # the old routing is back, on live handlers
     logging.getLogger("a").info("still logging")
     assert "still logging" in user(store, "m1")
-    assert store.poll(force=True) is True                            # signature was not committed: retried
+    assert store.poll(force=True) is False                           # the failed edit is remembered: no rebuild churn
+    write_ini(ini, new_text, bump=2)                                 # the file changes again (now buildable)
+    assert store.poll(force=True) is True
     logging.getLogger("a").info("on the new one")
     assert "on the new one" in user(store, "m2")
+
+
+def test_a_closed_store_never_rebuilds(tmp_path):
+    ini = write_ini(tmp_path / "logs.ini", mem_ini(root="level = INFO; to = m1"))
+    store = logstore.configure(APP, ini, env={}, exe_dir=None, poll_seconds=0)
+    write_ini(ini, mem_ini(root="level = INFO; to = m2"), bump=1)
+    store.close()
+    assert store.poll(force=True) is False and store.handlers == {}
+
+
+def test_a_huge_body_is_cut_before_it_is_masked_but_a_key_at_the_edge_still_is(tmp_path, monkeypatch):
+    from kikolib.logstore import entry
+    seen = []
+    real = entry.redact
+    monkeypatch.setattr(entry, "redact", lambda text: seen.append(len(text)) or real(text))
+    opts = logstore.RecordOptions(body="full", body_max_kb=1)
+    key = "sk-ant-api03-ABCDEFGHIJKLMNOP"
+    rec = logging.getLogger("t").makeRecord("t", logging.INFO, __file__, 1, "m", (), None,
+                                            extra={"body": "y" * 1000 + key + "y" * 5_000_000})
+    built = entry.build_entry(rec, opts)
+    assert max(seen) <= 1024 + entry.CUT_MARGIN                      # the 5 MB tail never reached the regexes
+    assert "ABCDEF" not in built.body and built.body.endswith("bytes]") and "[truncated 5000" in built.body
 
 
 @pytest.mark.parametrize("capacity", ["0", "-5", "many"])
