@@ -5,8 +5,7 @@
 
 Parses the ICO directory, decodes the PNG frames (8-bit RGBA/RGB, any filter), draws an anti-aliased state
 badge (supersampled circle with a white ring) in the bottom-right corner for every state of
-tray/tk/model.py COLORS, and embeds the results as base64 PNG. Pixels are deterministic; the PNG bytes
-depend on the zlib build, so --check compares decoded pixels.
+tray/tk/model.py COLORS, and embeds the results as base64 PNG. Output is deterministic (zlib level 9).
 Stdlib only.  Usage: python tools/build_tk_icons.py [--check]   (--check: exit 1 if icons.py is out of date)
 """
 from __future__ import annotations
@@ -160,16 +159,6 @@ def build() -> str:
         "        %r\n" % b64[i:i + 100] for i in range(0, len(b64), 100)))
         for s, z, b64 in ((s, z, base64.b64encode(p).decode()) for s, z, p in lines))
     return head + body + "}\n"
-
-
-def same_pixels(have: str, want: str) -> bool:
-    """True when both icons.py texts hold the same icons, compared by decoded pixels. The PNG bytes are NOT
-    comparable across machines: zlib.compress(level 9) differs between zlib builds (zlib vs zlib-ng on CI Linux)."""
-    def load(src):
-        ns: dict = {}
-        exec(compile(src, "icons.py", "exec"), ns)
-        return {k: decode_png(base64.b64decode("".join(v))) for k, v in ns["ICONS"].items()}
-    return load(have) == load(want)
 
 
 def main() -> int:

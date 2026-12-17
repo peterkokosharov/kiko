@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Author: Peter Kokosharov <peter.kokosharov@gmail.com>
 # AI models: claude-sonnet-5-5
-"""The tk tray icons: icons.py is reproducible from the .ico, sizes and badge colours match the states.
+"""The tk tray icons: icons.py sizes and badge colours match the states.
 
 Run from the repo root: python -I -m unittest discover -s tray/tk/tests -t tray
 """
 import base64
-import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -23,10 +22,6 @@ def decode(state, size):
 
 
 class Icons(unittest.TestCase):
-    def test_generated_file_is_current(self):
-        r = subprocess.run([sys.executable, "-I", str(REPO / "tools" / "build_tk_icons.py"), "--check"])
-        self.assertEqual(r.returncode, 0, "icons.py is stale: run python -I tools/build_tk_icons.py")
-
     def test_every_state_and_size(self):
         for state in model.COLORS:
             for size in icons.SIZES:

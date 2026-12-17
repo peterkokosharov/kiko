@@ -358,8 +358,11 @@ class InstallKiko(unittest.TestCase):
     def test_reinstall_over_pre_venv_install(self):
         """A real install made by the installer of 756f74c^ (apps/kikolib + ../kikolib chain), hand-edited to
         --no-auth like the live one, is replaced: no-auth kept, venv added, data and apps/kikolib kept."""
-        have = subprocess.run(["git", "-C", str(REPO), "cat-file", "-e", "756f74c^"], capture_output=True)
-        if have.returncode != 0:  # shallow CI checkout (fetch-depth 1) or no git: the old installer is not reachable
+        try:
+            have = subprocess.run(["git", "-C", str(REPO), "cat-file", "-e", "756f74c^"], capture_output=True).returncode
+        except OSError:  # no git on PATH
+            have = 1
+        if have != 0:  # shallow CI checkout (fetch-depth 1) or no git: the old installer is not reachable
             self.skipTest("commit 756f74c^ is not in this checkout (shallow clone); needs full git history")
         old = self.tmp / "oldwin"
         old.mkdir()
