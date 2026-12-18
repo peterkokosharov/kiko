@@ -361,8 +361,11 @@ def test_ui_uses_textcontent_and_no_innerhtml_for_data():
 def test_default_spy_uses_config_paths(tmp_path, monkeypatch):
     monkeypatch.setenv("KIKO_CONFIG_DIR", str(tmp_path))
     monkeypatch.setenv("KIKO_DB_PATH", str(tmp_path / "x.db"))
-    (tmp_path / "kiko.toml").write_text('[logs]\nfile = "spy.log"\n', encoding="utf-8")
-    (tmp_path / "spy.log").write_text("from toml\n", encoding="utf-8")
+    # the server pane follows the newest segment of the text log that logs.ini routes kiko's messages to
+    (tmp_path / "logs.ini").write_text("[backend.app]\ntype = file\npath = spy.log\n[logger.root]\nlevel = INFO\nto = app\n",
+                                       encoding="utf-8")
+    (tmp_path / "spy-20270101-001.log").write_text("old segment\n", encoding="utf-8")
+    (tmp_path / "spy-20270102-001.log").write_text("from logs.ini\n", encoding="utf-8")
     spy = default_spy()
     assert spy.poll_once() == 1
-    assert [i[2] for i in spy.hub.since(0)] == ["from toml"]
+    assert [i[2] for i in spy.hub.since(0)] == ["from logs.ini"]

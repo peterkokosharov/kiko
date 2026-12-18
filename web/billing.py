@@ -1,14 +1,19 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
 # LLM: Anthropic Opus, claude-opus-5-5
-"""Billing summary, request log (with an optional live view) and the text log of stored responses."""
+"""Billing summary, request log (with an optional live view) and the text log of stored exchanges (read from the
+``kiko.bodies`` log, ``logs/logs.db``, through ``LogReader``; billing stays in kiko.db)."""
 
 from __future__ import annotations
 
 import json
+import sqlite3
 import time
 from collections.abc import Callable, Iterator
 from urllib.parse import quote
+
+from kiko_lite import logsini
+from kikolib.logstore import LogReader
 
 from . import render as r
 from .security import COOKIE, SEC_HEADERS, cookie_value
@@ -103,28 +108,20 @@ def register(ui) -> None:  # ui: web.ui.WebUI
     def responses(req, sess):
         limit = int_arg(req.query, "limit", 30, 1, 200)
         offset = int_arg(req.query, "offset", 0, 0, 10**9)
-        rows = ui.db.query(
-            "SELECT r.id, r.input_json, r.output_json, r.created_at, b.upstream_model, b.error FROM responses r"
-            " LEFT JOIN billing b ON b.request_id = r.id ORDER BY r.created_at DESC, r.rowid DESC LIMIT ? OFFSET ?",
-            (limit, offset))
+        rows, total = stored_exchanges(ui.db, limit, offset)
         table = r.table(["Time", "Model", "Upstream", "Status", "Prompt", "Answer", ""],
                         [[x["created_at"], request_model(x["input_json"]), x["upstream_model"], status_of(x),
                           r.tag("pre", preview(last_prompt(x["input_json"]))),
                           r.tag("pre", preview(response_text(x["output_json"]))),
                           r.link("Open", "/responses/" + quote(x["id"], safe=""))] for x in rows])
         return ui.render(sess, "Text log (stored requests and answers)",
-                         r.join([table, r.pager(P_RESPONSES, offset, limit, _count(ui.db, "responses"))]),
-                         P_RESPONSES)
+                         r.join([table, r.pager(P_RESPONSES, offset, limit, total)]), P_RESPONSES)
 
     @ui.get("/responses/{id}")
     def response_detail(req, sess):
-        rows = ui.db.query(
-            "SELECT r.id, r.input_json, r.output_json, r.created_at, b.model, b.upstream_model, b.error, b.tokens_in,"
-            " b.tokens_out, b.latency_ms FROM responses r LEFT JOIN billing b ON b.request_id = r.id"
-            " WHERE r.id = ?", (req.params.get("id", ""),))
-        if not rows:
+        x = stored_exchange(ui.db, req.params.get("id", ""))
+        if x is None:
             return ui.error(404, "No such stored request.")
-        x = rows[0]
         facts = [("Id", x["id"]), ("Time (UTC)", x["created_at"]), ("Model", request_model(x["input_json"])),
                  ("Upstream", x["upstream_model"]), ("Status", status_of(x)), ("Tokens in", x["tokens_in"]),
                  ("Tokens out", x["tokens_out"]), ("Latency ms", x["latency_ms"])]
@@ -134,6 +131,63 @@ def register(ui) -> None:  # ui: web.ui.WebUI
             r.tag("h2", "Prompt"), r.tag("pre", request_text(x["input_json"])),
             r.tag("h2", "Answer"), r.tag("pre", response_text(x["output_json"]))])
         return ui.render(sess, "Stored request", body, P_RESPONSES)
+
+
+BILLING_COLS = "request_id, model, upstream_model, error, tokens_in, tokens_out, latency_ms"
+
+
+def _exchange(rec: dict, billing: dict | None) -> dict:
+    """A stored exchange (a ``kiko.bodies`` log record with its body) in the shape the pages use: id, input_json,
+    output_json, created_at and the billing columns. A body that is not our JSON (cut at the size cap, or foreign) is
+    shown as the prompt."""
+    body = rec.get("body") or ""
+    data = _load(body)
+    if isinstance(data, dict) and "input" in data:
+        input_json, output_json = str(data.get("input") or ""), str(data.get("output") or "")
+    else:
+        input_json, output_json = body, ""
+    created = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(rec["ts"]))
+    return {"id": rec["rid"] or str(rec["seq"]), "input_json": input_json, "output_json": output_json,
+            "created_at": created, **{k: None for k in BILLING_COLS.split(", ")}, **(billing or {})}
+
+
+def _billing_rows(db, rids: list[str]) -> dict[str, dict]:
+    if not rids:
+        return {}
+    marks = ",".join("?" * len(rids))
+    rows = db.query(f"SELECT {BILLING_COLS} FROM billing WHERE request_id IN ({marks})", tuple(rids))
+    return {x["request_id"]: dict(x) for x in rows}
+
+
+def stored_exchanges(db, limit: int, offset: int) -> tuple[list[dict], int]:
+    """Newest first from the bodies log (logs.db, read through ``LogReader``), joined with billing by request id in
+    a second lookup (the two live in different files). An absent or unreadable logs.db is an empty list."""
+    path = logsini.bodies_db()
+    if path is None or not path.exists():
+        return [], 0
+    try:
+        with LogReader(path) as reader:
+            recs = [reader.get(x["seq"]) for x in reader.query(logger=logsini.BODIES, limit=limit, offset=offset)]
+            total = reader.count(logger=logsini.BODIES)
+    except (sqlite3.Error, OSError):
+        return [], 0
+    recs = [x for x in recs if x is not None]
+    bills = _billing_rows(db, [x["rid"] for x in recs if x["rid"]])
+    return [_exchange(x, bills.get(x["rid"])) for x in recs], total
+
+
+def stored_exchange(db, rid: str) -> dict | None:
+    path = logsini.bodies_db()
+    if not rid or path is None or not path.exists():
+        return None
+    try:
+        with LogReader(path) as reader:
+            rec = reader.get(rid)
+    except (sqlite3.Error, OSError):
+        return None
+    if rec is None or rec["logger"] != logsini.BODIES:
+        return None
+    return _exchange(rec, _billing_rows(db, [rid]).get(rid))
 
 
 def _load(text: str):

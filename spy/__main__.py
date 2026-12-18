@@ -13,7 +13,7 @@ import sys
 from kikolib import config as kconfig
 from kikolib import server as kserver
 
-from .app import default_spy
+from .app import default_spy, server_log
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     extra = frozenset(h.strip().lower() for h in os.environ.get("KIKO_ALLOWED_HOSTS", "").split(",") if h.strip())
     if host.strip().lower() not in ("127.0.0.1", "::1", "localhost"):
         logging.getLogger("kiko.spy").warning("bound to %s: plain HTTP, the logs are readable from the network", host)
-    print(f"kiko spy on http://{host}:{port}  log={kconfig.log_file(cfg)}  db={kconfig.database_path(cfg)}",
+    print(f"kiko spy on http://{host}:{port}  log={server_log()}  db={kconfig.database_path(cfg)}",
           flush=True)
     try:
         kserver.serve(spy.build_app(), host, port, allowed_hosts=extra, drain_seconds=2.0)

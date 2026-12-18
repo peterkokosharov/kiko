@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from kikolib import config as kconfig
+from kikolib import logstore
 from kikolib import server as kserver
 from kikolib import sse, websocket
 
@@ -158,6 +159,11 @@ class Spy:
 
 
 def default_spy() -> Spy:
-    """A spy on the configured log file and database (paths are resolved on every poll, so a changed
-    ``kiko.toml`` is picked up)."""
-    return Spy(kconfig.log_file, kconfig.database_path)
+    """A spy on kiko's own text log and the database (paths are resolved on every poll, so a changed ``logs.ini`` or
+    ``kiko.toml`` is picked up, and so is a new log segment)."""
+    return Spy(server_log, kconfig.database_path)
+
+
+def server_log() -> Path | None:
+    """The newest segment of the text log that ``logs.ini`` routes kiko's messages to (None until one exists)."""
+    return logstore.current_segment(logstore.load_config("kiko")[0], "kiko_lite")

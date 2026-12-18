@@ -36,9 +36,12 @@ view), Text log, Settings, Password.
 
 The Text log lists every stored exchange, newest first (paged): time, model the client asked for, upstream model,
 status, a short prompt preview and answer preview. "Open" shows `/responses/<id>` with the full prompt (parameters,
-system, tool names, every message) and the full answer, escaped and pre-wrapped. The proxy writes these rows to the
-`responses` table of kiko.db, with the same id as `billing.request_id`; headers and keys are never stored. Turn it off
-with `[logs] store_text = false`.
+system, tool names, every message) and the full answer, escaped and pre-wrapped. The proxy logs each exchange as the
+logger `kiko.bodies`; `logs.ini` (in the config folder) routes it, by default into `logs/logs.db` (sqlite, bounded by
+age and size, secrets masked), with the same id as `billing.request_id`. The page reads that file through
+`kikolib.logstore.LogReader` and looks the billing row up in kiko.db (two files, two lookups). Headers and keys are never
+stored. Turn it off with `[logs] store_text = false` or route `kiko.bodies` to `null` in `logs.ini`. Old rows of the
+`responses` table of kiko.db are moved by `kiko migrate-logs`.
 
 ## Settings page
 
@@ -56,10 +59,9 @@ and from the database only when the file has no such key.
 [kiko]
 base_port = 4000        # proxy 4000, web 4001, spy 4002
 [logs]
-log_retention_days = 2 # prune only the stored prompts/answers older than 2 days (default; 0 = off; billing kept)
-retention_days = 30     # prune billing rows and stored responses older than 30 days (proxy start, then daily)
-store_text = true       # keep the prompts and answers in kiko.db (the Text log); false = store nothing
-file = "logs/kiko.log"  # proxy and web also log to this file (relative to the config folder)
+store_text = true       # keep the prompts and answers (the Text log, logs/logs.db); false = store nothing
+# retention_days, log_retention_days and file are no longer used by the proxy: age and size limits and the log files are in
+# logs.ini (retention_days / max_mb per backend). Billing rows are never deleted by any retention.
 ```
 
 The model form uses list boxes: Provider (from the `providers` table, schema v4) and Class (from `model_classes`).
