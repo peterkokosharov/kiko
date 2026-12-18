@@ -94,11 +94,7 @@ class FileBackend(BoundedHandler):
         self.dir.mkdir(parents=True, exist_ok=True)
         if not self._flock.acquire():
             raise RuntimeError("another process is the writer of this log")
-        try:
-            self._start_segment(new=False)
-        except Exception:
-            self._flock.release()
-            raise
+        # no segment yet: it is created by the first record, so an ``enforce`` of an idle log leaves no empty file
 
     def _start_segment(self, new: bool) -> None:
         day = self._today()
@@ -134,7 +130,9 @@ class FileBackend(BoundedHandler):
     # ---- write ----
     def _write(self, entry: Entry) -> int:
         data = (render(entry, self.options) + "\n").encode("utf-8", "replace")
-        if self._today() != self._day or (self._size and self._size + len(data) > self.segment_bytes):
+        if self._fd is None:
+            self._start_segment(new=False)
+        elif self._today() != self._day or (self._size and self._size + len(data) > self.segment_bytes):
             self._close_segment()
             self._start_segment(new=True)
         fd = self._fd
@@ -165,13 +163,14 @@ class FileBackend(BoundedHandler):
         if self.limits.keep:
             self.keep_warning(sum(s.size for s in segs))
             return 0
-        closed = [s for s in segs if s.path != self._active]
+        protected = self._active or (segs[-1].path if segs else None)     # never the segment being (or next) written
+        closed = [s for s in segs if s.path != protected]
         deleted, cutoff = 0, self.cutoff()
         for seg in list(closed):
             if seg.end_ts < cutoff and self._remove(seg):
                 closed.remove(seg)
                 deleted += 1
-        total = sum(s.size for s in closed) + sum(s.size for s in segs if s.path == self._active)
+        total = sum(s.size for s in closed) + sum(s.size for s in segs if s.path == protected)
         target = self.limits.max_bytes * fraction
         for seg in list(closed):
             if total <= target:

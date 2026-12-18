@@ -132,11 +132,11 @@ SETTINGS: tuple[Setting, ...] = (
             "Model aliases (comma separated) the health prober must never probe.", "the proxy (health prober)",
             db_key="health_no_probe"),
     Setting("Logs", "logs", "retention_days", "int", 0,
-            "Delete billing rows and stored responses older than this many days, at proxy start and once a day "
-            f"(0 = keep everything; at most {MAX_RETENTION_DAYS}).", "the proxy (log pruner)"),
+            "DEPRECATED, no longer used: billing rows are never deleted; text and log limits are per backend in "
+            f"logs.ini (retention_days, max_mb). Range 0-{MAX_RETENTION_DAYS}.", "the proxy (log pruner)"),
     Setting("Logs", "logs", "store_text", "bool", True,
-            "Store the prompts and answers of every request in kiko.db (the Text log page of the web UI). "
-            "false = store nothing; the billing rows are not affected. Old rows are pruned by retention_days.",
+            "Store the prompts and answers of every request (the Text log page; logs/logs.db, see logs.ini). "
+            "false = store nothing; billing is not affected. Old text goes by retention_days / max_mb in logs.ini.",
             "the proxy (text log)"),
     Setting("Logs", "logs", "file", "str", "",
             "Also write the log to this file: a relative path inside the config folder, ending in .log (no absolute "

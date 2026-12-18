@@ -198,6 +198,20 @@ def test_a_segment_held_open_elsewhere_is_skipped_warned_once_and_deleted_later(
     b.close()
 
 
+def test_enforce_of_an_idle_log_creates_no_segment_and_spares_the_newest(tmp_path):
+    b = backend(tmp_path, days=1, clock=Clock())
+    assert b.enforce() == 0 and names(tmp_path) == []                  # only the lock file exists
+    b.close()
+    logs = tmp_path / "logs"
+    for day in ("20260101", "20260102", "20260103"):
+        (logs / f"app-{day}-001.log").write_text("x\n", encoding="utf-8")
+    fresh = backend(tmp_path, days=1, clock=Clock())                   # a new process: nothing written yet
+    assert fresh.enforce() == 2 and names(tmp_path) == ["app-20260103-001.log"]   # old ones expire, the newest stays
+    fresh.handle(make_record(msg="appended"))                          # a new day: the first record starts its segment
+    assert names(tmp_path) == ["app-20260103-001.log", "app-20270115-001.log"]
+    fresh.close()
+
+
 # ---- one writer per name (T6) ----------------------------------------------------------------------------------
 
 def test_a_second_writer_of_the_same_name_falls_back_without_corrupting_anything(tmp_path):
