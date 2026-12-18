@@ -543,6 +543,24 @@ class KikoInstallParts(unittest.TestCase):
             with self.assertRaises(SystemExit, msg=name):
                 kiko_target.wheel_version(Path(name))
 
+    def test_prove_bundle_imports_the_bundle_and_refuses_one_that_does_not_import(self):
+        """The mechanics of the staging-venv guard without a venv: the current Python plays the staging venv and the
+        probe skips the kikolib import (the real probe is exercised by the install tests)."""
+        probe = "import sys\nsys.path.insert(0, sys.argv[1])\nimport kiko_runtime_lib.server\n"
+        good = {"kiko-lite/kiko_runtime_lib/__init__.py": b"", "kiko-lite/kiko_runtime_lib/server.py": b"X = 1\n"}
+        bad = {"kiko-lite/kiko_runtime_lib/__init__.py": b"",
+               "kiko-lite/kiko_runtime_lib/server.py": b"import kikolib_logstore_missing_xyz\n"}
+        with mock.patch.object(kiko_target, "venv_python", return_value=Path(sys.executable)), \
+                mock.patch.object(kiko_target, "_BUNDLE_PROBE", probe):
+            (self.tmp / "ok").mkdir()
+            kiko_target.prove_bundle(self.tmp / "ok", good)                         # imports: no exception
+            (self.tmp / "no").mkdir()
+            with self.assertRaises(SystemExit) as cm:
+                kiko_target.prove_bundle(self.tmp / "no", bad)
+        self.assertIn("does not run on the kikolib", str(cm.exception))
+        self.assertIn("nothing was changed", str(cm.exception))
+        self.assertIn("kikolib_logstore_missing_xyz", str(cm.exception))
+
     def test_pip_is_isolated_and_binary_only(self):
         with mock.patch.object(kiko_target.subprocess, "run") as run, \
                 mock.patch.dict(os.environ, {"PIP_INDEX_URL": "http://evil.invalid/"}):
