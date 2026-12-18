@@ -197,7 +197,7 @@ def test_the_new_text_is_fsynced_before_the_replace(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "fsync", lambda fd: calls.append("fsync") or real_fsync(fd))
     monkeypatch.setattr(os, "replace", lambda a, b: calls.append("replace") or real_replace(a, b))
     inifile.edit_file(ini, lambda t: inifile.set_key(t, "backend.b", "level", "INFO"))
-    assert calls == ["fsync", "replace"]
+    assert calls[-2:] == ["fsync", "replace"]      # the .bak copy (private, atomic) comes first, with its own fsync + replace
 
 
 def test_a_symlinked_ini_is_followed_and_the_link_stays(tmp_path):

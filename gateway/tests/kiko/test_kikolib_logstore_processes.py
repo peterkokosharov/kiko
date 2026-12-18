@@ -42,7 +42,9 @@ def kill_after_start(proc):
 
 def test_two_processes_write_one_db_while_a_third_reads_it(tmp_path):
     db = tmp_path / "logs.db"
-    SqliteBackend("w", db, Limits(3650, 512), RecordOptions()).close()          # create it once
+    seed = SqliteBackend("w", db, Limits(3650, 512), RecordOptions())
+    seed.handle(logging.LogRecord("seed", logging.INFO, __file__, 1, "seed", (), None))   # opens lazily: write to create the tables
+    seed.close()
     a, b = spawn("sqlite", db, 1500, "a", 512), spawn("sqlite", db, 1500, "b", 512)
     errors, reads = [], [0]
     stop = threading.Event()
@@ -73,7 +75,7 @@ def test_two_processes_write_one_db_while_a_third_reads_it(tmp_path):
         stop.set()
         t.join(30)
     assert errors == [] and reads[0] > 0
-    rids = [r[0] for r in rows(db, "SELECT rid FROM log")]
+    rids = [r[0] for r in rows(db, "SELECT rid FROM log WHERE logger != 'seed'")]
     assert len(rids) == 3000 and len(set(rids)) == 3000                        # unique, nothing lost
     assert rows(db, "SELECT COUNT(*) FROM body") == [(3000,)]
     assert rows(db, "PRAGMA integrity_check") == [("ok",)]

@@ -28,7 +28,7 @@ def open_readonly(path: Path, retries: int = 5) -> sqlite3.Connection:
     for attempt in range(retries):
         try:
             conn = sqlite3.connect(uri, uri=True, timeout=30, check_same_thread=False)
-            conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
+            conn.execute("SELECT 1 FROM log LIMIT 1").fetchall()   # an empty or half-created db has no table yet
             return conn
         except sqlite3.OperationalError:
             time.sleep(0.02 * (attempt + 1))
