@@ -21,6 +21,7 @@ from kikolib import retry, server, tomlwrite
 from web import security
 from web.ui import WebUI
 
+from .logstore_support import body_rows, clean_logging, kiko_logs  # noqa: F401  (fixtures)
 from .test_web_ui import PASSWORD, Client
 
 MASTER = "master-key"
@@ -72,7 +73,7 @@ def db(tmp_path):
 
 
 @pytest.fixture
-def wired(db, monkeypatch):
+def wired(db, kiko_logs, monkeypatch):
     for var in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
@@ -99,6 +100,8 @@ def wired(db, monkeypatch):
 
 
 def table(db, name):
+    if name == "responses":      # the text log now lives in logs/logs.db (``kiko.bodies``), not in kiko.db
+        return body_rows(wait=2.5)
     con = sqlite3.connect(db.path)
     con.row_factory = sqlite3.Row
     try:
@@ -195,14 +198,13 @@ def test_storage_failure_does_not_break_the_request(wired, monkeypatch, caplog):
     assert sum("could not store the request text" in m for m in caplog.messages) == 1
 
 
-def test_retention_prunes_responses(db):
-    db.add_response("old", "{}", "{}")
-    db.add_response("new", "{}", "{}")
-    old = (datetime.now(timezone.utc) - timedelta(days=40)).strftime("%Y-%m-%d %H:%M:%S")
-    with sqlite3.connect(db.path) as con:
-        con.execute("UPDATE responses SET created_at=? WHERE id='old'", (old,))
-    db.prune_logs(30)
-    assert [r["id"] for r in db.query("SELECT id FROM responses")] == ["new"]
+def test_bodies_go_to_the_log_not_to_the_database(db, kiko_logs):
+    db.add_response("rid-1", '{"model": "m1"}', '{"content": []}', "m1")
+    (row,) = body_rows()
+    assert (row["id"], row["model"], row["input_json"], row["output_json"]) == ("rid-1", "m1", '{"model": "m1"}',
+                                                                              '{"content": []}')
+    assert db.query("SELECT COUNT(*) AS n FROM responses")[0]["n"] == 0      # the table stays, empty
+    assert not hasattr(db, "prune_logs")                                      # no retention loop on kiko.db any more
 
 
 def test_existing_v4_db_gets_the_request_id_column(tmp_path):
@@ -346,7 +348,7 @@ def test_health_probe_is_not_stored(wired):
     assert wired.app.gateway.probe("db/cheap", "some-model") is True
     (bill,) = table(wired.db, "billing")
     assert bill["route"] == "probe"
-    assert wired.db.query("SELECT COUNT(*) AS n FROM responses")[0]["n"] == 0
+    assert body_rows() == []
 
 
 def test_indexes_exist(db):

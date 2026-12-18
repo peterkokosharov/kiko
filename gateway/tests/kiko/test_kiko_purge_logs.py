@@ -1,14 +1,18 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-opus-5-5
-"""kiko_lite.purge: manual purge-logs and the retention loop; temp DB files only (never ~/.kiko)."""
+# AI models: claude-opus-5-5, claude-sonnet-5-5
+"""kiko_lite.purge: the manual ``purge-logs`` (legacy ``responses`` rows + the retention of logs.ini now); the old
+retention loops are gone. Temp files only (never ~/.kiko)."""
 import sqlite3
 import time
 
 import pytest
 
-from kiko_lite import cli, purge
+from kiko_lite import cli, logsini, purge
 from kiko_lite.db import Database
+from kikolib import config
+
+from .logstore_support import clean_logging, fill_db, rows  # noqa: F401  (clean_logging: autouse fixture)
 
 
 def _db(tmp_path):
@@ -59,47 +63,36 @@ def test_cli_command(tmp_path, capsys):
     assert cli.main(["purge-logs", "--db", str(path), "--days", "0"]) == 1
 
 
-def test_retention_loop_deletes_old_rows(tmp_path):
+def test_the_retention_loops_are_gone():
+    from kiko_runtime_lib.config import Config
+    from kiko_runtime_lib.server import Server
+    for name in ("make_pruner", "retention_pass", "configured_days", "RETENTION_INTERVAL"):
+        assert not hasattr(purge, name), name
+    assert not hasattr(Database, "prune_logs")
+    assert not hasattr(Server(Config(home="x")), "_resp_pruner")
+
+
+def test_retention_zero_or_old_billing_never_deletes_billing(tmp_path, capsys):
     path = _db(tmp_path)
-    p = purge.make_pruner(path, lambda: 2, interval=0.05)
-    p.start()
-    try:
-        for _ in range(100):
-            if _ids(path)[0] == ["new1"]:
-                break
-            time.sleep(0.05)
-    finally:
-        p.stop()
-    assert _ids(path) == (["new1"], 1)
-    assert p._thread is not None and not p._thread.is_alive()
+    assert cli.main(["purge-logs", "--db", str(path), "--days", "1"]) == 0
+    assert _ids(path)[1] == 1                                           # the 2020 billing row is still there
 
 
-def test_retention_zero_disables(tmp_path):
+def test_purge_logs_applies_the_retention_of_logs_ini(tmp_path, capsys):
     path = _db(tmp_path)
-    p = purge.make_pruner(path, lambda: 0, interval=0.05)
-    p.start()
-    time.sleep(0.3)
-    p.stop()
-    assert _ids(path) == (["new1", "old1", "old2"], 1)
-
-
-def test_retention_pass_incremental_frees_space(tmp_path):
-    path = tmp_path / "n.db"
-    Database(path)
-    assert sqlite3.connect(path).execute("PRAGMA auto_vacuum").fetchone()[0] == 2  # new dbs are born incremental
-    path = _db(tmp_path)
-    purge.purge_logs(path, days=3650, vacuum=True)  # nothing old enough; switches the file to INCREMENTAL
-    size = purge.db_bytes(path)
-    assert purge.retention_pass(path, 2) == 2
-    assert purge.db_bytes(path) < size and _ids(path) == (["new1"], 1)
-
-
-def test_retention_error_does_not_kill_loop(tmp_path):
-    p = purge.make_pruner(tmp_path / "missing" / "x.db", lambda: 2, interval=0.05)
-    p.start()
-    time.sleep(0.2)
-    assert p._thread.is_alive()
-    p.stop()
+    cfg = config.config_dir()
+    logsini.ensure(cfg, {})
+    db = cfg / "logs" / "logs.db"
+    now = time.time()
+    fill_db(db, [{"logger": "kiko.bodies", "msg": f"old{i}", "ts": now - 60 * 86400 + i, "rid": f"o{i}"}
+                 for i in range(10)] + [{"logger": "kiko.bodies", "msg": "fresh", "ts": now - 60, "rid": "n"}])
+    assert purge.enforce_logs()["bodies"] == 10                         # 35 days is the default of the bodies backend
+    assert [r[0] for r in rows(db, "SELECT rid FROM log")] == ["n"]
+    fill_db(db, [{"logger": "kiko.bodies", "msg": "again", "ts": now - 90 * 86400, "rid": "o2"}])
+    assert cli.main(["purge-logs", "--db", str(path), "--days", "1"]) == 0
+    out = capsys.readouterr().out
+    assert "purge-logs [bodies]: retention and size cap applied, 1 removed" in out
+    assert _ids(path)[1] == 1
 
 
 def test_purge_switches_plain_wal_db_to_incremental(tmp_path):
@@ -117,11 +110,3 @@ def test_purge_switches_plain_wal_db_to_incremental(tmp_path):
     assert con.execute("PRAGMA auto_vacuum").fetchone()[0] == 2
     assert con.execute("SELECT COUNT(*) FROM responses").fetchone()[0] == 1
     con.close()
-
-
-def test_configured_days():
-    assert purge.configured_days({}) == 2
-    assert purge.configured_days({"logs": {"log_retention_days": 0}}) == 0
-    assert purge.configured_days({"logs": {"log_retention_days": 7}}) == 7
-    assert purge.configured_days({"logs": {"log_retention_days": -1}}) == 2
-    assert purge.configured_days({"logs": {"log_retention_days": "x"}}) == 2

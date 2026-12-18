@@ -145,25 +145,32 @@ def test_stop_after_bind_before_ready_in_serve_forever(data):
 def test_stop_removes_its_log_handlers_and_frees_the_home(data, tmp_path):
     home = tmp_path / "loghome"
     home.mkdir()
-    (home / "kiko.toml").write_text('[logs]\nfile = "logs/kiko.log"\n', encoding="utf-8")
     root = logging.getLogger()
     before, level = list(root.handlers), root.level
-    for _ in range(2):  # a second instance in the same process: no duplicated handlers
+    for _ in range(2):  # a second instance in the same process: the routing is set up again, never duplicated
         srv = Server(Config(home=home, port=0, no_auth=True, setup_logging=True)).start()
-        files = [h for h in root.handlers if isinstance(h, logging.FileHandler)]
-        assert len([h for h in files if Path(h.baseFilename).name == "kiko.log"]) == 1
+        owned = sorted(h.get_name() for h in root.handlers if getattr(h, "logstore_owned", False))
+        assert owned == ["app", "console"] and (home / "logs.ini").exists()      # written with kiko's defaults
+        logging.getLogger("kiko_lite.test").warning("hello-from-the-audit")
         srv.stop()
         assert root.handlers == before and root.level == level
-    shutil.rmtree(home)  # Windows: fails while a log file or the DB is still open
+        assert "hello-from-the-audit" in "".join(p.read_text(encoding="utf-8") for p in (home / "logs").glob("kiko-*.log"))
+    shutil.rmtree(home)  # Windows: fails while a log file, a lock file or the DB is still open
     assert not home.exists()
 
 
-def test_log_file_dedupe_uses_the_normalised_path(data, tmp_path):
-    from kiko_runtime_lib.server import _same_file
-    p = tmp_path / "x.log"
-    p.write_text("", encoding="utf-8")
-    assert _same_file(str(p), p)
-    assert _same_file(str(p).upper() if sys.platform == "win32" else str(p), p)
+def test_two_servers_share_one_log_routing_and_the_last_one_ends_it(data, tmp_path):
+    root = logging.getLogger()
+    before = list(root.handlers)
+    homes = [tmp_path / "h1", tmp_path / "h2"]
+    for h in homes:
+        h.mkdir()
+    one = Server(Config(home=homes[0], port=0, no_auth=True, setup_logging=True)).start()
+    two = Server(Config(home=homes[1], port=0, no_auth=True, setup_logging=True)).start()
+    one.stop()
+    assert any(getattr(h, "logstore_owned", False) for h in root.handlers)       # still in use by the second
+    two.stop()
+    assert root.handlers == before
 
 
 # ---- 3 relative paths ----

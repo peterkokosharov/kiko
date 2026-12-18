@@ -23,6 +23,8 @@ from web import security
 from web.billing import log_stream
 from web.ui import WebUI
 
+from .logstore_support import clean_logging, kiko_logs  # noqa: F401  (fixtures)
+
 PASSWORD = "correct horse 42"
 HOSTILE = '"><script>x</script>'
 QUOTE = 'x" onfocus="alert(1)'
@@ -80,7 +82,7 @@ class Client:
 
 
 @pytest.fixture
-def env(tmp_path):
+def env(tmp_path, kiko_logs):
     db = Database(tmp_path / "kiko.db")
     db.set_setting(security.HASH_KEY, security.hash_password(PASSWORD, iterations=1000))
     ui = WebUI(db, password_file=tmp_path / "pw")
@@ -107,8 +109,7 @@ def seed_hostile(db):
     db.set_setting(QUOTE, HOSTILE)
     tomlwrite.set_value(config.toml_path(), "logs", "file", QUOTE)  # shown on the settings page
     db.add_billing(HOSTILE, 1, 2, 0.5, error=HOSTILE, upstream_model=QUOTE)
-    with sqlite3.connect(db.path) as con:  # a stored response; no public writer exists
-        con.execute("INSERT INTO responses(id, input_json, output_json) VALUES(?,?,?)", (QUOTE, HOSTILE, HOSTILE))
+    db.add_response(QUOTE, HOSTILE, HOSTILE)  # a stored exchange: logged as kiko.bodies into logs/logs.db
 
 
 PAGES = ["/", "/models", "/providers", "/providers/new", "/classes", "/aliases", "/billing", "/logs", "/responses", "/settings", "/password",

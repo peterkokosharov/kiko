@@ -170,22 +170,16 @@ def _rows(db):
                 [r[0] for r in con.execute("SELECT id FROM responses")])
 
 
-def test_prune_logs_deletes_only_old_rows(tmp_path):
-    db = Database(tmp_path / "t.db")
-    _seed_old_and_new(db)
-    assert db.prune_logs(30) == 2
-    assert _rows(db) == (["new"], ["n"])
-    assert db.prune_logs(30) == 0
+def test_the_database_has_no_retention_any_more(tmp_path):
+    assert not hasattr(Database, "prune_logs")                 # billing is business data: no retention touches it
 
 
-def test_pruner_runs_at_start_and_follows_the_setting(tmp_path):
-    db = Database(tmp_path / "t.db")
-    _seed_old_and_new(db)
-    days = [0]
-    p = logs.Pruner(db.prune_logs, lambda: days[0])
-    assert p.run_once() == 0 and len(_rows(db)[0]) == 2  # 0 = keep everything
+def test_pruner_runs_at_start_and_follows_the_setting():
+    days, calls = [0], []
+    p = logs.Pruner(lambda d: calls.append(d) or 2, lambda: days[0])
+    assert p.run_once() == 0 and calls == []  # 0 = off
     days[0] = 30
-    assert p.run_once() == 2 and _rows(db) == (["new"], ["n"])
+    assert p.run_once() == 2 and calls == [30]
     boom = logs.Pruner(lambda d: 1 / 0, lambda: 5)
     assert boom.run_once() == 0  # an error is logged, never raised
 
@@ -198,12 +192,13 @@ def test_pruner_thread_runs_once_at_start_then_waits(tmp_path):
     assert calls == [7]
 
 
-def test_serve_prunes_at_start_with_retention_days_from_the_file(cfg, served, tmp_path):
+def test_serve_never_deletes_billing_whatever_retention_days_says(cfg, served, tmp_path):
     db_path = tmp_path / "p.db"
     _seed_old_and_new(Database(db_path))
-    toml(cfg, "[logs]\nretention_days = 30\n")
+    toml(cfg, "[logs]\nretention_days = 30\n")                 # the old setting is ignored: no loop deletes anything
     assert cli.main(["serve", "--db", str(db_path)]) == 0
-    assert _rows(Database(db_path)) == (["new"], ["n"])
+    models, ids = _rows(Database(db_path))
+    assert models == ["old", "new"] and sorted(ids) == ["n", "o"]
 
 
 # ---- config --json ----

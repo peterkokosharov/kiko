@@ -1,31 +1,34 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Peter Kokosharov <peter.kokosharov@gmail.com>
-# AI models: claude-opus-5-5
-"""Cleanup of the stored text log (table ``responses``): the manual ``purge-logs`` command and the automatic
-retention loop of the gateway (``[logs] log_retention_days``). The ``billing`` table is never touched here."""
+# Author: Peter Kokosharov <peter.kokosharov@gmail.com>
+# AI models: claude-opus-5-5, claude-sonnet-5-5
+"""``kiko purge-logs``: clean up now.
+
+* The old text log (table ``responses`` of kiko.db): rows older than ``--days`` are deleted and the file is shrunk. After
+  ``kiko migrate-logs`` the table is empty and this step does nothing; it also compacts kiko.db once.
+* The logs of ``logs.ini`` (``logs/logs.db``, ``logs/kiko-*.log``): their retention and size cap are applied right now
+  (``logstore enforce`` on every bounded backend). A running kiko does the same by itself, hourly.
+
+The ``billing`` table is never touched here. There is no retention loop any more: age and size limits live in
+``logs.ini`` and are enforced by the log backends themselves.
+"""
 from __future__ import annotations
 
 import argparse
-import logging
 import sqlite3
 import sys
 import time
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from kikolib import config as kconfig, logs as klogs
+from kikolib.logstore.model import BOUNDED
+from kikolib.logstore.runtime import make_backend
 
+from . import logsini
 from .db import default_path
 
-logger = logging.getLogger("kiko_lite.purge")
-
 BUSY_MS = 30_000  # a lock held by the running gateway is waited for up to 30 s
-RETENTION_INTERVAL = 6 * 3600.0  # the retention loop runs at start and then every 6 hours
-DEFAULT_RETENTION_DAYS = 2  # [logs] log_retention_days (kiko.toml; not in the kikolib settings table)
 BATCH = 200  # rows per DELETE transaction
 BATCH_PAUSE = 0.05  # seconds between two batches
-VACUUM_CHUNK = 2000  # pages freed per ``incremental_vacuum`` step (the write lock is released between steps)
 
 
 def _connect(db_path: str | Path) -> sqlite3.Connection:
@@ -41,7 +44,7 @@ def db_bytes(db_path: str | Path) -> int:
     return (p.stat().st_size if p.exists() else 0) + (wal.stat().st_size if wal.exists() else 0)
 
 
-def _delete_old(con: sqlite3.Connection, days: int) -> int:
+def delete_old(con: sqlite3.Connection, days: int) -> int:
     """Delete ``responses`` older than ``days`` days (created_at is ``YYYY-MM-DD HH:MM:SS`` UTC, the format of
     ``datetime('now')``, so the comparison is a plain text one); commits. No table = 0 rows."""
     if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='responses'").fetchone() is None:
@@ -71,7 +74,7 @@ def purge_logs(db_path: str | Path, days: int = 1, vacuum: bool = True) -> tuple
     before = db_bytes(db_path)
     con = _connect(db_path)
     try:
-        deleted = _delete_old(con, int(days))
+        deleted = delete_old(con, int(days))
         if vacuum:
             con.execute("PRAGMA auto_vacuum=INCREMENTAL")  # takes effect with the VACUUM below
             con.execute("VACUUM")
@@ -81,40 +84,21 @@ def purge_logs(db_path: str | Path, days: int = 1, vacuum: bool = True) -> tuple
     return deleted, before, db_bytes(db_path)
 
 
-def retention_pass(db_path: str | Path, days: int) -> int:
-    """One automatic run: delete old ``responses`` rows, then give the free pages back in small
-    ``incremental_vacuum`` steps (never a blocking full VACUUM). Returns the rows deleted."""
-    con = _connect(db_path)
-    try:
-        deleted = _delete_old(con, days)
-        if con.execute("PRAGMA auto_vacuum").fetchone()[0] == 2:
-            while con.execute("PRAGMA freelist_count").fetchone()[0] > 0:
-                con.execute(f"PRAGMA incremental_vacuum({VACUUM_CHUNK})").fetchall()
-                con.commit()
-        elif deleted:
-            logger.info("log retention: the db is not auto_vacuum=INCREMENTAL, run 'kiko purge-logs' once to shrink it")
-        _checkpoint(con, "PASSIVE")  # never blocks the proxy
-    finally:
-        con.close()
-    return deleted
-
-
-def configured_days(cfg: dict[str, Any] | None = None) -> int:
-    """``[logs] log_retention_days`` of kiko.toml: 0 = off, default 2; a bad value falls back to the default.
-    Read from the file at each run (``cfg`` None = the current kiko.toml)."""
-    cfg = kconfig.load_config() if cfg is None else cfg
-    raw = (cfg.get("logs") or {}).get("log_retention_days", DEFAULT_RETENTION_DAYS)
-    if isinstance(raw, bool) or not isinstance(raw, int) or not 0 <= raw <= kconfig.MAX_RETENTION_DAYS:
-        logger.warning("[logs] log_retention_days must be a whole number 0-%d: using %d",
-                       kconfig.MAX_RETENTION_DAYS, DEFAULT_RETENTION_DAYS)
-        return DEFAULT_RETENTION_DAYS
-    return raw
-
-
-def make_pruner(db_path: str | Path, days: Callable[[], int], interval: float = RETENTION_INTERVAL) -> klogs.Pruner:
-    """The retention loop (a daemon thread: runs at ``start()`` and every ``interval`` s while ``days()`` > 0;
-    errors are logged, ``stop()`` ends it)."""
-    return klogs.Pruner(lambda d: retention_pass(db_path, d), days, interval)
+def enforce_logs(home: str | Path | None = None) -> dict[str, int]:
+    """Apply retention and the size cap of every bounded backend of ``logs.ini`` now; returns what each removed.
+    A file log whose writer is running (the lock is held) is skipped: that process enforces it itself."""
+    removed: dict[str, int] = {}
+    for name, spec in logsini.config(home).backends.items():
+        if spec.type not in BOUNDED or spec.path is None:
+            continue
+        if not (spec.path.exists() if spec.type == "sqlite" else spec.path.parent.exists()):
+            continue
+        handler = make_backend(spec)
+        try:
+            removed[name] = handler.enforce()  # type: ignore[attr-defined]
+        finally:
+            handler.close()
+    return removed
 
 
 def cmd_purge_logs(args: argparse.Namespace) -> int:
@@ -129,13 +113,15 @@ def cmd_purge_logs(args: argparse.Namespace) -> int:
         return 1
     mb = 1024 * 1024
     print(f"purge-logs [{path}]: {deleted} row(s) deleted, size {before / mb:.1f} MB -> {after / mb:.1f} MB")
+    for name, n in enforce_logs().items():
+        print(f"purge-logs [{name}]: retention and size cap applied, {n} removed")
     return 0
 
 
 def add_parser(add: Any) -> None:  # --db comes from the common options of the cli
     s = add("purge-logs", cmd_purge_logs,
-            "delete stored request/answer text (responses) older than N days and shrink the db; billing is kept. "
-            "Deleting is done in small batches and is safe while the proxy runs, but the final VACUUM locks the "
-            "db for a while (minutes on a multi-GB file): run the first big purge with the proxy stopped")
-    s.add_argument("--days", type=int, default=1, help="keep the last N days (default 1, at least 1)")
+            "apply the retention and size cap of logs.ini now, delete old rows of the legacy text log (table responses) "
+            "and shrink kiko.db; billing is kept. Deleting is done in small batches and is safe while the proxy runs, "
+            "but the final VACUUM locks the db for a while: run the first one after 'migrate-logs' with the proxy stopped")
+    s.add_argument("--days", type=int, default=1, help="legacy responses: keep the last N days (default 1, at least 1)")
     s.add_argument("--no-vacuum", action="store_true", help="only delete, do not VACUUM (the file does not shrink)")

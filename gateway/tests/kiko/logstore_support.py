@@ -81,3 +81,41 @@ def fill_db(db: Path, specs: list[dict], days: int = 3650) -> None:
                           created=spec.pop("ts"), **spec)
         backend.handle(rec)
     backend.close()
+
+
+# ---- kiko's own logging (kiko_lite.logsini) -------------------------------------------------------------------
+
+def bodies_db_path():
+    """logs/logs.db in the (per-test, isolated) kiko config folder."""
+    from kikolib import config
+    return config.config_dir() / "logs" / "logs.db"
+
+
+def body_rows(wait: float = 0.0) -> list[dict]:
+    """The stored exchanges of this test (``kiko.bodies`` records), oldest first, shaped like the old ``responses``
+    rows: id, input_json, output_json (+ model). ``wait`` seconds: poll until at least one row exists (a stream writes
+    its row when its generator ends)."""
+    import json
+    import time
+    end = time.monotonic() + wait
+    while True:
+        out = []
+        db = bodies_db_path()
+        if db.exists():
+            for r in rows(db, "SELECT l.rid, l.model, b.data FROM log l JOIN body b ON b.seq = l.seq "
+                              "WHERE l.logger = 'kiko.bodies' ORDER BY l.seq"):
+                data = json.loads(r[2])
+                out.append({"id": r[0], "model": r[1], "input_json": data["input"], "output_json": data["output"]})
+        if out or time.monotonic() >= end:
+            return out
+        time.sleep(0.05)
+
+
+@pytest.fixture
+def kiko_logs():
+    """kiko's logging as the app configures it (default logs.ini in the isolated config folder); undone after."""
+    from kikolib import config
+    from kiko_lite import logsini
+    store = logstore.configure("kiko", logsini.ensure(config.config_dir(), {}), env={}, exe_dir=None, poll_seconds=3600)
+    yield store
+    logstore.shutdown()

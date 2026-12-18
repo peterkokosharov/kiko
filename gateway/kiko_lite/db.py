@@ -41,6 +41,7 @@ writes are serialised by a lock, so one ``Database`` can be shared by all server
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -58,6 +59,8 @@ from urllib.parse import quote, urlsplit
 
 from kikolib import config as kconfig
 from kikolib import posix
+
+BODIES = logging.getLogger("kiko.bodies")  # the stored text of every exchange; logs.ini routes it (see add_response)
 
 from .backends import FIELDS as _BACKEND_FIELDS
 from .db_schema import (  # noqa: F401
@@ -1286,31 +1289,14 @@ class Database:
                 (model, int(tokens_in), int(tokens_out), float(cost_usd), ts or now_iso(), route, attempts,
                  latency_ms, upstream_model, error, request_id))
 
-    def add_response(self, request_id: str, input_json: str, output_json: str) -> None:
-        """Store the text of one exchange (the Text log). ``request_id`` is also ``billing.request_id``."""
-        with self._write() as con:
-            con.execute("INSERT OR REPLACE INTO responses(id, input_json, output_json) VALUES(?,?,?)",
-                        (request_id, input_json, output_json))
-
-    def prune_logs(self, days: int) -> int:
-        """Delete ``billing`` rows and stored ``responses`` older than ``days`` days; returns the rows deleted
-        (``[logs] retention_days``). Newer rows are never touched."""
-        now = datetime.now(timezone.utc)
-        cutoff = (now - timedelta(days=days)).isoformat()  # billing.ts is ISO 8601
-        cutoff_sql = (now - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")  # responses.created_at: datetime('now')
-        deleted = 0
-        for table, column, bound in (("billing", "ts", cutoff), ("responses", "created_at", cutoff_sql)):
-            while True:  # small batches, one commit each: the proxy writers are never locked out for long
-                with self._write() as con:
-                    if not self._has_table(con, table):
-                        break
-                    n = con.execute(f"DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table}"
-                                    f" WHERE {column} < ? LIMIT 200)", (bound,)).rowcount
-                deleted += n
-                if n == 0:
-                    break
-                time.sleep(0.05)
-        return deleted
+    def add_response(self, request_id: str, input_json: str, output_json: str, model: str | None = None) -> None:
+        """Log the text of one exchange (the Text log) as ``kiko.bodies``; ``logs.ini`` decides where it lands
+        (by default a bounded sqlite file, ``logs/logs.db``). ``request_id`` is also ``billing.request_id``. Nothing
+        is written to this database: the ``responses`` table stays (empty) only for the schema shared with kiko-full.
+        Billing rows are never deleted by any retention."""
+        BODIES.info("exchange %s", request_id, extra={
+            "rid": request_id, "model": model, "kind": "exchange",
+            "body": json.dumps({"input": input_json, "output": output_json}, ensure_ascii=False)})
 
     def month_spent(self) -> float:
         """SUM(cost_usd) of the current (UTC) calendar month, the same query as kiko-full's cap check."""

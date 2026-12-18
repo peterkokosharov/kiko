@@ -70,8 +70,9 @@ class BillingWriter:
             request_id=res.request_id if res.route == "messages" else None)
 
     def store_text(self, res: lite.RequestResult) -> None:
-        """The Text log: one ``responses`` row per /v1/messages exchange (``id`` = ``billing.request_id``), the
-        client's JSON body and the final message or error body. ``[logs] store_text`` = false stores nothing.
+        """The Text log: one ``kiko.bodies`` log record per /v1/messages exchange (``rid`` = ``billing.request_id``),
+        the client's JSON body and the final message or error body; logs.ini routes it (a bounded sqlite file by
+        default). ``[logs] store_text`` = false stores nothing.
         A failure is one warning, never an error for the client."""
         if res.route != "messages" or res.request is None or res.response is None:
             return
@@ -81,7 +82,8 @@ class BillingWriter:
             if not (kconfig.value("logs.store_text") if cfg is None else kconfig.value("logs.store_text", cfg)):
                 return
             self.db.add_response(res.request_id, json.dumps(res.request, ensure_ascii=False, default=str),
-                                 json.dumps(res.response, ensure_ascii=False, default=str))
+                                 json.dumps(res.response, ensure_ascii=False, default=str),
+                                 res.upstream_model or res.client_model)
         except Exception as e:
             logger.warning("could not store the request text: %s", type(e).__name__)
 

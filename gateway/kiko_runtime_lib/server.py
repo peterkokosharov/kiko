@@ -10,7 +10,7 @@
     Server(Config.from_args()).serve_forever()                      # an app: blocks, SIGINT/SIGTERM, sd_notify
 
 Both paths share ``_build`` (config, backend, DB or models table, app, status page, management API, shutdown
-route) and ``_teardown`` (prober, pruner, billing writer flush, backend, the log handlers this Server added).
+route) and ``_teardown`` (prober, log maintenance, billing writer flush, backend, the log routing this Server set up).
 Nothing happens in the constructor.
 
 States: new -> starting -> running -> stopping -> stopped. Only ``start`` / ``serve_forever`` move "starting" to
@@ -33,6 +33,7 @@ from typing import Any, Callable
 from kikolib import config as kconfig
 from kikolib import keystore
 from kikolib import logs as klogs
+from kikolib import logstore
 from kikolib import server as kserver
 from kikolib.server import JsonResponse, Request
 
@@ -52,77 +53,39 @@ class ServerStopped(RuntimeError):
     """``start()`` was interrupted by ``stop()`` / the shutdown endpoint; nothing is left running."""
 
 
-# ---- root-logger handlers, shared between the Servers of one process ---------------------------------------
-# setup_logging=True is for apps: kiko_lite logs through its module loggers, which only the root logger sees, so
-# the handlers go there. Each one is counted: the last Server that uses it removes and closes it (no duplicated
-# lines, no open log file in a home after stop). Handlers the host made itself are never touched.
+# ---- the log routing, shared between the Servers of one process ---------------------------------------------
+# setup_logging=True is for apps: ``logstore.configure("kiko")`` binds the stdlib loggers (kiko_lite logs through its
+# module loggers, which only the root logger sees) to the backends of the home's ``logs.ini``. It is process-wide, so
+# it is counted: the last Server that uses it shuts it down again (no handler or open log file left after stop).
+# Handlers the host made itself are never touched.
 
 _LOG_LOCK = threading.Lock()
-_SHARED: dict[str, list[Any]] = {}  # key -> [handler, users, root level to restore or None]
+_LOG_USERS = 0
+LOGSTORE_KEY = "logstore"
 
 
-def _norm(path: str | os.PathLike[str]) -> str:
-    return os.path.normcase(os.path.realpath(path))
-
-
-def _same_file(a: str | os.PathLike[str], b: str | os.PathLike[str]) -> bool:
-    """Same file, also with another spelling (case on Windows, 8.3 names, symlinks)."""
-    return _norm(a) == _norm(b)
-
-
-def _acquire_console(level: int) -> str | None:
-    root = logging.getLogger()
+def _acquire_logstore(home: Path, level: int) -> str:
+    """Configure the logging of this process (first user) or join it; returns the key for ``_release``."""
+    global _LOG_USERS
+    from kiko_lite import logsini
     with _LOG_LOCK:
-        if "console" in _SHARED:
-            _SHARED["console"][1] += 1
-            return "console"
-        if root.handlers:
-            return None  # the host set logging up (as logging.basicConfig would leave it)
-        h = logging.StreamHandler()
-        h.setFormatter(logging.Formatter(klogs.FORMAT))
-        old = root.level
-        root.addHandler(h)
-        root.setLevel(level)
-        _SHARED["console"] = [h, 1, old]
-        return "console"
-
-
-def _acquire_file(path: Path) -> str | None:
-    root = logging.getLogger()
-    key = "file:" + _norm(path)
-    with _LOG_LOCK:
-        if key in _SHARED:
-            _SHARED[key][1] += 1
-            return key
-        for h in root.handlers:
-            if isinstance(h, logging.FileHandler) and _same_file(h.baseFilename, path):
-                return None  # the host's own handler for this file
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            h = logging.FileHandler(path, encoding="utf-8")
-        except OSError as e:
-            logger.warning("cannot open the log file %s: %s", path, type(e).__name__)
-            return None
-        h.setFormatter(logging.Formatter(klogs.FORMAT))
-        root.addHandler(h)
-        _SHARED[key] = [h, 1, None]
-        return key
+        if _LOG_USERS == 0:
+            env = dict(os.environ)
+            if level != logging.INFO:           # an explicit --log-level / KIKO_LOG_LEVEL beats the root level of logs.ini
+                env["KIKO_LOG_LEVEL"] = logging.getLevelName(level)
+            logstore.configure(logsini.APP, logsini.ensure(home, env), env=env, exe_dir=None)
+        _LOG_USERS += 1
+    return LOGSTORE_KEY
 
 
 def _release(key: str) -> None:
-    root = logging.getLogger()
+    global _LOG_USERS
+    if key != LOGSTORE_KEY:
+        return
     with _LOG_LOCK:
-        entry = _SHARED.get(key)
-        if entry is None:
-            return
-        entry[1] -= 1
-        if entry[1] > 0:
-            return
-        del _SHARED[key]
-        root.removeHandler(entry[0])
-        entry[0].close()
-        if entry[2] is not None:
-            root.setLevel(entry[2])
+        _LOG_USERS = max(0, _LOG_USERS - 1)
+        if _LOG_USERS == 0:
+            logstore.shutdown()
 
 
 class Server:
@@ -144,8 +107,7 @@ class Server:
         self._db: Any = None
         self._page: Any = None  # status page (db mode): its port is set after the bind
         self._api: Any = None  # management API (db mode): idem
-        self._pruner: klogs.Pruner | None = None
-        self._resp_pruner: klogs.Pruner | None = None
+        self._pruner: klogs.Pruner | None = None  # logstore.maintain: reload check + enforce of every log backend
         self._started_at: float | None = None
         self._torn_down = False
         self._log_keys: list[str] = []
@@ -214,13 +176,10 @@ class Server:
         return None if r is None or r.config_env is None else kconfig.load_config(r.config_env)
 
     def _setup_logging(self, r: Resolved) -> None:
-        """stderr (unless the host has root handlers) plus the ``[logs] file`` of the home (legacy: of the process
-        config dir); removed again in ``_teardown``."""
-        if not self.config.setup_logging:
-            return
-        for key in (_acquire_console(r.log_level), _acquire_file(r.log_file) if r.log_file is not None else None):
-            if key is not None:
-                self._log_keys.append(key)
+        """Bind the loggers to the backends of the home's ``logs.ini`` (written with kiko's defaults when missing);
+        undone again in ``_teardown``."""
+        if self.config.setup_logging:
+            self._log_keys.append(_acquire_logstore(r.home, r.log_level))
 
     def _build(self) -> None:
         from kiko_lite import management, ui  # here, not at import: kiko_lite.cli imports this package
@@ -283,16 +242,9 @@ class Server:
             return
         self.app.results.start()  # background writer of the billing and text rows (flushed in _teardown)
         self.app.health.start()  # background prober (setting health_check_interval; 0 = off)
-        if self.config.legacy:
-            days = lambda: kconfig.value("logs.retention_days")  # noqa: E731
-        else:
-            days = lambda: kconfig.value("logs.retention_days", self._toml())  # noqa: E731
-        self._pruner = klogs.Pruner(self._db.prune_logs, days)  # [logs] retention_days
-        self._pruner.start()  # at start, then once a day
-        from kiko_lite import purge  # here, not at import: kiko_lite.cli imports this package
-        self._resp_pruner = purge.make_pruner(self._db.path, lambda: purge.configured_days(  # [logs] log_retention_days
-            None if self.config.legacy else self._toml()))
-        self._resp_pruner.start()  # at start, then every 6 hours
+        if self.config.setup_logging:  # one hourly maintenance run for the log backends (retention, size cap)
+            self._pruner = logstore.pruner()  # billing is business data: nothing here ever deletes it
+            self._pruner.start()
         auto = self.config.backends_autostart
         if self.supervisor is not None and (auto if auto is not None else self._forever):
             self.supervisor.start_background()  # managed backends: autostart, then a health check every 30 s
@@ -312,9 +264,8 @@ class Server:
             self._torn_down = True
             self._state = "stopping"
         try:
-            for pruner in (self._pruner, self._resp_pruner):
-                if pruner is not None:
-                    pruner.stop()
+            if self._pruner is not None:
+                self._pruner.stop()
             if self.mode == "db" and self.app is not None:
                 self.app.health.stop()
                 self.app.results.stop(5.0)  # write what is still queued (at most 5 s)

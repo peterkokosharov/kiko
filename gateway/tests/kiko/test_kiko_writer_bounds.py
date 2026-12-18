@@ -19,10 +19,20 @@ from kiko_lite import resolver as res_mod
 from kiko_lite.resolver import AsyncWriter, BillingWriter, Catalog
 from kikolib import server
 
+from .logstore_support import body_rows, clean_logging, kiko_logs  # noqa: F401  (fixtures)
+
 DEEP = ("[" * 100000 + "]" * 100000).encode()  # RecursionError in json.loads
 
 
+@pytest.fixture(autouse=True)
+def _bodies_log(kiko_logs):
+    """The text of an exchange is logged as ``kiko.bodies`` (logs/logs.db), billing stays in kiko.db."""
+    yield kiko_logs
+
+
 def request_ids(db, table, col):
+    if table == "responses":
+        return [r["id"] for r in body_rows()]
     con = sqlite3.connect(db.path)
     try:
         return [r[0] for r in con.execute(f"SELECT {col} FROM {table}")]
