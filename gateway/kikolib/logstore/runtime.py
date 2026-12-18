@@ -71,6 +71,7 @@ class LogStore:
         self.handlers: dict[str, tuple[BackendSpec, logging.Handler]] = {}
         self.signature: tuple[str, int, int] | None = None
         self._routed: set[str] = set()
+        self._saved: dict[str, tuple[int, bool]] = {}     # level and propagate each logger had before we touched it
         self._polling = False
         self._closed = False
         self._last_poll = time.monotonic()
@@ -226,14 +227,17 @@ class LogStore:
 
     def _rewire(self, cfg: LogConfig, new: dict[str, tuple[BackendSpec, logging.Handler]]) -> None:
         for name in self._routed - set(cfg.routes):
-            self._bind(RouteSpec(name, None, (), True), {})
+            self._bind(RouteSpec(name, None, (), True), {}, release=True)
         for route in cfg.routes.values():
             self._bind(route, new)
         self._routed = set(cfg.routes)
 
-    @staticmethod
-    def _bind(route: RouteSpec, handlers: dict[str, tuple[BackendSpec, logging.Handler]]) -> None:
+    def _bind(self, route: RouteSpec, handlers: dict[str, tuple[BackendSpec, logging.Handler]],
+              release: bool = False) -> None:
+        """Make the logger of ``route`` write to ``handlers``; ``release`` = give it back as it was before the store
+        touched it (level, propagate; our handlers removed)."""
         logger = logging.getLogger(None if route.name == ROOT else route.name)
+        self._saved.setdefault(route.name, (logger.level, logger.propagate))
         wanted = [handlers[name][1] for name in route.to if name in handlers]
         for handler in wanted:
             if handler not in logger.handlers:
@@ -241,6 +245,11 @@ class LogStore:
         for handler in list(logger.handlers):
             if getattr(handler, "logstore_owned", False) and handler not in wanted:
                 logger.removeHandler(handler)
+        if release:
+            level, propagate = self._saved.pop(route.name)
+            logger.setLevel(level)
+            logger.propagate = propagate
+            return
         logger.setLevel(route.level if route.level is not None else logging.NOTSET)
         logger.propagate = route.propagate
 
@@ -273,7 +282,7 @@ class LogStore:
         with self._lock:
             self._closed = True
             for name in list(self._routed):
-                self._bind(RouteSpec(name, None, (), True), {})
+                self._bind(RouteSpec(name, None, (), True), {}, release=True)
             self._routed = set()
             for _, handler in self.handlers.values():
                 handler.close()
