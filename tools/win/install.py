@@ -36,8 +36,8 @@ REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import portable  # noqa: E402
 from kiko_target import (CHAIN_CONFIG, KIKOLIB_SPEC, VENV_DIR, chain_config,  # noqa: E402,F401
-                         install_kikolib_venv, pip_install, prepare_kikolib, previous_auth, venv_python,
-                         version_in_range)
+                         install_kikolib_venv, pip_install, prepare_kikolib, previous_auth, prove_bundle,
+                         venv_python, version_in_range)
 
 
 def git(*args: str) -> bytes:
@@ -476,6 +476,7 @@ def main(argv=None) -> int:
             prep["files"] = gather_kiko(Path(a.rex_src) if a.rex_src else None)
             prep["kikolib"] = prepare_kikolib(Path(a.kikolib_wheel).resolve() if a.kikolib_wheel else None,
                                               Path(work))
+            prove_bundle(Path(work), prep["files"]["files"])  # the bundle must import on that kikolib: else nothing changes
         return install_target(a, dest, prep)
 
 

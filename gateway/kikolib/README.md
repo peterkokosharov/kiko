@@ -1,7 +1,7 @@
 # kikolib
 
 Small, standard-library-only library for kiko-lite (a stdlib proxy so Claude Code can talk to
-NVIDIA / Groq / Gemini / Qwen / OpenAI). Version 0.3.2. Python >= 3.11 (import fails earlier).
+NVIDIA / Groq / Gemini / Qwen / OpenAI). Version 0.4.0. Python >= 3.11 (import fails earlier).
 Primary target Linux (Debian 12, Q4OS, Mint); Windows also works (launcher `kiko-lite.cmd`).
 
 The wider role of kikolib as a shared base for kiko and other apps is described in
@@ -28,7 +28,7 @@ kikolib has one home: this repository (`gateway/kikolib`). Never fork or edit it
 packaging files `pyproject.toml`, `README-PYPI.md` and `LICENSE` live in this folder. Publishing steps:
 [`docs/PUBLISHING-KIKOLIB.md`](../../docs/PUBLISHING-KIKOLIB.md). Copying the folder still works:
 
-1. Copy the whole `kikolib/` folder, unmodified, from the release tag `kikolib-v0.3.2` (version = `kikolib.__version__`).
+1. Copy the whole `kikolib/` folder, unmodified, from the release tag `kikolib-v0.4.0` (version = `kikolib.__version__`).
 2. Keep its `SHA256SUMS` in the copy (sha256 of every file, LF endings, sorted; `.gitattributes` forces `eol=lf`).
    Add `<dir>/kikolib/** text eol=lf` to the consumer's own `.gitattributes`, otherwise Windows `autocrlf`
    checkouts change the bytes and the hash check fails.
@@ -60,7 +60,7 @@ backend (priority 5) beats `stdlib` (priority 10). To pin the stdlib backend eit
 | `tomlwrite.py` | TOML writer: update / insert / remove a key, keeps comments, atomic, refuses what it cannot represent | done |
 | `yaml_utils.py` | safe YAML-subset reader / writer (`load`, `dump`, `YAMLError` with line numbers); size and depth limits | done (0.3.2) |
 | `logs.py` | `[logs] file` handler and the `[logs] retention_days` pruner | done |
-| `logstore/` | logging facade on stdlib `logging`: `logs.ini` routing, bounded `sqlite` / `file` / `stderr` / `stdout` / `null` / `memory` backends, reload (phase 1, unreleased) | done |
+| `logstore/` | logging facade on stdlib `logging`: `logs.ini` routing, bounded `sqlite` / `file` / `stderr` / `stdout` / `null` / `memory` backends, reload (phase 1, 0.4.0) | done |
 | `dotenv.py` | `.env` reader | done |
 | `tokens.py` | fallback token estimate (not a tokenizer) | done |
 | `http.py` | HTTP client on `http.client` + `ssl`: keep-alive pool, streamed SSE lines, proxy CONNECT, OS trust store | done |

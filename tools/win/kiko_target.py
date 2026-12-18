@@ -20,8 +20,8 @@ RECORD = "install-record.json"
 _CHAIN = "kiko_chain.py"
 CHAIN_CONFIG = "kiko-chain.json"  # {"auth": true|false}, read by kiko_chain.py
 VENV_DIR = "venv"  # private venv of the kiko and tray-py targets
-KIKOLIB_SPEC = "kikolib>=0.3.1,<0.4"
-KIKOLIB_RANGE = ((0, 3, 1), (0, 4, 0))  # the same range as KIKOLIB_SPEC: lowest allowed, first not allowed
+KIKOLIB_SPEC = "kikolib>=0.4,<0.5"  # 0.4.0 is the first kikolib with ``logstore``, which kiko now logs through
+KIKOLIB_RANGE = ((0, 4, 0), (0, 5, 0))  # the same range as KIKOLIB_SPEC: lowest allowed, first not allowed
 
 
 def venv_python(venv: Path) -> Path:
@@ -103,6 +103,28 @@ def install_wheel(vpy: Path, whl: Path, version: str) -> None:
     if r.returncode or r.stdout.split() != [version, version]:
         raise SystemExit(f"{whl.name}: the venv reports kikolib {r.stdout.strip() or 'not installed'} (distribution "
                          f"metadata, __version__); expected {version}\n{r.stderr.strip()[-800:]}")
+
+
+_BUNDLE_PROBE = ("import sys\n"
+                 "sys.path.insert(0, sys.argv[1])\n"
+                 "import kikolib.logstore, kiko_runtime_lib.server\n")
+
+
+def prove_bundle(work: Path, files: dict) -> None:
+    """Before the old install is touched: import the kiko-lite bundle (``files``: the gathered ``kiko-lite/...`` entries)
+    in the staging venv, against the kikolib that was just proven there. A bundle that needs a newer kikolib than the
+    one it will get (for example ``logstore`` missing) is refused with nothing changed."""
+    bundle = work / "bundle"
+    for name, data in files.items():
+        if name.startswith("kiko-lite/"):
+            target = bundle / name[len("kiko-lite/"):]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+    r = subprocess.run([str(venv_python(work / "venv")), "-I", "-c", _BUNDLE_PROBE, str(bundle)],
+                       capture_output=True, text=True, cwd=str(work))
+    if r.returncode:
+        raise SystemExit("the kiko-lite bundle does not run on the kikolib that would be installed (needs "
+                         f"{KIKOLIB_SPEC} with logstore); nothing was changed:\n" + (r.stdout + r.stderr)[-1500:])
 
 
 def prepare_kikolib(wheel: Path | None, work: Path) -> dict:

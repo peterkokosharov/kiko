@@ -1,6 +1,6 @@
 # kikolib changes
 
-## Unreleased - logstore package (phase 1)
+## 0.4.0 - logstore
 
 New package `kikolib.logstore`: `configure(app)` binds stdlib `logging` loggers to backends chosen only by a
 `logs.ini` (lookup: path argument, `<APP>_LOGS_INI`, next to the program, the app's config folder, built-in

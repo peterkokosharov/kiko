@@ -49,7 +49,7 @@ def test_headers_and_no_vendor_name():
 def test_package_metadata_and_all_modules_import():
     import importlib
 
-    assert kikolib.__version__ == "0.3.2"
+    assert kikolib.__version__ == "0.4.0"
     for name in kikolib.__all__:
         importlib.import_module(f"kikolib.{name}")
 

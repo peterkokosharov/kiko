@@ -141,20 +141,24 @@ class InstallKikolib(unittest.TestCase):
 REPO = WIN.parents[1]
 
 
-def build_wheel(out: Path, version: str | None = None, module_version: str | None = None) -> Path:
+def build_wheel(out: Path, version: str | None = None, module_version: str | None = None,
+                omit: tuple = ()) -> Path:
     """A small kikolib wheel from gateway/kikolib (stdlib zipfile, no build tools, no network). ``version`` sets the
     file name and the distribution metadata, ``module_version`` kikolib.__version__ (default: both = version, or
-    the real version)."""
+    the real version). ``omit``: names of subpackages left out (an old kikolib without ``logstore``)."""
     src = REPO / "gateway" / "kikolib"
     real = re.search(r'__version__\s*=\s*"([^"]+)"', (src / "__init__.py").read_text(encoding="utf-8")).group(1)
     ver = version or real
     mver = module_version or ver
     files = {}
-    for p in sorted(src.glob("*.py")):
+    for p in sorted(src.rglob("*.py")):
+        rel = p.relative_to(src)
+        if "__pycache__" in rel.parts or rel.parts[0] in omit:
+            continue
         data = p.read_bytes()
-        if p.name == "__init__.py":
+        if rel.as_posix() == "__init__.py":
             data = data.replace(f'"{real}"'.encode(), f'"{mver}"'.encode())
-        files[f"kikolib/{p.name}"] = data
+        files[f"kikolib/{rel.as_posix()}"] = data
     info = f"kikolib-{ver}.dist-info"
     files[f"{info}/METADATA"] = f"Metadata-Version: 2.1\nName: kikolib\nVersion: {ver}\n".encode()
     files[f"{info}/WHEEL"] = b"Wheel-Version: 1.0\nGenerator: kiko-test\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
@@ -293,6 +297,20 @@ class InstallKiko(unittest.TestCase):
         self.assertIn("kikolib 0.3.0 is outside", r.stdout + r.stderr)
         self.assertFalse(self.dest.exists())
 
+    def test_a_kikolib_without_logstore_is_refused_before_anything_changes(self):
+        """The bundle is imported in the staging venv against the proven kikolib: an old kikolib that has no logstore
+        (but a version in range) cannot be paired with this kiko, and the old install stays as it was."""
+        self.install()
+        before = (self.dest / "install-record.json").read_bytes()
+        old = build_wheel(self.tmp / "nolog", omit=("logstore",))
+        r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(self.rex),
+                        "--kikolib-wheel", str(old))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("does not run on the kikolib", r.stdout + r.stderr)
+        self.assertIn("nothing was changed", r.stdout + r.stderr)
+        self.assertEqual((self.dest / "install-record.json").read_bytes(), before)
+        self.assertEqual(portable.verify(self.dest), [])
+
     def test_missing_wheel_fails_clean(self):
         r = self.run_py(WIN / "install.py", "kiko", "--dest", str(self.dest), "--rex-src", str(self.rex),
                         "--kikolib-wheel", str(self.tmp / "nope.whl"))
@@ -402,8 +420,8 @@ class InstallKiko(unittest.TestCase):
 
     def test_foreign_or_mismatched_wheel_refused_before_anything(self):
         work = self.tmp / "work"
-        cases = ((build_wheel(self.tmp / "a", "0.3.2", "0.3.9"), "expected 0.3.2"),  # __version__ differs
-                 (self.tmp / "b" / "notkikolib-0.3.2-py3-none-any.whl", "not a kikolib wheel name"))
+        cases = ((build_wheel(self.tmp / "a", "0.4.0", "0.4.9"), "expected 0.4.0"),  # __version__ differs
+                 (self.tmp / "b" / "notkikolib-0.4.0-py3-none-any.whl", "not a kikolib wheel name"))
         cases[1][0].parent.mkdir()
         shutil.copy(self.wheel, cases[1][0])
         for i, (whl, msg) in enumerate(cases):
@@ -413,17 +431,17 @@ class InstallKiko(unittest.TestCase):
 
     def test_foreign_distribution_with_kikolib_module_refused(self):
         """A wheel named like kikolib whose distribution metadata is another project's: refused."""
-        whl = build_wheel(self.tmp / "f", "0.3.2")
+        whl = build_wheel(self.tmp / "f", "0.4.0")
         foreign = self.tmp / "g" / whl.name
         foreign.parent.mkdir()
         with zipfile.ZipFile(whl) as zin, zipfile.ZipFile(foreign, "w") as zout:
             for item in zin.infolist():
                 data = zin.read(item)
-                name = item.filename.replace("kikolib-0.3.2.dist-info", "other-0.3.2.dist-info")
+                name = item.filename.replace("kikolib-0.4.0.dist-info", "other-0.4.0.dist-info")
                 if name.endswith("/METADATA"):
                     data = data.replace(b"Name: kikolib", b"Name: other")
                 if name.endswith("/RECORD"):
-                    data = data.replace(b"kikolib-0.3.2.dist-info", b"other-0.3.2.dist-info")
+                    data = data.replace(b"kikolib-0.4.0.dist-info", b"other-0.4.0.dist-info")
                 zout.writestr(name, data)
         with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
             kiko_target.prepare_kikolib(foreign, self.tmp / "w")
@@ -503,13 +521,13 @@ class KikoInstallParts(unittest.TestCase):
         self._td.cleanup()
 
     def test_version_range_matches_spec(self):
-        self.assertEqual(install.KIKOLIB_SPEC, "kikolib>=0.3.1,<0.4")
-        for v, ok in (("0.3.1", True), ("0.3.2", True), ("0.3.15", True), ("0.3.0", False), ("0.4.0", False),
-                      ("0.2.9", False), ("1.0.0", False), ("", False), ("x", False)):
+        self.assertEqual(install.KIKOLIB_SPEC, "kikolib>=0.4,<0.5")
+        for v, ok in (("0.4.0", True), ("0.4.1", True), ("0.4.15", True), ("0.3.2", False), ("0.3.9", False),
+                      ("0.5.0", False), ("0.2.9", False), ("1.0.0", False), ("", False), ("x", False)):
             self.assertEqual(install.version_in_range(v), ok, v)
 
     def test_sources_order(self):
-        whl = self.tmp / "kikolib-0.3.1-py3-none-any.whl"
+        whl = self.tmp / "kikolib-0.4.0-py3-none-any.whl"
         with mock.patch.object(kiko_target, "HERE", self.tmp):
             self.assertEqual([s[0] for s in kiko_target.kikolib_sources()], ["PyPI"])
             whl.write_bytes(b"")
@@ -518,10 +536,10 @@ class KikoInstallParts(unittest.TestCase):
             self.assertIn(install.KIKOLIB_SPEC, kiko_target.kikolib_sources()[1][1])
 
     def test_wheel_name_checked(self):
-        for name, ver in (("kikolib-0.3.1-py3-none-any.whl", "0.3.1"), ("kikolib-0.3.12-py3-none-any.whl", "0.3.12")):
+        for name, ver in (("kikolib-0.4.0-py3-none-any.whl", "0.4.0"), ("kikolib-0.4.12-py3-none-any.whl", "0.4.12")):
             self.assertEqual(kiko_target.wheel_version(Path(name)), ver)
-        for name in ("kikolib-0.4.0-py3-none-any.whl", "kikolib-0.3.0-py3-none-any.whl", "other-0.3.1-py3-none-any.whl",
-                     "kikolib-0.3.1.tar.gz", "kikolib-0.3.1rc1-py3-none-any.whl", "xkikolib-0.3.1-py3-none-any.whl"):
+        for name in ("kikolib-0.5.0-py3-none-any.whl", "kikolib-0.3.2-py3-none-any.whl", "other-0.4.0-py3-none-any.whl",
+                     "kikolib-0.4.0.tar.gz", "kikolib-0.4.0rc1-py3-none-any.whl", "xkikolib-0.4.0-py3-none-any.whl"):
             with self.assertRaises(SystemExit, msg=name):
                 kiko_target.wheel_version(Path(name))
 
