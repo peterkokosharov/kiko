@@ -113,7 +113,7 @@ def cmd_purge_logs(args: argparse.Namespace) -> int:
         return 1
     mb = 1024 * 1024
     print(f"purge-logs [{path}]: {deleted} row(s) deleted, size {before / mb:.1f} MB -> {after / mb:.1f} MB")
-    for name, n in enforce_logs(logsini.home_for(path) if args.db else None).items():
+    for name, n in enforce_logs(logsini.home_for(path, bool(args.db))).items():
         print(f"purge-logs [{name}]: retention and size cap applied, {n} removed")
     return 0
 

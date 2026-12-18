@@ -147,7 +147,7 @@ def cmd_migrate_logs(args: argparse.Namespace) -> int:
     if not Path(db).exists():
         print(f"kiko: no database at {db}", file=sys.stderr)
         return 1
-    home = logsini.home_for(db) if args.db else None      # a named database in a chosen folder: its folder is the home
+    home = logsini.home_for(db, bool(args.db))            # a named database in a chosen folder: its folder is the home
     logsini.ensure(home if home is not None else kconfig.config_dir())
     cfg = logsini.config(home)
     target = logsini.bodies_db(home)

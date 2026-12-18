@@ -78,12 +78,15 @@ def ensure(home: str | os.PathLike[str] | None = None, env: dict[str, str] | Non
     return path
 
 
-def home_for(db_path: str | os.PathLike[str], env: dict[str, str] | None = None) -> Path | None:
-    """The home for a database that was named explicitly (``--db``): its folder, unless ``KIKO_CONFIG_DIR`` is set (then
-    None: the config folder is the home). So a command run on an install kept in its own folder finds that install's
-    ``logs.ini`` and writes its ``logs/`` there, not into ``~/.kiko``."""
+def home_for(db_path: str | os.PathLike[str], flag_given: bool = False, env: dict[str, str] | None = None) -> Path | None:
+    """The home for a database whose path is explicit (the ``--db`` flag, ``flag_given``, or ``KIKO_DB_PATH``): its
+    folder, unless ``KIKO_CONFIG_DIR`` is set (then None: the config folder is the home). With a default database path
+    it is None too. So a command run on an install kept in its own folder finds that install's ``logs.ini`` and
+    writes its ``logs/`` there, not into ``~/.kiko``."""
     env = os.environ if env is None else env
-    return None if env.get("KIKO_CONFIG_DIR") else Path(db_path).resolve().parent
+    if env.get("KIKO_CONFIG_DIR") or not (flag_given or env.get("KIKO_DB_PATH")):
+        return None
+    return Path(db_path).resolve().parent
 
 
 def config_file(home: str | os.PathLike[str] | None = None) -> Path | None:

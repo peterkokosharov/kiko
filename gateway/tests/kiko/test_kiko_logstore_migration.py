@@ -247,6 +247,24 @@ def test_a_named_db_in_its_own_folder_keeps_its_logs_there_not_in_the_users_home
     assert not (home / ".kiko").exists() and "[bodies]" in capsys.readouterr().out
 
 
+def test_kiko_db_path_in_the_environment_counts_as_explicit_too(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    home.mkdir()
+    for var in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(var, str(home))
+    monkeypatch.delenv("KIKO_CONFIG_DIR", raising=False)
+    data = tmp_path / "inst" / "data"
+    data.mkdir(parents=True)
+    db, path = seed(data, old=0, new=3)
+    monkeypatch.setenv("KIKO_DB_PATH", str(path))                                   # no --db flag, as the chain runs it
+    assert cli.main(["migrate-logs"]) == 0
+    assert str(data / "logs" / "logs.db") in capsys.readouterr().out
+    assert rows(data / "logs" / "logs.db", "SELECT COUNT(*) FROM log") == [(3,)] and not list(home.rglob("*"))
+    assert logsini.home_for(path, False, {}) is None                                # default path: the config folder
+    assert logsini.home_for(path, True, {"KIKO_CONFIG_DIR": "x"}) is None           # a set config folder always wins
+    assert logsini.home_for(path, True, {}) == path.resolve().parent
+
+
 def test_with_a_config_dir_set_that_folder_stays_the_home(tmp_path, monkeypatch, capsys):
     other = tmp_path / "elsewhere"
     other.mkdir()
