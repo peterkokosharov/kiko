@@ -69,7 +69,8 @@ def test_default_ini_routes_bodies_to_a_bounded_sqlite_file_and_everything_else_
     assert cfg.backends["bodies"].opt("body") == "full"
     assert (logstore.limits_from(cfg.backends["app"].options).retention_days, cfg.backends["app"].type) == (14, "file")
     assert [n for n, _ in logstore.where(cfg, "kiko.bodies", "INFO")] == ["bodies"]            # and nowhere else
-    assert [n for n, _ in logstore.where(cfg, "kiko_lite.resolver", "INFO")] == ["app", "console"]
+    assert [n for n, _ in logstore.where(cfg, "kiko_lite.resolver", "INFO")] == ["app"]       # the console: warnings only
+    assert [n for n, _ in logstore.where(cfg, "kiko_lite.resolver", "WARNING")] == ["app", "console"]
     assert logstore.where(cfg, "kiko_lite.resolver", "DEBUG") == []
     assert cfg.warnings == []
 
@@ -183,6 +184,81 @@ def test_without_a_responses_table_there_is_nothing_to_do(tmp_path):
     con.commit()
     con.close()
     assert logmigrate.migrate(path, tmp_path / "logs.db", 35).moved == 0
+
+
+def test_a_null_id_gets_a_stable_name_so_a_crash_cannot_duplicate_it(tmp_path):
+    from kikolib.logstore import Limits, RecordOptions, SqliteBackend
+    db, path = seed(tmp_path, old=0, new=2)
+    con = sqlite3.connect(path)
+    con.execute("INSERT INTO responses (id, input_json, output_json) VALUES (NULL, '{}', '{}')")
+    con.commit()
+    (rowid,) = con.execute("SELECT rowid FROM responses WHERE id IS NULL").fetchone()
+    row = con.execute("SELECT rowid, id, input_json, output_json, created_at FROM responses WHERE id IS NULL").fetchall()
+    con.close()
+    backend = SqliteBackend("t", tmp_path / "logs.db", Limits(3650, 10240, keep=True), RecordOptions(body="full"))
+    assert backend._ensure_open()
+    logmigrate._copy_batch(backend.conn, row, logmigrate.MigrationResult())      # copied, kiko.db not yet cleaned
+    backend.close()
+    res = logmigrate.migrate(path, tmp_path / "logs.db", 35)
+    assert (res.moved, res.already_there) == (2, 1) and responses_count(path) == 0
+    with LogReader(tmp_path / "logs.db") as reader:
+        assert reader.count() == 3 and reader.get(f"responses-{rowid}") is not None
+
+
+def test_a_batch_stops_at_the_byte_limit(tmp_path, monkeypatch):
+    db, path = seed(tmp_path, old=0, new=0)
+    con = sqlite3.connect(path)
+    con.executemany("INSERT INTO responses (id, input_json, output_json, created_at) VALUES (?,?,?,?)",
+                    [(f"b{i}", "i" * 800, "o" * 800, stamp(i)) for i in range(10)])
+    con.commit()
+    con.close()
+    sizes, real = [], logmigrate._copy_batch
+    monkeypatch.setattr(logmigrate, "BATCH_BYTES", 4000)                      # 1600 bytes a row: two rows fit, three do not
+    monkeypatch.setattr(logmigrate, "_copy_batch", lambda logs, rows, res: sizes.append(len(rows)) or real(logs, rows, res))
+    assert logmigrate.migrate(path, tmp_path / "logs.db", 35).moved == 10
+    assert sizes == [2] * 5
+    huge = [("h", "x" * 9000, "y", stamp(5))]                                 # one row over the limit still goes, alone
+    con = sqlite3.connect(path)
+    con.executemany("INSERT INTO responses (id, input_json, output_json, created_at) VALUES (?,?,?,?)", huge)
+    con.commit()
+    con.close()
+    sizes.clear()
+    assert logmigrate.migrate(path, tmp_path / "logs.db", 35).moved == 1 and sizes == [1]
+
+
+def test_a_named_db_in_its_own_folder_keeps_its_logs_there_not_in_the_users_home(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    home.mkdir()
+    for var in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(var, str(home))
+    monkeypatch.delenv("KIKO_CONFIG_DIR", raising=False)                          # the isolation fixture had set it
+    monkeypatch.delenv("KIKO_DB_PATH", raising=False)
+    data = tmp_path / "inst" / "data"
+    data.mkdir(parents=True)
+    db, path = seed(data, old=1, new=5)
+    assert cli.main(["migrate-logs", "--db", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert out.index("the text goes to") < out.index("moved")                    # said before anything is moved
+    assert str(data / "logs.ini") in out and str(data / "logs" / "logs.db") in out
+    assert (data / "logs.ini").exists() and rows(data / "logs" / "logs.db", "SELECT COUNT(*) FROM log") == [(5,)]
+    assert not (home / ".kiko").exists() and not list(home.rglob("*"))
+    assert not list((data / "logs").glob("kiko-*.log"))                           # enforce made no empty segment
+    assert cli.main(["purge-logs", "--db", str(path)]) == 0
+    assert not (home / ".kiko").exists() and "[bodies]" in capsys.readouterr().out
+
+
+def test_with_a_config_dir_set_that_folder_stays_the_home(tmp_path, monkeypatch, capsys):
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    db, path = seed(other, old=0, new=3)
+    assert cli.main(["migrate-logs", "--db", str(path)]) == 0
+    capsys.readouterr()
+    assert (config.config_dir() / "logs.ini").exists() and not (other / "logs.ini").exists()
+
+
+def test_the_retention_setting_says_it_is_deprecated_and_no_billing_is_deleted():
+    setting = next(s for s in config.SETTINGS if s.name == "logs.retention_days")
+    assert "DEPRECATED" in setting.help and "never deleted" in setting.help and "logs.ini" in setting.help
 
 
 def test_migrate_logs_command(tmp_path, capsys):

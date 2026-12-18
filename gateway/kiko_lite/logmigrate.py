@@ -30,6 +30,7 @@ from . import logsini, purge
 from .db import default_path
 
 BATCH = 200
+BATCH_BYTES = 32 * 1024 * 1024
 BODY_CAP = 4096 * 1024      # as body_max_kb of the default bodies backend
 
 
@@ -71,7 +72,8 @@ def _copy_batch(logs: Any, rows: list[tuple[Any, ...]], result: MigrationResult)
     """Insert one batch into logs.db and commit; rids that are already there are skipped."""
     logs.execute("BEGIN IMMEDIATE")
     try:
-        for _rowid, rid, input_json, output_json, created_at in rows:
+        for rowid, rid, input_json, output_json, created_at in rows:
+            rid = rid or f"responses-{rowid}"                  # a NULL id (the column allows it): a stable name, so a
             if logs.execute("SELECT 1 FROM log WHERE rid = ? AND kind = 'exchange' LIMIT 1", (rid,)).fetchone():
                 result.already_there += 1
                 continue
@@ -90,6 +92,25 @@ def _copy_batch(logs: Any, rows: list[tuple[Any, ...]], result: MigrationResult)
         raise
 
 
+def _next_batch(con: sqlite3.Connection, limit: int) -> list[tuple[Any, ...]]:
+    """The next rows of ``responses``: at most ``limit`` rows and about ``BATCH_BYTES`` of text (one row may exceed it
+    alone), so a few huge exchanges never sit in memory together."""
+    meta = con.execute("SELECT rowid, COALESCE(length(CAST(input_json AS BLOB)), 0) + "
+                       "COALESCE(length(CAST(output_json AS BLOB)), 0) FROM responses ORDER BY rowid LIMIT ?",
+                       (limit,)).fetchall()
+    ids, total = [], 0
+    for rowid, size in meta:
+        if ids and total + size > BATCH_BYTES:
+            break
+        ids.append(rowid)
+        total += size
+    if not ids:
+        return []
+    marks = ",".join("?" * len(ids))
+    return con.execute(f"SELECT rowid, id, input_json, output_json, created_at FROM responses "
+                       f"WHERE rowid IN ({marks}) ORDER BY rowid", ids).fetchall()
+
+
 def migrate(db_path: str | Path, logs_db: str | Path, retention_days: int, batch: int = BATCH) -> MigrationResult:
     """Move the ``responses`` rows of ``db_path`` into ``logs_db`` (see the module note)."""
     result = MigrationResult()
@@ -105,8 +126,7 @@ def migrate(db_path: str | Path, logs_db: str | Path, retention_days: int, batch
             raise MigrationError(f"cannot open {logs_db}")
         try:
             while True:
-                rows = con.execute("SELECT rowid, id, input_json, output_json, created_at FROM responses "
-                                   "ORDER BY rowid LIMIT ?", (batch,)).fetchall()
+                rows = _next_batch(con, batch)
                 if not rows:
                     break
                 _copy_batch(backend.conn, rows, result)           # type: ignore[attr-defined]
@@ -127,13 +147,16 @@ def cmd_migrate_logs(args: argparse.Namespace) -> int:
     if not Path(db).exists():
         print(f"kiko: no database at {db}", file=sys.stderr)
         return 1
-    logsini.ensure(kconfig.config_dir())
-    cfg = logsini.config()
-    target = logsini.bodies_db()
+    home = logsini.home_for(db) if args.db else None      # a named database in a chosen folder: its folder is the home
+    logsini.ensure(home if home is not None else kconfig.config_dir())
+    cfg = logsini.config(home)
+    target = logsini.bodies_db(home)
     spec = next((s for s in cfg.backends.values() if s.type == "sqlite" and s.path == target), None)
     if target is None or spec is None:
         print("kiko: logs.ini does not route kiko.bodies to a sqlite backend: nothing to migrate into", file=sys.stderr)
         return 1
+    print(f"migrate-logs: logs.ini {logsini.config_file(home) or 'built-in default'}")
+    print(f"migrate-logs: the text goes to {target}", flush=True)         # before anything is moved
     try:
         res = migrate(db, target, limits_from(spec.options).retention_days)
     except (MigrationError, sqlite3.Error, OSError) as e:
@@ -144,7 +167,7 @@ def cmd_migrate_logs(args: argparse.Namespace) -> int:
     (n0, c0), (n1, c1) = res.billing_before, res.billing_after
     print(f"billing: {n0} rows / {c0:.6f} USD before, {n1} rows / {c1:.6f} USD after"
           + ("" if (n0, round(c0, 6)) == (n1, round(c1, 6)) else " (grew meanwhile: the proxy is running)"))
-    for name, n in purge.enforce_logs().items():
+    for name, n in purge.enforce_logs(home).items():
         print(f"migrate-logs [{name}]: retention and size cap applied, {n} removed")
     if args.compact:
         deleted, before, after = purge.purge_logs(db, 3650, vacuum=True)

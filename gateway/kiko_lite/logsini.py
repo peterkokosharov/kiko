@@ -49,6 +49,7 @@ max_mb = 64
 
 [backend.console]
 type = stderr
+level = WARNING
 
 [logger.kiko.bodies]
 level = INFO
@@ -75,6 +76,20 @@ def ensure(home: str | os.PathLike[str] | None = None, env: dict[str, str] | Non
         except OSError:
             return None
     return path
+
+
+def home_for(db_path: str | os.PathLike[str], env: dict[str, str] | None = None) -> Path | None:
+    """The home for a database that was named explicitly (``--db``): its folder, unless ``KIKO_CONFIG_DIR`` is set (then
+    None: the config folder is the home). So a command run on an install kept in its own folder finds that install's
+    ``logs.ini`` and writes its ``logs/`` there, not into ``~/.kiko``."""
+    env = os.environ if env is None else env
+    return None if env.get("KIKO_CONFIG_DIR") else Path(db_path).resolve().parent
+
+
+def config_file(home: str | os.PathLike[str] | None = None) -> Path | None:
+    """The ``logs.ini`` in force for ``home`` (None = the built-in default)."""
+    path = Path(home) / INI_NAME if home is not None else None
+    return logstore.load_config(APP, path if path is not None and path.exists() else None)[1]
 
 
 def config(home: str | os.PathLike[str] | None = None) -> LogConfig:
