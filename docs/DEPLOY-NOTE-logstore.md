@@ -14,9 +14,10 @@ The chain (`kiko_chain.py`) runs kiko with `KIKO_CONFIG_DIR=<apps\kiko>\data`, `
 `PYTHONPATH=<apps\kiko>\kiko-lite` and `venv\Scripts\python.exe -P -m kiko_lite`. Every command below sets the same, so
 the migration finds the same `logs.ini` and writes the same `logs\` folder as the running kiko will.
 
-## 0. Decision (owner): where the installer gets kikolib 0.4.0
+## 0. Decision (owner): where the installer gets kikolib 0.5.0
 
-kikolib 0.4.0 (the first with `logstore`) is built in the repo, the installer now requires `kikolib>=0.4,<0.5` and
+kikolib 0.5.0 (the first with `logstore`; the 0.4.0 on PyPI has none) is built in the repo, the installer now requires
+`kikolib>=0.5,<0.6` and
 refuses, with nothing changed, a kikolib that does not run this kiko. Nothing has been published. Choose one:
 
 * **A. Publish to PyPI** (the release procedure of `docs/PUBLISHING-KIKOLIB.md`, after the release audit): the installer
@@ -26,7 +27,7 @@ refuses, with nothing changed, a kikolib that does not run this kiko. Nothing ha
   ```
   python -m build --wheel gateway\kikolib --outdir dist
   ```
-  This makes `dist\kikolib-0.4.0-py3-none-any.whl`; step 3 passes it with `--kikolib-wheel`.
+  This makes `dist\kikolib-0.5.0-py3-none-any.whl`; step 3 passes it with `--kikolib-wheel`.
 
 ## 1. Stop
 
@@ -47,7 +48,7 @@ the backup back.
 
 From the kiko-src checkout (the commit that has the logstore):
 ```
-python tools\win\install.py kiko --kikolib-wheel dist\kikolib-0.4.0-py3-none-any.whl
+python tools\win\install.py kiko --kikolib-wheel dist\kikolib-0.5.0-py3-none-any.whl
 ```
 (with choice A leave out `--kikolib-wheel`). `data\` is kept; the auth mode is kept (the installer says `auth: on`
 or `auth: off`). If the bundle does not import on the kikolib, the installer stops before changing anything.

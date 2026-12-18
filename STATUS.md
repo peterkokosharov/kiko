@@ -21,7 +21,7 @@ as a section in the parent STATUS file.
 What ships where:
 - Linux `.deb kiko` 0.4.0 (python3 >= 3.12): kikolib, kiko_lite, kiko_runtime_lib and tray/tools (`packaging/build-deb.sh`).
 - Linux `.deb kiko-tray-gtk3` 0.4.0: the CMake GTK3 tray.
-- Windows portable install (`tools/win/install.py`): kikolib from PyPI (`>=0.3.1,<0.4`), the kiko-lite bundle built from
+- Windows portable install (`tools/win/install.py`): kikolib from PyPI (`>=0.5,<0.6`), the kiko-lite bundle built from
   git HEAD, gateway files from a separate repository at its git HEAD, the native, tk and pystray trays.
 - PyPI: `kikolib` (0.3.2) and `kiko-lite` wheels, built by tag-triggered workflows.
 - Shipped nowhere: `web/`, `spy/`, `rust/`, `embedded/`, qt6/mac/tqt3 trays.

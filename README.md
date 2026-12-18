@@ -21,7 +21,7 @@ sudo apt install -y ./dist/kiko_0.4.0_all.deb ./dist/kiko-tray-gtk3_0.4.0_amd64.
 ```
 
 Windows portable install (no admin, everything in `%USERPROFILE%\apps`):
-`python -I tools/win/install.py kiko [--auth | --no-auth]` - kikolib (`>=0.3.1,<0.4`) comes from PyPI into a
+`python -I tools/win/install.py kiko [--auth | --no-auth]` - kikolib (`>=0.5,<0.6`) comes from PyPI into a
 private venv `apps\kiko\venv` (offline: a `kikolib-*.whl` next to `install.py` or `--kikolib-wheel`). Details:
 [`docs/WINDOWS-PORTABLE-INSTALL.md`](docs/WINDOWS-PORTABLE-INSTALL.md).
 

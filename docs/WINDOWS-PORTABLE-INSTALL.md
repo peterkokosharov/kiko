@@ -39,7 +39,7 @@ Code: `tools/win/` (standard library only, Python 3.12+, run with `-I`; the path
     {"app": "kikolib", "version": "0.2.0",
      "source": {"repo": "kiko-src", "commit": "<git HEAD sha>"},
      "installed_at": "2026-11-24T10:00:00+0100", "python": "3.14.7",
-     "kikolib": {"version": "0.4.0", "spec": "kikolib>=0.4,<0.5", "source": "PyPI"},
+     "kikolib": {"version": "0.5.0", "spec": "kikolib>=0.5,<0.6", "source": "PyPI"},
      "created": [{"path": "kikolib/http.py", "kind": "file", "sha256": "..."},
                  {"path": "kikolib", "kind": "dir", "sha256": ""},
                  {"path": "Microsoft/Windows/Start Menu/Programs/apps/X.lnk", "kind": "shortcut", "sha256": ""}]}
@@ -112,14 +112,14 @@ it stays locked it logs a warning and returns False. `uninstall.py` does the sam
 `KEPT (locked): <path>`, keeps the record and exits 1 (re-run it later). Callers record the shortcut with `Installation.add_shortcut(<%APPDATA%-relative path>)`, using the returned `res["path"]` (not the `.lnk` path asked for, which does not exist after a fallback).
 - `kiko`: layout in `apps\kiko\`:
   `kiko-lite\` (the bundle built from git HEAD by `gateway/tools/kiko_lite_bundle.py`, without its own `kikolib`),
-  `venv\` (a private venv with `kikolib>=0.4,<0.5`, see below), `gateway\scripts\claude_cli_gateway.py`,
+  `venv\` (a private venv with `kikolib>=0.5,<0.6`, see below), `gateway\scripts\claude_cli_gateway.py`,
   `gateway\scripts\cgw\*.py` (the gateway package since rex d1d6111; copied only if the rex HEAD has
   `scripts/cgw/`, so an older rex still installs) and `gateway\runtimelib\procutil.py` (from the rex repo's git HEAD, `--rex-src`, default `~/rex`; its working tree
   is never read, the rex repo is not touched), `kiko_chain.py`, `kiko-chain.json` (`{"auth": true|false}`) and
   the launchers `kiko-chain.cmd` / `kiko-chain-stop.cmd` (they name the installing Python by absolute path).
 
   kikolib, in two steps. First, BEFORE an old install is touched, the installer makes a staging venv in a temp
-  folder and gets the wheel: `pip download --no-deps --only-binary :all: "kikolib>=0.4,<0.5"` from PyPI, or,
+  folder and gets the wheel: `pip download --no-deps --only-binary :all: "kikolib>=0.5,<0.6"` from PyPI, or,
   when PyPI cannot be reached, from a `kikolib-*.whl` placed next to `install.py` (`--no-index --find-links`, the
   same range). `--kikolib-wheel PATH` uses exactly that wheel and never asks PyPI. The wheel file name must be
   `kikolib-<X.Y.Z>-*.whl` with X.Y.Z in the range; it is installed into the staging venv and both the
