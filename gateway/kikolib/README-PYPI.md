@@ -5,6 +5,8 @@ leaves out when you write a small server or service.
 
 - Threaded HTTP server with a router, an HTTP client with a connection pool and retry
 - Server-Sent Events, WebSocket, TOML writing, `.env` files, OS secret stores, a plug-in factory
+- `kikolib.logstore` (0.5): stdlib `logging` routed by a `logs.ini` to bounded backends (sqlite, files, stderr, stdout,
+  null, memory) with size and age limits, a read API, a CLI and an export/import format
 - A safe YAML-subset reader and writer for config files (`yaml_utils`: no tags, no object construction,
   size and depth limits)
 - **Standard library only, zero dependencies.** Threads, no asyncio. Python 3.11 or newer.

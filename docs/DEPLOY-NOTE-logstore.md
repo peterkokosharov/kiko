@@ -16,7 +16,7 @@ the migration finds the same `logs.ini` and writes the same `logs\` folder as th
 
 ## 0. Decision (owner): where the installer gets kikolib 0.5.0
 
-kikolib 0.5.0 (the first with `logstore`; the 0.4.0 on PyPI has none) is built in the repo, the installer now requires
+kikolib 0.5.0 (the first with `logstore`; 0.4.0 was skipped and never published) is built in the repo, the installer now requires
 `kikolib>=0.5,<0.6` and
 refuses, with nothing changed, a kikolib that does not run this kiko. Nothing has been published. Choose one:
 

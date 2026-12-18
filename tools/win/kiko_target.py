@@ -20,7 +20,7 @@ RECORD = "install-record.json"
 _CHAIN = "kiko_chain.py"
 CHAIN_CONFIG = "kiko-chain.json"  # {"auth": true|false}, read by kiko_chain.py
 VENV_DIR = "venv"  # private venv of the kiko and tray-py targets
-KIKOLIB_SPEC = "kikolib>=0.5,<0.6"  # 0.5.0 is the first kikolib with ``logstore`` (0.4.0 on PyPI has none)
+KIKOLIB_SPEC = "kikolib>=0.5,<0.6"  # 0.5.0 is the first kikolib with ``logstore`` (0.4.0 was skipped, never published)
 KIKOLIB_RANGE = ((0, 5, 0), (0, 6, 0))  # the same range as KIKOLIB_SPEC: lowest allowed, first not allowed
 
 

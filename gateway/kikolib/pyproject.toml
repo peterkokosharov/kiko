@@ -15,7 +15,7 @@ build-backend = "hatchling.build"
 [project]
 name = "kikolib"
 dynamic = ["version"]
-description = "Standard-library-only toolkit for small Python servers: threaded HTTP server, pooled HTTP client, SSE, WebSocket, TOML writer, safe YAML reader/writer, .env, OS secret stores."
+description = "Standard-library-only toolkit for small Python servers: threaded HTTP server, pooled HTTP client, SSE, WebSocket, TOML writer, safe YAML reader/writer, .env, OS secret stores, bounded logging backends (logstore)."
 readme = "README-PYPI.md"
 requires-python = ">=3.11"
 license = "MIT"

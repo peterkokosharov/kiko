@@ -9,8 +9,8 @@
 
 Where records go (sqlite ``logs.db``, segmented files, stderr, stdout, null, memory) is chosen by configuration only.
 Every backend that owns disk space enforces ``retention_days`` and ``max_mb`` (``keep = yes`` is the one explicit
-exception); a log write never raises into the program. Design: docs/design/2026-12-17-log-store.md.
-Standard library only.
+exception); a log write never raises into the program. Documentation: the "logstore" section of the kikolib README
+(https://github.com/peterkokosharov/kiko/tree/main/gateway/kikolib). Standard library only.
 """
 
 from __future__ import annotations

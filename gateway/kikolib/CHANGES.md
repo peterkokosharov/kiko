@@ -7,7 +7,12 @@ New package `kikolib.logstore`: `configure(app)` binds stdlib `logging` loggers 
 default). Backends: `sqlite` (logs.db, head/body tables, WAL, incremental vacuum), `file` (segments, never renamed,
 one writer per name), `stderr`, `stdout`, `null`, `memory`. Every backend that owns disk space enforces
 `retention_days` and `max_mb` (`keep = yes` is the only exception) and a log write never raises into the program.
-Env overrides `<APP>_LOG_LEVEL`, `<APP>_LOG_ROUTE`; reload when logs.ini changes. Additive; no existing module changed.
+Env overrides `<APP>_LOG_LEVEL`, `<APP>_LOG_ROUTE`; reload when logs.ini changes. `logstore.lookup` (`load_config`, `backend_path`, `current_segment`) finds the files a
+route writes to, and `logstore.pruner()` is a small background pruner for a long-running program. Private by default
+on POSIX: a new `logs.db` (and its -wal/-shm) is 0600, new log folders 0700, exports and the `logs.ini.bak` copy 0600.
+Secret masking also covers `nvapi-...`, `gsk_...` and an `api-key:` header; an import refuses an archive that declares
+more than 8 GiB in total. Additive: the only change to an existing module is `config.py`, where the kiko setting
+`[logs] retention_days` is marked deprecated (no longer used) and the help of `store_text` now names `logs.ini`.
 
 Job 2: `LogReader` (read API for a sqlite backend; read-only, falls back to `query_only` on a cleanly closed WAL
 database), `python -m kikolib.logstore.cli` (show, check, where, routes, route, set, add-backend, remove, usage,
