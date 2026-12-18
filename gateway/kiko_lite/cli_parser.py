@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import purge
+from . import logmigrate, purge
 
 
 def parsers_setup(add: Any, c: Any) -> None:
@@ -158,6 +158,7 @@ def parsers_model_settings(add: Any, c: Any) -> None:
     s = add("costs", c.cmd_costs, "cost summary from the billing table")
     s.add_argument("--days", type=int, default=30)
     purge.add_parser(add)
+    logmigrate.add_parser(add)
     s = add("doctor", c.cmd_doctor, "check the installation (no network unless --ping, never prints a secret)")
     s.add_argument("--json", action="store_true",
                    help="the model-list report as JSON (keys present, last ping, config problems; for the trays)")
