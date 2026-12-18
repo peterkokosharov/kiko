@@ -31,18 +31,33 @@ straight through from any tag the workflow accepts.
 
 ## Each release
 
-Before: version bumped in `gateway/kikolib/__init__.py`, a `CHANGES.md` entry, `python gateway/tools/kikolib_manifest.py write`,
-tests green, committed, and `main` pushed.
+Numbered checklist (0.5.0 was prepared with it; steps 1-8 are local, 9-11 are the owner's):
 
-The release itself is one tag push (the tag must equal `kikolib.__version__`, else the workflow stops):
+1. Version: `kikolib.__version__` in `gateway/kikolib/__init__.py` (the single source; pyproject reads it).
+2. `gateway/kikolib/CHANGES.md` entry; README version line and the `kikolib-vX.Y.Z` tag mention in `README.md`.
+3. Pins that follow the version: installer `KIKOLIB_SPEC` in `tools/win/kiko_target.py`, `gateway/kiko-lite-dist/pyproject.toml`
+   dependency. `tools/run_tests.py` `KIKOLIB_PYPI` (the lite-pypi suite) pins the lowest version already on PyPI:
+   leave it until the new version is uploaded, then move it to the new version.
+4. `python gateway/tools/kikolib_manifest.py write`, then `check` (SHA256SUMS must cover every module incl. `logstore/`).
+5. Tests (from `gateway/tests/kiko`): `python -m pytest -q test_kikolib_*.py test_code_shape.py test_no_threads.py test_thread_count.py`
+   (covers logstore, manifest, stdlib-only, no-threads, workflow). Green.
+6. Local dry run (next section): build sdist + wheel, `twine check --strict`, list the wheel (must contain every
+   top-level module and `logstore/*.py`, plus README.md, CHANGES.md, LICENSE).
+7. Fresh venv: `pip install --no-index <wheel>`, then `python -I -c "import kikolib, kikolib.logstore"` run from outside the
+   repo, and `python -I -m kikolib.logstore.cli --app smoke where smoke.x` (prints a line, exit 0). Delete the venvs.
+8. Commit, push `main`. Independent Opus audit of everything since the last tag; fix findings first.
+9. Tag (owner): the tag must equal `kikolib.__version__`, else the workflow stops:
 
 ```
-git tag kikolib-v0.3.1 && git push origin kikolib-v0.3.1
+git tag kikolib-v0.5.0 && git push origin kikolib-v0.5.0
 ```
 
-Then watch **Actions -> kikolib-pypi** on GitHub: the build, the Python 3.11 check, then the upload waits for
-your approval; when green, https://pypi.org/project/kikolib/ shows the
-version. A version number can be uploaded only once; a fix needs a new version.
+10. Watch **Actions -> kikolib-pypi** on GitHub: the build, the Python 3.11 check, then the upload waits for
+    your approval (**Review deployments** -> **Approve and deploy**); when green, https://pypi.org/project/kikolib/ shows the
+    version. A version number can be uploaded only once; a fix needs a new version. Manual fallback (no CI):
+    `twine upload dist/kikolib-0.5.0*` with a PyPI API token.
+11. After the upload: `pip install kikolib==0.5.0` in a clean venv and import `kikolib.logstore`; move `KIKOLIB_PYPI`
+    in `tools/run_tests.py` to 0.5.0; check the installer and `kiko-lite` resolve it.
 
 ## Local dry run (no upload)
 
