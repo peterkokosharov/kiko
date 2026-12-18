@@ -91,7 +91,7 @@ class FileBackend(BoundedHandler):
         return self.dir / f"{self.stem}-{day}-{number:03d}{self.suffix}"
 
     def _open(self) -> None:
-        self.dir.mkdir(parents=True, exist_ok=True)
+        self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         if not self._flock.acquire():
             raise RuntimeError("another process is the writer of this log")
         # no segment yet: it is created by the first record, so an ``enforce`` of an idle log leaves no empty file

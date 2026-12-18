@@ -24,6 +24,9 @@ JSONL_KEYS = ("ts", "level", "logger", "msg", "kind", "rid", "model", "fields")
 _SECRETS = [
     (re.compile(r"(?i)\b(authorization|x-api-key)([\"']?\s*[:=]\s*[\"']?)(?:(?:Bearer|Basic|Token)\s+)?[^\s\"',}]+"), r"\1\2***"),
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer ***"),
+    (re.compile(r"(?i)\bapi-key([\"']?\s*[:=]\s*[\"']?)[^\s\"',}]+"), r"api-key\1***"),
+    (re.compile(r"nvapi-[A-Za-z0-9_-]{16,}"), "nvapi-***"),
+    (re.compile(r"gsk_[A-Za-z0-9]{16,}"), "gsk_***"),
     (re.compile(r"sk-ant-[A-Za-z0-9_-]{8,}"), "sk-ant-***"),
     (re.compile(r"sk-[A-Za-z0-9_-]{16,}"), "sk-***"),
     (re.compile(r"AIza[0-9A-Za-z_-]{20,}"), "AIza***"),

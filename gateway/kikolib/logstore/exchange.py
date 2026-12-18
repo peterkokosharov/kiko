@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 from zlib import error as zlib_error
 
+from .. import posix
 from .base import BoundedHandler
 from .entry import iso_utc
 from .model import Limits, RecordOptions
@@ -214,6 +215,17 @@ def _is_count(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
+def _check_total_size(zf: zipfile.ZipFile, manifest: dict[str, Any], path: Path) -> None:
+    declared = 0
+    for member in manifest["members"]:
+        try:
+            declared += zf.getinfo(member["name"]).file_size
+        except KeyError:
+            raise ExchangeError(f"{path.name}: member {member['name']} is missing") from None
+    if declared > MAX_TOTAL_BYTES:
+        raise ExchangeError(f"{path.name}: the members declare {declared} bytes, more than the import limit")
+
+
 def verify_zip(path: Path) -> dict[str, Any]:
     """Check an archive: zip integrity, manifest shape, every member's size, SHA-256 and record count and the total.
     Returns the manifest; raises ExchangeError naming the first problem."""
@@ -223,6 +235,7 @@ def verify_zip(path: Path) -> dict[str, Any]:
             raise ExchangeError(f"{path.name}: corrupt member {bad}")
         manifest = _read_manifest(zf, path)
         total = 0
+        _check_total_size(zf, manifest, path)
         for member in manifest["members"]:
             try:
                 if zf.getinfo(member["name"]).file_size > MAX_MEMBER_BYTES:
@@ -258,6 +271,8 @@ def export_records(db: Path, out: Path, loggers: Iterable[str] = (), since: floa
     tmp = out.with_name(out.name + f".{os.getpid()}.tmp")
     out.parent.mkdir(parents=True, exist_ok=True)
     try:
+        os.close(os.open(tmp, os.O_CREAT | os.O_TRUNC | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o600))
+        posix.make_private(tmp)         # the export may hold bodies: owner only (POSIX); the final name keeps it
         with LogReader(db) as reader:
             lines = _lines(reader, where, args, with_bodies)
             if out.suffix.lower() == ".zip":
@@ -281,6 +296,7 @@ def export_records(db: Path, out: Path, loggers: Iterable[str] = (), since: floa
 
 # ---- import ---------------------------------------------------------------------------------------------------
 
+MAX_TOTAL_BYTES = 8 << 30       # the members of one archive may declare at most this much in total
 MAX_MEMBER_BYTES = 1 << 30      # a member that declares more than this uncompressed is refused (zip bomb guard)
 MAX_MEMBERS = 4000              # about eleven years of daily members
 MAX_LINE = 2 * 1024 * 1024      # a longer line is counted as bad and skipped, never held in memory
@@ -331,7 +347,13 @@ def verify_manifest_members(path: Path, result: ImportResult) -> list[str]:
     """Names of the members whose checksum, count and size match the manifest (the others are in ``refused``)."""
     good = []
     with zipfile.ZipFile(path) as zf:
-        for member in _read_manifest(zf, path)["members"]:
+        manifest = _read_manifest(zf, path)
+        try:
+            _check_total_size(zf, manifest, path)
+        except ExchangeError:
+            result.refused.extend(m["name"] for m in manifest["members"])
+            return good
+        for member in manifest["members"]:
             name = member["name"]
             try:
                 if zf.getinfo(name).file_size > MAX_MEMBER_BYTES:

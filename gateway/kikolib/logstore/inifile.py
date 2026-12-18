@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from .. import posix
 from .config import parse_text
 from .model import LogConfig
 
@@ -154,12 +156,14 @@ def write_checked(path: Path, new_text: str, app: str = "") -> LogConfig:
     cfg = parse_text(new_text, str(path), target.parent, app)
     tmp = target.with_name(target.name + f".{os.getpid()}.tmp")
     if target.exists():
-        target.with_name(target.name + ".bak").write_bytes(target.read_bytes())
+        posix.write_private(target.with_name(target.name + ".bak"), target.read_bytes())
     try:
         with open(tmp, "wb") as f:
             f.write(new_text.encode("utf-8"))
             f.flush()
             os.fsync(f.fileno())
+        if target.exists():
+            os.chmod(tmp, stat.S_IMODE(os.stat(target).st_mode))     # keep the file's own mode
         os.replace(tmp, target)
     finally:
         if tmp.exists():

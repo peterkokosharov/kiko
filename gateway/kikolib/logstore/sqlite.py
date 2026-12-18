@@ -10,6 +10,7 @@ processes may write the same file (WAL, ``busy_timeout``); readers open it ``mod
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import time
 from collections.abc import Sequence
@@ -66,8 +67,10 @@ class SqliteBackend(BoundedHandler):
 
     # ---- open ----
     def _open(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         fresh = not self.path.exists() or self.path.stat().st_size == 0
+        if not self.path.exists():      # create it private before sqlite does (the umask would make it 0644)
+            os.close(os.open(self.path, os.O_CREAT | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o600))
         conn = sqlite3.connect(self.path, timeout=30, isolation_level=None, check_same_thread=False)
         try:
             if fresh:
@@ -81,10 +84,11 @@ class SqliteBackend(BoundedHandler):
             conn.close()
             raise
         self.conn = conn
-        try:
-            posix.make_private(self.path)
-        except OSError:
-            pass
+        for suffix in ("", "-wal", "-shm"):
+            try:
+                posix.make_private(f"{self.path}{suffix}")
+            except OSError:
+                pass
 
     @staticmethod
     def _create_tables(conn: sqlite3.Connection) -> None:
