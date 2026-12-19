@@ -70,6 +70,12 @@ def fake_bundle(out_dir, *a, **k):
 
 
 class LitePypi(unittest.TestCase):
+    def setUp(self):  # PyPI mode: the pinned version equals the repo's kikolib (the local-wheel mode has its own tests)
+        for target, value in (("KIKOLIB_PYPI", "0.3.1"), ("repo_kikolib_version", lambda: "0.3.1")):
+            patcher = mock.patch.object(run_tests, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_no_network_is_not_run(self):
         calls = []
 
@@ -114,6 +120,47 @@ class LitePypi(unittest.TestCase):
             r = run_tests.suite_lite_pypi()
         self.assertEqual(r.status, run_tests.NOT_RUN)
         self.assertIn("differ from git HEAD", r.note)
+
+
+class LiteLocalWheel(unittest.TestCase):
+    """The pinned PyPI version is older than the repo's kikolib: the suite builds and tests the local wheel."""
+
+    def setUp(self):
+        for target, value in (("KIKOLIB_PYPI", "0.3.1"), ("repo_kikolib_version", lambda: "0.5.1")):
+            patcher = mock.patch.object(run_tests, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_mode_is_chosen_by_version_and_wheel_is_installed(self):
+        calls = []
+
+        def fake_run(cmd, cwd=None, env=None, timeout=3000):
+            calls.append(cmd)
+            if "wheel" in cmd:
+                out_dir = Path(cmd[cmd.index("-w") + 1])
+                out_dir.mkdir(parents=True, exist_ok=True)
+                (out_dir / "kikolib-0.5.1-py3-none-any.whl").write_bytes(b"")
+                return 0, ""
+            return (0, "0.5.1") if "-c" in cmd else (0, "")
+        with mock.patch.object(kiko_lite_bundle, "build", fake_bundle), mock.patch.object(run_tests, "run", fake_run):
+            r = run_tests.suite_lite_pypi()
+        self.assertIn("LOCAL WHEEL", r.command)
+        self.assertIn("LOCAL WHEEL", r.note)
+        install = next(c for c in calls if "install" in c)
+        self.assertTrue(any(str(a).endswith("kikolib-0.5.1-py3-none-any.whl") for a in install))
+        self.assertNotIn("kikolib==0.3.1", install)
+
+    def test_wheel_build_failure_is_a_failure(self):
+        def fake_run(cmd, cwd=None, env=None, timeout=3000):
+            return (1, "ERROR: Failed building wheel for kikolib") if "wheel" in cmd else (0, "")
+        with mock.patch.object(kiko_lite_bundle, "build", fake_bundle), mock.patch.object(run_tests, "run", fake_run):
+            r = run_tests.suite_lite_pypi()
+        self.assertEqual(r.status, "FAIL")
+        self.assertIn("building the kikolib wheel failed", r.tail)
+
+    def test_version_tuples_compare_numerically(self):
+        self.assertEqual(run_tests._vt("0.5.1"), (0, 5, 1))
+        self.assertLess(run_tests._vt("0.3.1"), run_tests._vt("0.10.0"))
 
 
 if __name__ == "__main__":

@@ -164,13 +164,23 @@ WIN_SUITES = (  # the stdlib unittest suites of --only win: (name, folder[, top-
     ("windows tray core (unittest)", "tray/wincore/tests", "tray/wincore"),
 )
 LITE_PYPI_NAME ="kiko-lite vs kikolib from PyPI (pytest)"
-KIKOLIB_PYPI = "0.3.1"  # the lowest version the Windows installer accepts (tools/win/kiko_target.py KIKOLIB_SPEC)
+KIKOLIB_PYPI = "0.3.1"  # newest kikolib on PyPI; while it is older than gateway/kikolib the suite builds the local wheel
 # pip output that means "PyPI could not be reached" (urllib3 / requests / socket errors seen offline and behind a
 # broken proxy); any other pip failure of the pinned spec counts as FAIL
 NET_ERROR = re.compile(r"NewConnectionError|Failed to establish a new connection|ConnectTimeout|ReadTimeout|"
                        r"ProxyError|getaddrinfo failed|Name or service not known|Temporary failure in name "
                        r"resolution|nodename nor servname|Network is unreachable|Connection refused|"
                        r"Max retries exceeded|SSLError|Could not fetch URL")
+
+
+def _vt(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+
+
+def repo_kikolib_version():
+    text = (ROOT / "gateway" / "kikolib" / "__init__.py").read_text(encoding="utf-8")
+    m = re.search(r'^__version__ = "([^"]+)"', text, re.M)
+    return m.group(1) if m else ""
 
 
 def _venv_py(venv):
@@ -180,8 +190,15 @@ def _venv_py(venv):
 def suite_lite_pypi():
     """The kiko-lite tests of the bundle zip (git HEAD, its kikolib/ removed) against kikolib KIKOLIB_PYPI from PyPI
     in a throwaway venv, as the Windows install runs it. NOT RUN when PyPI cannot be reached."""
-    r = Result(LITE_PYPI_NAME, "bundle zip without kikolib/ + temp venv with kikolib==%s and pytest from PyPI; "
-                               "pytest tests/kiko" % KIKOLIB_PYPI)
+    # While the pinned PyPI version is older than the kikolib in this repo (new version not published yet), the suite
+    # tests against the wheel built from gateway/kikolib instead; the report says so. After the upload KIKOLIB_PYPI
+    # moves to the new version and the suite is back to the real PyPI package.
+    repo_ver = repo_kikolib_version()
+    local = bool(repo_ver) and _vt(KIKOLIB_PYPI) < _vt(repo_ver)
+    want = repo_ver if local else KIKOLIB_PYPI
+    what = ("kikolib %s built from gateway/kikolib (LOCAL WHEEL, not on PyPI yet)" % want if local
+            else "kikolib==%s from PyPI" % want)
+    r = Result(LITE_PYPI_NAME, "bundle zip without kikolib/ + temp venv with %s and pytest; pytest tests/kiko" % what)
     work = Path(tempfile.mkdtemp(prefix="kiko_litepypi_"))
     try:
         sys.path.insert(0, str(ROOT / "gateway" / "tools"))
@@ -201,8 +218,21 @@ def suite_lite_pypi():
             return r
         py = str(_venv_py(work / "venv"))
         env = {k: v for k, v in os.environ.items() if not k.startswith("PIP_")}
+        spec = "kikolib==" + want
+        if local:  # build the wheel (its build backend also comes from PyPI: the same network need as the PyPI mode)
+            wheels = work / "wheel"
+            rc, out = run([py, "-m", "pip", "wheel", "-q", "--disable-pip-version-check", "--no-deps", "--retries", "1",
+                           "--timeout", "20", "-w", str(wheels), str(ROOT / "gateway" / "kikolib")], env=env)
+            found = sorted(wheels.glob("kikolib-*.whl")) if rc == 0 else []
+            if not found:
+                if NET_ERROR.search(out):
+                    r.status, r.note = NOT_RUN, "PyPI not reachable (no network?): " + out.strip()[-300:]
+                else:
+                    r.status, r.failed, r.tail = "FAIL", 1, "building the kikolib wheel failed: " + out.strip()[-1500:]
+                return r
+            spec = str(found[0])
         rc, out = run([py, "-m", "pip", "install", "-q", "--disable-pip-version-check", "--no-cache-dir",
-                       "--retries", "1", "--timeout", "20", "kikolib==" + KIKOLIB_PYPI, "pytest>=8,<10"], env=env)
+                       "--retries", "1", "--timeout", "20", spec, "pytest>=8,<10"], env=env)
         if rc and NET_ERROR.search(out):
             r.status, r.note = NOT_RUN, "PyPI not reachable (no network?): " + out.strip()[-300:]
             return r
@@ -210,7 +240,7 @@ def suite_lite_pypi():
             r.status, r.failed, r.tail = "FAIL", 1, "pip install of the pinned spec failed: " + out.strip()[-1500:]
             return r
         rc, out = run([py, "-I", "-c", "import kikolib, sys; sys.stdout.write(kikolib.__version__)"])
-        if rc or out.strip() != KIKOLIB_PYPI:
+        if rc or out.strip() != want:
             r.status, r.failed, r.tail = "FAIL", 1, "kikolib in the venv: " + out.strip()[-500:]
             return r
         xml = work / "r.xml"
@@ -218,7 +248,11 @@ def suite_lite_pypi():
         _, out = run([py, "-m", "pytest", "tests/kiko", "-q", "-p", "no:cacheprovider", "--junitxml", str(xml)],
                      cwd=stage, env=env)
         parse_junit(r, xml, out)
-        r.note = "kikolib %s from PyPI; kiko-lite and its tests from git HEAD" % KIKOLIB_PYPI
+        if local:
+            r.note = ("kikolib %s from a LOCAL WHEEL built from gateway/kikolib (the pinned PyPI version %s is older); "
+                      "kiko-lite and its tests from git HEAD" % (want, KIKOLIB_PYPI))
+        else:
+            r.note = "kikolib %s from PyPI; kiko-lite and its tests from git HEAD" % want
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return r
