@@ -24,6 +24,8 @@ def spawn(*args, stdin=False):
 
 
 def finish(proc, timeout=120):
+    if proc.stdin is not None and proc.stdin.closed:   # POSIX communicate() flushes stdin first: a closed one raises ValueError
+        proc.stdin = None
     out, err = proc.communicate(timeout=timeout)
     assert proc.returncode == 0, err
     return out
