@@ -13,13 +13,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tk import app as tkapp  # noqa: E402
 
-try:
-    import tkinter as tk
-    _root = tk.Tk()
-    _root.destroy()
-    HAVE_TK = True
-except Exception:  # no display / no Tk
-    HAVE_TK = False
+import tkinter as tk  # noqa: E402
+from tk.tests import HAVE_TK, SKIP_REASON  # noqa: E402
 
 MODELS = [{"name": "opus", "alias": "opus", "backend": "claude-comp", "last_ping_ok": True,
            "last_ping_at": "2026-11-28T12:04:00+00:00", "last_ping_ms": 18},
@@ -33,7 +28,7 @@ ACCOUNTS = {"accounts": [{"vendor": "anthropic", "active": "claude-comp", "backe
     {"name": "claude-personal", "profile": "PERSONAL", "status": None, "enabled": True}]}]}
 
 
-@unittest.skipUnless(HAVE_TK, "Tk cannot open a window here")
+@unittest.skipUnless(HAVE_TK, SKIP_REASON)
 class BackendTabs(unittest.TestCase):
     def setUp(self):
         self.root = tk.Tk()

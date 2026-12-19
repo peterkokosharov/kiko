@@ -17,13 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tk import app as tkapp  # noqa: E402
 from tk import client  # noqa: E402
 
-try:
-    import tkinter as tk
-    _root = tk.Tk()
-    _root.destroy()
-    HAVE_TK = True
-except Exception:  # no display / no Tk
-    HAVE_TK = False
+import tkinter as tk  # noqa: E402
+from tk.tests import HAVE_TK, SKIP_REASON  # noqa: E402
 
 STATUS = {"models": [
     {"alias": "opus", "class": "OPUS", "roles": ["OPUS"], "enabled": True},
@@ -31,7 +26,7 @@ STATUS = {"models": [
 ]}
 
 
-@unittest.skipUnless(HAVE_TK, "Tk cannot open a window here")
+@unittest.skipUnless(HAVE_TK, SKIP_REASON)
 class EditTab(unittest.TestCase):
     def setUp(self):
         self.root = tk.Tk()
