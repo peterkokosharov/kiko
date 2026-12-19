@@ -37,6 +37,7 @@ class Result:
 
 
 SUITE_TIMEOUT = 600  # seconds per command; a suite that truly needs more passes timeout= explicitly
+LONG_SUITE_TIMEOUT = 2400  # seconds; the slow suites (~14 min on the Windows runner)
 TIMEOUT_RC = 124
 
 
@@ -164,14 +165,14 @@ def suite_gateway(py):
            "--junitxml", str(xml)]
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT), str(ROOT / "gateway")]),
                PYTHONDONTWRITEBYTECODE="1")
-    _, out = run(cmd, cwd=ROOT / "gateway", env=env)
+    _, out = run(cmd, cwd=ROOT / "gateway", env=env, timeout=LONG_SUITE_TIMEOUT)
     parse_junit(r, xml, out)
     shutil.rmtree(xml.parent, ignore_errors=True)
     return r
 
 
 WIN_SUITES = (  # the stdlib unittest suites of --only win: (name, folder[, top-level folder[, timeout s]])
-    ("windows tools (unittest)", "tools/win/tests", None, 2400),  # the slow one: needs more than 600 s here
+    ("windows tools (unittest)", "tools/win/tests", None, LONG_SUITE_TIMEOUT),  # the slow one: needs more than 600 s
     ("test runner (unittest)", "tools/tests"),
     ("pkgkit (unittest)", "packaging/tests"),
     ("tk tray model (unittest)", "tray/tk/tests", "tray"),
@@ -266,7 +267,7 @@ def suite_lite_pypi():
         xml = work / "r.xml"
         env = dict(os.environ, PYTHONPATH=str(stage), PYTHONDONTWRITEBYTECODE="1")
         _, out = run([py, "-m", "pytest", "tests/kiko", "-q", "-p", "no:cacheprovider", "--junitxml", str(xml)],
-                     cwd=stage, env=env)
+                     cwd=stage, env=env, timeout=LONG_SUITE_TIMEOUT)
         parse_junit(r, xml, out)
         if local:
             r.note = ("kikolib %s from a LOCAL WHEEL built from gateway/kikolib (the pinned PyPI version %s is older); "
