@@ -5,6 +5,7 @@
 test_kiko_lite_timeouts.py because web/ is not part of the kiko-lite zip."""
 from kikolib import config
 
+from .logstore_support import clean_logging, kiko_logs  # noqa: F401  (fixtures that env needs)
 from .test_web_ui import client, env  # noqa: F401  (the web fixtures)
 
 
