@@ -305,7 +305,7 @@ def test_stage_has_only_the_two_packages_and_the_declared_dependency(tmp_path):
     assert names == ["CHANGES.md", "LICENSE", "README-PYPI.md", "kiko_lite", "kiko_runtime_lib", "pyproject.toml"]
     assert not list((tmp_path / "s").rglob("__pycache__")) and not list((tmp_path / "s").rglob("test_*.py"))
     toml = (tmp_path / "s" / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'dependencies = ["kikolib>=0.5,<0.6"]' in toml and 'name = "kiko-lite"' in toml
+    assert 'dependencies = ["kikolib>=0.5.1,<0.6"]' in toml and 'name = "kiko-lite"' in toml
     assert not (ROOT / "gateway" / "pyproject.toml").exists()  # the stale litellm-fork file is gone
 
 

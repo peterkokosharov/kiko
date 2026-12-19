@@ -1,5 +1,11 @@
 # kikolib changes
 
+## 0.5.1 - first published release with logstore
+
+0.5.0 (tag `kikolib-v0.5.0`) was skipped and never published to PyPI, like 0.4.0; 0.5.1 is the first PyPI release with
+`kikolib.logstore`. The library code is the 0.5.0 content; the 0.5.1 changes are the version, the pins that follow it
+(installer `kikolib>=0.5.1,<0.6`, kiko-lite dependency) and test fixes found by the CI run on Linux, Windows and macOS.
+
 ## 0.5.0 - logstore
 
 New package `kikolib.logstore`: `configure(app)` binds stdlib `logging` loggers to backends chosen only by a
