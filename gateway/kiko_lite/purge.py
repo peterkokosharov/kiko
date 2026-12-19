@@ -121,7 +121,7 @@ def cmd_purge_logs(args: argparse.Namespace) -> int:
 def add_parser(add: Any) -> None:  # --db comes from the common options of the cli
     s = add("purge-logs", cmd_purge_logs,
             "apply the retention and size cap of logs.ini now, delete old rows of the legacy text log (table responses) "
-            "and shrink kiko.db; billing is kept. Deleting is done in small batches and is safe while the proxy runs, "
+            "and shrink the main database; billing is kept. Deleting is done in small batches and is safe while the proxy runs, "
             "but the final VACUUM locks the db for a while: run the first one after 'migrate-logs' with the proxy stopped")
     s.add_argument("--days", type=int, default=1, help="legacy responses: keep the last N days (default 1, at least 1)")
     s.add_argument("--no-vacuum", action="store_true", help="only delete, do not VACUUM (the file does not shrink)")

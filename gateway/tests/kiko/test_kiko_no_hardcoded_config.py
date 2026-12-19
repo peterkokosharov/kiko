@@ -24,8 +24,9 @@ EXEMPT = {"kikolib/config.py", "tools/kiko_lite_tests_conftest.py", "tools/kiko_
           "dist/start.bat", "dist/install.bat"}  # the last two: untracked (dist/ is ignored) legacy kiko-full scripts
 SCRIPT_SUFFIXES = {".sh", ".bat", ".cmd", ".service", ".js", ".html"}
 PORTS = re.compile(r"(?<![\w.])(4000|4001|4002|4008|4080)(?![\w])")
-PATHS = re.compile(r"\.kiko\b|kiko\.db\b|kiko\.toml\b")
+PATHS = re.compile(r"(?<!\w)\.kiko\b|kiko\.db\b|kiko\.toml\b")  # (?<!\w): "logger.kiko.x" is a logger name, not ~/.kiko
 PORT_INTS = {4000, 4001, 4002, 4008, 4080}
+NOT_PORTS = {"MAX_MEMBERS"}  # a count that happens to be 4000 (kikolib/logstore/exchange.py: archive members)
 COMMENT_PREFIXES = ("#", "rem ", "REM ", "::", "//", "*", "/*")
 
 
@@ -44,8 +45,10 @@ def py_hits(path: Path, rel: str) -> list[str]:
     docstrings = {id(n.value) for n in ast.walk(tree)
                   if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)}
     hits = []
+    not_ports = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant)
+                 and any(isinstance(t, ast.Name) and t.id in NOT_PORTS for t in n.targets)}
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Constant) or id(node) in docstrings:
+        if not isinstance(node, ast.Constant) or id(node) in docstrings or id(node) in not_ports:
             continue
         v = node.value
         if isinstance(v, bool):

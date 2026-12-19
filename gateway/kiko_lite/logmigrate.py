@@ -178,7 +178,7 @@ def cmd_migrate_logs(args: argparse.Namespace) -> int:
 
 def add_parser(add: Any) -> None:
     s = add("migrate-logs", cmd_migrate_logs,
-            "move the stored text of old exchanges from kiko.db (responses) into logs/logs.db; safe to run again; "
+            "move the stored text of old exchanges from the main database (responses) into logs/logs.db; safe to run again; "
             "billing is not touched (its row count and cost sum are printed before and after)")
     s.add_argument("--compact", action="store_true",
-                   help="then shrink kiko.db (VACUUM); run it with the proxy stopped, it locks the database")
+                   help="then shrink the main database (VACUUM); run it with the proxy stopped, it locks the database")
