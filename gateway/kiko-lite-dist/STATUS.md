@@ -9,7 +9,7 @@ Evidence:
 
 What works:
 - `pyproject.toml:24,50-51` version comes from `kiko_runtime_lib.__version__` (0.4.0); wheel packages
-  `kiko_lite`, `kiko_runtime_lib`; dependency `kikolib>=0.3.2,<0.4`; `requires-python >=3.12`.
+  `kiko_lite`, `kiko_runtime_lib`; dependency `kikolib>=0.5.1,<0.6`; `requires-python >=3.12`.
 - Built by `gateway/tools/kiko_lite_dist.py` (stages git-tracked files in a temp dir, so no second copy) and
   published by `.github/workflows/kiko-lite-pypi.yml:43,58` incl. a wheel smoke test of the README examples.
   Not built here (needs `build` + `hatchling`; would write files).

@@ -5,7 +5,7 @@
 # Publishing kiko-lite to PyPI
 
 `kiko-lite` is the PyPI distribution of the gateway library (`pip install kiko-lite`; import `kiko_runtime_lib`,
-`kiko_lite` is internal). It depends only on `kikolib>=0.3.2,<0.4`. Same method as kikolib
+`kiko_lite` is internal). It depends only on `kikolib>=0.5.1,<0.6`. Same method as kikolib
 (`docs/PUBLISHING-KIKOLIB.md`): GitHub Actions with PyPI Trusted Publishing, no token stored.
 Workflow: `.github/workflows/kiko-lite-pypi.yml`, triggered by a tag `kiko-lite-vX.Y.Z`.
 Design: `docs/design/2026-12-04-lib-kiko.md`.
@@ -26,7 +26,7 @@ The environment `pypi` already exists for kikolib (required reviewer). Add the t
 
 Before: version bumped in `gateway/kiko_runtime_lib/__init__.py` (the single source), a `CHANGES.md` entry in
 `gateway/kiko-lite-dist/`, tests green, committed, `main` pushed. If kikolib changed, kikolib is released first
-(the range is `>=0.3.2,<0.4`). Then one tag push (the tag must equal the version, else the workflow stops):
+(the range is `>=0.5.1,<0.6`). Then one tag push (the tag must equal the version, else the workflow stops):
 
 ```
 git tag kiko-lite-v0.4.0 && git push origin kiko-lite-v0.4.0

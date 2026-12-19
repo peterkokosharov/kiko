@@ -20,7 +20,7 @@ Missing / known gaps:
 - `config.py` knows application names (`spy_port`, `web_port`, `proxy_port`, `password_file("web")`, ~lines 390-410):
   the "shared base" is not neutral; a port or another app inherits kiko's port table.
 - Non-streaming bodies and SSE data lines are not size-capped (README "Size limits"); no TLS abort test.
-- Windows install takes `kikolib>=0.3.1,<0.4` from PyPI (`tools/win/kiko_target.py:23`) while the .deb copies this
+- Windows install takes `kikolib>=0.5.1,<0.6` from PyPI (`tools/win/kiko_target.py:23`) while the .deb copies this
   source (0.3.2): the two systems can run different builds. Whether 0.3.2 is on PyPI: not verified (no network).
 - requires-python >=3.11 (`pyproject.toml:20`); the .deb now needs python3 >= 3.12 (kiko-lite), so it is not a conflict.
 
