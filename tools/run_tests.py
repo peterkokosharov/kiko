@@ -187,6 +187,22 @@ def _venv_py(venv):
     return venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
+def _local_wheel(py, env, work, r):
+    """Build the wheel of gateway/kikolib (its build backend also comes from PyPI: the same network need as the PyPI
+    mode). Returns the wheel path, or None after setting r (NOT RUN without network, FAIL otherwise)."""
+    wheels = work / "wheel"
+    rc, out = run([py, "-m", "pip", "wheel", "-q", "--disable-pip-version-check", "--no-deps", "--retries", "1",
+                   "--timeout", "20", "-w", str(wheels), str(ROOT / "gateway" / "kikolib")], env=env)
+    found = sorted(wheels.glob("kikolib-*.whl")) if rc == 0 else []
+    if found:
+        return str(found[0])
+    if NET_ERROR.search(out):
+        r.status, r.note = NOT_RUN, "PyPI not reachable (no network?): " + out.strip()[-300:]
+    else:
+        r.status, r.failed, r.tail = "FAIL", 1, "building the kikolib wheel failed: " + out.strip()[-1500:]
+    return None
+
+
 def suite_lite_pypi():
     """The kiko-lite tests of the bundle zip (git HEAD, its kikolib/ removed) against kikolib KIKOLIB_PYPI from PyPI
     in a throwaway venv, as the Windows install runs it. NOT RUN when PyPI cannot be reached."""
@@ -218,19 +234,9 @@ def suite_lite_pypi():
             return r
         py = str(_venv_py(work / "venv"))
         env = {k: v for k, v in os.environ.items() if not k.startswith("PIP_")}
-        spec = "kikolib==" + want
-        if local:  # build the wheel (its build backend also comes from PyPI: the same network need as the PyPI mode)
-            wheels = work / "wheel"
-            rc, out = run([py, "-m", "pip", "wheel", "-q", "--disable-pip-version-check", "--no-deps", "--retries", "1",
-                           "--timeout", "20", "-w", str(wheels), str(ROOT / "gateway" / "kikolib")], env=env)
-            found = sorted(wheels.glob("kikolib-*.whl")) if rc == 0 else []
-            if not found:
-                if NET_ERROR.search(out):
-                    r.status, r.note = NOT_RUN, "PyPI not reachable (no network?): " + out.strip()[-300:]
-                else:
-                    r.status, r.failed, r.tail = "FAIL", 1, "building the kikolib wheel failed: " + out.strip()[-1500:]
-                return r
-            spec = str(found[0])
+        spec = _local_wheel(py, env, work, r) if local else "kikolib==" + want
+        if spec is None:
+            return r
         rc, out = run([py, "-m", "pip", "install", "-q", "--disable-pip-version-check", "--no-cache-dir",
                        "--retries", "1", "--timeout", "20", spec, "pytest>=8,<10"], env=env)
         if rc and NET_ERROR.search(out):
