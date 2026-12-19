@@ -163,5 +163,16 @@ class LiteLocalWheel(unittest.TestCase):
         self.assertLess(run_tests._vt("0.3.1"), run_tests._vt("0.10.0"))
 
 
+    def test_run_timeout_returns_124_and_does_not_raise(self):
+        rc, out = run_tests.run([sys.executable, "-c", "import time; print('partial', flush=True); time.sleep(30)"],
+                                timeout=2)
+        self.assertEqual(rc, run_tests.TIMEOUT_RC)
+        self.assertIn("TIMEOUT after 2 s", out)
+
+    def test_run_default_timeout_is_600(self):
+        self.assertEqual(run_tests.SUITE_TIMEOUT, 600)
+        self.assertEqual(run_tests.run([sys.executable, "-c", "print('ok')"]), (0, "ok\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

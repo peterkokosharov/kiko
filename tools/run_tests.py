@@ -36,9 +36,23 @@ class Result:
         self.tail = ""
 
 
-def run(cmd, cwd=None, env=None, timeout=3000):
-    p = subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                       text=True, encoding="utf-8", errors="replace", timeout=timeout)
+SUITE_TIMEOUT = 600  # seconds per command; a suite that truly needs more passes timeout= explicitly
+TIMEOUT_RC = 124
+
+
+def _text(x):
+    return x.decode("utf-8", "replace") if isinstance(x, bytes) else (x or "")
+
+
+def run(cmd, cwd=None, env=None, timeout=SUITE_TIMEOUT):
+    """(returncode, output).  A command that outlives the timeout is killed and reported as rc 124 with its partial
+    output and a "TIMEOUT after N s" line, so one hanging suite is red but the runner goes on."""
+    try:
+        p = subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        return TIMEOUT_RC, (_text(e.stdout) + _text(e.stderr)
+                            + "\nTIMEOUT after %s s: %s\n" % (timeout, " ".join(str(c) for c in cmd)))
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 
@@ -110,10 +124,10 @@ def suite_header():
     return r
 
 
-def suite_unittest(name, folder, top=None):
+def suite_unittest(name, folder, top=None, timeout=SUITE_TIMEOUT):
     cmd = [sys.executable, "-I", "-m", "unittest", "discover", "-s", folder] + (["-t", top] if top else [])
     r = Result(name, show(cmd))
-    rc, out = run(cmd, cwd=ROOT)
+    rc, out = run(cmd, cwd=ROOT, timeout=timeout)
     ran = int((re.findall(r"Ran (\d+) test", out) or ["0"])[-1])
     r.skipped = int((re.findall(r"skipped=(\d+)", out) or ["0"])[-1])
     bad = sum(int(x) for x in re.findall(r"(?:failures|errors)=(\d+)", out))
@@ -156,8 +170,8 @@ def suite_gateway(py):
     return r
 
 
-WIN_SUITES = (  # the stdlib unittest suites of --only win: (name, folder[, top-level folder])
-    ("windows tools (unittest)", "tools/win/tests"),
+WIN_SUITES = (  # the stdlib unittest suites of --only win: (name, folder[, top-level folder[, timeout s]])
+    ("windows tools (unittest)", "tools/win/tests", None, 2400),  # the slow one: needs more than 600 s here
     ("test runner (unittest)", "tools/tests"),
     ("pkgkit (unittest)", "packaging/tests"),
     ("tk tray model (unittest)", "tray/tk/tests", "tray"),
